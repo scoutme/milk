@@ -2189,7 +2189,7 @@ func (a *Agent) Run(ctx context.Context, history []Message, userPrompt string, o
 	var tsLine string
 	if strings.EqualFold(strings.TrimSpace(a.toolSearchMode), "auto") {
 		var tsRT *toolSearchRuntime
-		tools, tsRT = a.applyToolSearch(tools, preDietTools)
+		tools, tsRT = a.applyToolSearch(tools, preDietTools, history)
 		if tsRT != nil {
 			ctx = withToolSearch(ctx, tsRT)
 			tsLine = tsRT.store.promptLine()

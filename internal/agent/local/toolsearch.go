@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -149,10 +150,14 @@ type toolSearchStore struct {
 	loads  int // total tools marked loaded (metric)
 	line   string
 	stubs  int // stubs on the wire (metric)
+	// corrections counts corrective results delivered per call key
+	// (tool name + raw args / search query) so a repeated identical call
+	// gets escalating, varied wording instead of byte-identical results.
+	corrections map[string]int
 }
 
 func newToolSearchStore() *toolSearchStore {
-	return &toolSearchStore{loaded: map[string]bool{}}
+	return &toolSearchStore{loaded: map[string]bool{}, corrections: map[string]int{}}
 }
 
 // markLoaded records tools as loaded (schema delivered or valid guess-safe
@@ -181,6 +186,69 @@ func (s *toolSearchStore) has(name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.loaded[name]
+}
+
+// noteCorrective records that a corrective result was delivered for a call
+// (keyed by tool name + raw args, or search query) and returns how many times
+// it has now been delivered. The caller escalates wording from delivery 2:
+// byte-identical corrective results feed identical-call loops, which is what
+// the doom-loop detector in runToolLoop later terminates as a safety event.
+func (s *toolSearchStore) noteCorrective(key string) int {
+	if s == nil {
+		return 1
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.corrections == nil {
+		s.corrections = map[string]int{}
+	}
+	s.corrections[key]++
+	return s.corrections[key]
+}
+
+// loadedToolsMarkerPrefix tags tool results that delivered tool schemas: the
+// appended line lists the tools the result just made callable.
+//
+// Cross-process persistence (issue #480 follow-up): the eval milk-tui adapter
+// runs one milk subprocess per turn, so an in-memory loaded set dies with the
+// process — without this marker the next turn re-refused tools the model was
+// already taught ("it is now loaded" contradicted one turn later), which
+// taught small models that refusals are terminal. Run seeds the fresh store
+// from this marker in the session history (seedFromHistory), so the loaded
+// set lives as long as the session does.
+const loadedToolsMarkerPrefix = "loaded_tools:"
+
+var loadedToolsRe = regexp.MustCompile(`loaded_tools:\s*([a-zA-Z0-9_.,\-]+)`)
+
+// parseLoadedTools extracts the marker lines' tool names from a message
+// content. Deliberately unanchored: the marker sits inside toolResult JSON
+// where newlines are escaped, and it must survive head/tail result trimming
+// (it is appended last, inside the kept tail).
+func parseLoadedTools(content string) []string {
+	matches := loadedToolsRe.FindAllStringSubmatch(content, -1)
+	var out []string
+	for _, m := range matches {
+		for _, n := range strings.Split(m[1], ",") {
+			if n != "" {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+// seedFromHistory re-derives the loaded set from the session history's
+// schema-delivering results. Idempotent; called at every Run's wire assembly.
+func (s *toolSearchStore) seedFromHistory(msgs []Message) {
+	if s == nil {
+		return
+	}
+	for _, m := range msgs {
+		if m.Role != "tool" {
+			continue
+		}
+		s.markLoaded(parseLoadedTools(m.Content)...)
+	}
 }
 
 // setWireInfo records the per-session wire shape (prompt line, stub count).
@@ -270,7 +338,7 @@ func effectiveToolSearchStubCap(configured int) int {
 // returned unchanged, byte-for-byte status quo). preDiet is the same tool
 // list before applyToolDescDiet; the search index and validation read the
 // full schemas from it. The input slices are never mutated.
-func (a *Agent) applyToolSearch(wire, preDiet []map[string]any) ([]map[string]any, *toolSearchRuntime) {
+func (a *Agent) applyToolSearch(wire, preDiet []map[string]any, history []Message) ([]map[string]any, *toolSearchRuntime) {
 	if !strings.EqualFold(strings.TrimSpace(a.toolSearchMode), "auto") {
 		return wire, nil
 	}
@@ -325,6 +393,7 @@ func (a *Agent) applyToolSearch(wire, preDiet []map[string]any) ([]map[string]an
 		rt.store = newToolSearchStore()
 		a.toolSearch = rt.store
 	}
+	rt.store.seedFromHistory(history)
 	docs := make([]toolSearchDoc, 0, len(deferredNames))
 	for _, n := range deferredNames {
 		entry := preDietByName[n]
@@ -610,7 +679,8 @@ func (a *Agent) interceptToolSearch(ctx context.Context, rt *toolSearchRuntime, 
 	}
 	if guessSafeTools[name] {
 		if err := validateToolArgs(entry, tc.Function.Arguments); err != nil {
-			result := toolSearchSchemaEcho(name, entry, rt.tier, err)
+			attempt := rt.store.noteCorrective("echo:" + name + "\x00" + tc.Function.Arguments)
+			result := toolSearchSchemaEcho(name, entry, rt.tier, err, attempt)
 			obs.Inc(ctx, inferenceScope, "milk.tools.tool_search_schema_echoes",
 				attribute.String("name", name))
 			return toolCallOutcome{msg: Message{Role: "tool", Content: result, ToolCallID: tc.ID}, soft: true}, true
@@ -625,7 +695,8 @@ func (a *Agent) interceptToolSearch(ctx context.Context, rt *toolSearchRuntime, 
 	// never executed, and the model now holds the real semantics.
 	fn := tieredFunctionSchema(entry, rt.tier)
 	schemaJSON, _ := json.Marshal(fn)
-	result := toolResult{Error: fmt.Sprintf("%s is deferred and state-changing — it must not run on guessed arguments. %s\n\n%s schema above; read the semantics, then re-call with correct arguments.", name, schemaJSON, name)}.String()
+	body := fmt.Sprintf("%s did not run. It is now loaded: call %s again — unchanged arguments are fine — and it will execute.\n\n%s is deferred and state-changing — it must not run on guessed arguments. %s\n\n%s schema above; read the semantics, then re-call with correct arguments.\n%s %s", name, name, name, schemaJSON, name, loadedToolsMarkerPrefix, name)
+	result := toolResult{Error: body}.String()
 	obs.Inc(ctx, inferenceScope, "milk.tools.tool_search_refusals",
 		attribute.String("name", name))
 	rt.store.markLoaded(name)
@@ -644,6 +715,7 @@ func (a *Agent) runToolSearch(ctx context.Context, rt *toolSearchRuntime, argsJS
 	if strings.TrimSpace(query) == "" {
 		return toolResult{Error: "query must not be empty"}.String()
 	}
+	attempt := rt.store.noteCorrective("search:" + query)
 	limit := toolSearchDefaultLimit
 	if raw, ok := args["limit"]; ok && raw != nil {
 		f, isNum := raw.(float64)
@@ -682,7 +754,12 @@ func (a *Agent) runToolSearch(ctx context.Context, rt *toolSearchRuntime, argsJS
 		fmt.Fprintf(&b, "Also matched: %s\n", strings.Join(rest, ", "))
 	}
 	rt.store.markLoaded(top...)
-	return toolResult{Output: b.String()}.String()
+	outStr := b.String()
+	if attempt >= 2 {
+		outStr = fmt.Sprintf("NOTE: you already ran this exact search (attempt %d). The matches are below — CALL one of them now instead of searching again.\n\n%s", attempt, outStr)
+	}
+	outStr += "\n" + loadedToolsMarkerPrefix + " " + strings.Join(top, ",")
+	return toolResult{Output: outStr}.String()
 }
 
 // firstDescriptionLine is the one-line summary of a schema's description.
@@ -743,8 +820,14 @@ func stringSlice(v any) []string {
 // toolSearchSchemaEcho is the canonical corrective path (design §3.2): a
 // validation failure returns the tier'd full schema plus the one-line fix
 // hint — it covers guess-wrong args and schema text lost to compaction.
-func toolSearchSchemaEcho(name string, entry map[string]any, tier string, problem error) string {
+// Repeats of the same wrong args escalate (attempt N) instead of returning
+// byte-identical text — identical results feed identical-call loops.
+func toolSearchSchemaEcho(name string, entry map[string]any, tier string, problem error, attempt int) string {
 	fn := tieredFunctionSchema(entry, tier)
 	schemaJSON, _ := json.Marshal(fn)
-	return toolResult{Error: fmt.Sprintf("%s: %v\n\n%s\n\n%s schema above; fix the arguments and call again.", name, problem, schemaJSON, name)}.String()
+	note := ""
+	if attempt >= 2 {
+		note = fmt.Sprintf("ATTEMPT %d — identical arguments as your previous call; repeating them cannot change this result. Fix the arguments against the schema below, run tool_search(\"%s\") first, or skip this step and continue.\n\n", attempt, name)
+	}
+	return toolResult{Error: fmt.Sprintf("%s%s: %v\n\n%s\n\n%s schema above; fix the arguments and call again.", note, name, problem, schemaJSON, name)}.String()
 }
