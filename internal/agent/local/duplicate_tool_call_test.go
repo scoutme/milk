@@ -126,7 +126,7 @@ func TestResetExecutedKeysAfterStateChange(t *testing.T) {
 	// A pure read-only batch changes nothing and must not forget anything.
 	keys := map[string]bool{key(build): true}
 	counts := map[string]int{"list_dir\x00{}": 2}
-	resetExecutedKeysAfterStateChange(keys, counts, []toolCall{call("list_dir", `{}`)})
+	resetExecutedKeysAfterStateChange(keys, counts, []toolCall{call("list_dir", `{}`)}, nil)
 	if !keys[key(build)] || counts["list_dir\x00{}"] != 2 {
 		t.Fatal("a read-only batch must not forget earlier calls")
 	}
@@ -134,7 +134,7 @@ func TestResetExecutedKeysAfterStateChange(t *testing.T) {
 	// A bash call may have changed the world (git checkout, gh pr merge, …):
 	// earlier calls are no longer loop evidence (issue #256), and read-only
 	// counts reset with them.
-	resetExecutedKeysAfterStateChange(keys, counts, []toolCall{call("bash", `{"command":"ls"}`)})
+	resetExecutedKeysAfterStateChange(keys, counts, []toolCall{call("bash", `{"command":"ls"}`)}, nil)
 	if keys[key(build)] {
 		t.Error("a bash batch must forget earlier calls — bash may change state")
 	}
@@ -145,7 +145,7 @@ func TestResetExecutedKeysAfterStateChange(t *testing.T) {
 	// A file mutation behaves the same, and the mutating batch's own calls
 	// stay so an immediate identical re-issue is still a duplicate.
 	keys[key(edit)] = true
-	resetExecutedKeysAfterStateChange(keys, counts, []toolCall{edit})
+	resetExecutedKeysAfterStateChange(keys, counts, []toolCall{edit}, nil)
 	if !keys[key(edit)] {
 		t.Error("the mutating batch's own call must stay, so an immediate identical edit is still a duplicate")
 	}

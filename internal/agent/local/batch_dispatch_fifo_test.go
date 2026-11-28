@@ -54,7 +54,7 @@ func TestBatch_ReadRunStillConcurrent(t *testing.T) {
 		{ID: "rb", Function: toolCallFunction{Name: "read_file", Arguments: `{"path":"` + fb + `"}`}},
 	}
 	start := time.Now()
-	msgs, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)

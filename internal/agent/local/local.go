@@ -2688,10 +2688,29 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 			continue
 		}
 		duplicateRecoveryCount = 0
-		for _, tc := range toolCalls {
-			// State-capable calls are tracked exactly (one identical repeat
-			// is evidence); read-only calls only accumulate occurrence counts
-			// for the pure-read threshold above (issue #256).
+
+		if a.onResponseSegment != nil && resp != "" {
+			a.onResponseSegment(resp)
+		}
+
+		var toolErr error
+		var batchOutcomes []toolCallOutcome
+		msgs, batchOutcomes, toolErr = a.executeToolCalls(ctx, msgs, toolCalls, fallbackRaw, userPrompt, out, sess, mem, reasoningText, pendingImages)
+		if toolErr != nil {
+			return msgs, toolErr
+		}
+
+		// Track executed keys from what actually ran (issue #480 follow-up):
+		// a corrective soft outcome — held refusal, schema echo, tool_search
+		// result — never executed the tool, so its identical re-call (the
+		// teach-inline design's prescribed next step) must not count as a
+		// duplicate loop. State-capable calls are tracked exactly (one
+		// identical repeat is evidence); read-only calls only accumulate
+		// occurrence counts for the pure-read threshold above (issue #256).
+		for i, tc := range toolCalls {
+			if i < len(batchOutcomes) && batchOutcomes[i].soft {
+				continue
+			}
 			key := tc.Function.Name + "\x00" + tc.Function.Arguments
 			if isReadOnlyTool(tc.Function.Name) {
 				readOnlyCounts[key]++
@@ -2700,21 +2719,23 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 			executedKeys[key] = true
 		}
 
-		if a.onResponseSegment != nil && resp != "" {
-			a.onResponseSegment(resp)
-		}
-
-		var toolErr error
-		msgs, toolErr = a.executeToolCalls(ctx, msgs, toolCalls, fallbackRaw, userPrompt, out, sess, mem, reasoningText, pendingImages)
-		if toolErr != nil {
-			return msgs, toolErr
+		// The doom-loop streak counts consecutive identical batches. A
+		// corrective outcome delivered new information (schema, hold
+		// notice), so an identical follow-up is expected progression, not a
+		// runaway — reset the streak or the designed re-call is terminated
+		// as a repeat (the eval probe terminated 3/3 turns on exactly this).
+		for _, o := range batchOutcomes {
+			if o.soft {
+				consecutiveIdenticalToolCalls = 0
+				break
+			}
 		}
 
 		// Forget earlier calls once the batch may have changed the world
 		// (file writes, or any bash call — its effects are opaque), so a
 		// verification command re-run after an edit/commit/merge is never a
 		// "repeat" (issue #256).
-		resetExecutedKeysAfterStateChange(executedKeys, readOnlyCounts, toolCalls)
+		resetExecutedKeysAfterStateChange(executedKeys, readOnlyCounts, toolCalls, batchOutcomes)
 
 		// Loop streak detection: reasoning models (mimo-v2.5, DeepSeek) can
 		// get stuck producing near-identical reasoning that drives
@@ -3501,7 +3522,7 @@ type toolCallOutcome struct {
 	images []string
 }
 
-func (a *Agent) executeToolCalls(ctx context.Context, msgs []Message, toolCalls []toolCall, _ string, userPrompt string, out io.Writer, sess *session.Session, mem *memory.Store, reasoningContent string, pendingImages []ContentPart) ([]Message, error) {
+func (a *Agent) executeToolCalls(ctx context.Context, msgs []Message, toolCalls []toolCall, _ string, userPrompt string, out io.Writer, sess *session.Session, mem *memory.Store, reasoningContent string, pendingImages []ContentPart) ([]Message, []toolCallOutcome, error) {
 	msgs = append(msgs, Message{Role: "assistant", ToolCalls: toolCalls, ReasoningContent: reasoningContent})
 
 	// Pre-print tool hints and collect permission decisions synchronously (before
@@ -3623,13 +3644,13 @@ Action streak detected: %s. You are stuck in a non-progressing loop. Stop and tr
 			}
 		}
 		if outcome.escalate {
-			return msgs, &EscalationSignal{Reason: outcome.reason}
+			return msgs, outcomes, &EscalationSignal{Reason: outcome.reason}
 		}
 		if outcome.workflowStart != nil {
-			return msgs, outcome.workflowStart
+			return msgs, outcomes, outcome.workflowStart
 		}
 	}
-	return msgs, nil
+	return msgs, outcomes, nil
 }
 
 // isReadOnlyTool reports whether a tool call cannot change any state the
@@ -3644,7 +3665,8 @@ func isReadOnlyTool(name string) bool {
 		"project_map", "web_fetch", "open_file", "get_memory", "list_memory",
 		"get_session_context", "get_context_stats", "get_metrics",
 		"search_signals", "list_tasks", "status_background_agent",
-		"wait_background_agent", "milk_config_help", "current_need":
+		"wait_background_agent", "milk_config_help", "current_need",
+		"tool_search":
 		return true
 	}
 	return false
@@ -4300,9 +4322,12 @@ func summarizeToolTrailWithHeader(msgs []Message, resp, header string) string {
 // caught by the doom-loop gate (3 identical consecutive batches) and the
 // try-best tracker instead. The batch's own keys stay so that re-issuing the
 // same call immediately is still caught.
-func resetExecutedKeysAfterStateChange(executedKeys map[string]bool, readOnlyCounts map[string]int, toolCalls []toolCall) {
+func resetExecutedKeysAfterStateChange(executedKeys map[string]bool, readOnlyCounts map[string]int, toolCalls []toolCall, outcomes []toolCallOutcome) {
 	mutated := false
-	for _, tc := range toolCalls {
+	for i, tc := range toolCalls {
+		if i < len(outcomes) && outcomes[i].soft {
+			continue // held/corrective: the tool never ran, nothing changed
+		}
 		switch tc.Function.Name {
 		case "edit_file", "multiedit", "write_file", "delete_file", "move_file", "bash":
 			mutated = true
@@ -4313,7 +4338,10 @@ func resetExecutedKeysAfterStateChange(executedKeys map[string]bool, readOnlyCou
 	}
 	clear(executedKeys)
 	clear(readOnlyCounts)
-	for _, tc := range toolCalls {
+	for i, tc := range toolCalls {
+		if i < len(outcomes) && outcomes[i].soft {
+			continue // a held call is not "already executed with these args"
+		}
 		if isReadOnlyTool(tc.Function.Name) {
 			continue
 		}

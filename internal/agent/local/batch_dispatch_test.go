@@ -36,7 +36,7 @@ func TestBatch_WriteThenReadSeesContent(t *testing.T) {
 		{ID: "w", Function: toolCallFunction{Name: "write_file", Arguments: `{"path":"` + f + `","content":"hello"}`}},
 		{ID: "b", Function: toolCallFunction{Name: "bash", Arguments: `{"command":"cat ` + f + `"}`}},
 	}
-	msgs, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestBatch_TwoEditsSameFileBothLand(t *testing.T) {
 		{ID: "e1", Function: toolCallFunction{Name: "edit_file", Arguments: `{"path":"` + f + `","old_string":"alpha","new_string":"ALPHA"}`}},
 		{ID: "e2", Function: toolCallFunction{Name: "edit_file", Arguments: `{"path":"` + f + `","old_string":"gamma","new_string":"GAMMA"}`}},
 	}
-	msgs, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestBatch_FailedMutatingBarrierCancelsRest(t *testing.T) {
 		{ID: "w", Function: toolCallFunction{Name: "write_file", Arguments: `{"path":"` + f + `","content":"x"}`}},
 		{ID: "r", Function: toolCallFunction{Name: "read_file", Arguments: `{"path":"` + f + `"}`}},
 	}
-	msgs, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestBatch_FailedReadDoesNotCancel(t *testing.T) {
 		{ID: "miss", Function: toolCallFunction{Name: "read_file", Arguments: `{"path":"` + filepath.Join(dir, "nope.txt") + `"}`}},
 		{ID: "w", Function: toolCallFunction{Name: "write_file", Arguments: `{"path":"` + f + `","content":"x"}`}},
 	}
-	msgs, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestBatch_BashExitZeroStderrDoesNotCancel(t *testing.T) {
 		{ID: "warn", Function: toolCallFunction{Name: "bash", Arguments: `{"command":"echo oops >&2"}`}},
 		{ID: "w", Function: toolCallFunction{Name: "write_file", Arguments: `{"path":"` + f + `","content":"x"}`}},
 	}
-	msgs, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestBatch_BashStartFailureCancels(t *testing.T) {
 		{ID: "boom", Function: toolCallFunction{Name: "bash", Arguments: `{"command":"echo hi","workdir":"` + filepath.Join(dir, "no-such-dir") + `"}`}},
 		{ID: "w", Function: toolCallFunction{Name: "write_file", Arguments: `{"path":"` + f + `","content":"x"}`}},
 	}
-	msgs, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestBatch_BashTimeoutCancels(t *testing.T) {
 		{ID: "hang", Function: toolCallFunction{Name: "bash", Arguments: `{"command":"sleep 5","timeout_seconds":0.3}`}},
 		{ID: "w", Function: toolCallFunction{Name: "write_file", Arguments: `{"path":"` + f + `","content":"x"}`}},
 	}
-	msgs, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestBatch_GrepNoMatchDoesNotCancel(t *testing.T) {
 		{ID: "miss", Function: toolCallFunction{Name: "grep", Arguments: `{"pattern":"zzz-no-match","path":"` + f + `"}`}},
 		{ID: "w", Function: toolCallFunction{Name: "write_file", Arguments: `{"path":"` + filepath.Join(dir, "out.txt") + `","content":"x"}`}},
 	}
-	msgs, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(context.Background(), nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)
 	}
@@ -402,7 +402,7 @@ func TestBatch_ToolSearchRefusalDoesNotCancelSiblings(t *testing.T) {
 		{ID: "ts", Function: toolCallFunction{Name: "tool_search", Arguments: `{"query":"delete file"}`}},
 		{ID: "d2", Function: toolCallFunction{Name: "delete_file", Arguments: `{"path":"` + f + `"}`}},
 	}
-	msgs, err := a.executeToolCalls(ctx, nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, err := a.executeToolCalls(ctx, nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	if err != nil {
 		t.Fatalf("executeToolCalls: %v", err)
 	}
