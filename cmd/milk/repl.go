@@ -1157,10 +1157,15 @@ type model struct {
 	promptWidth int
 
 	// click-to-select state (content-space coordinates; -1 = none)
-	selAnchorLine    int
-	selAnchorCol     int
-	selEndLine       int
-	selEndCol        int
+	selAnchorLine int
+	selAnchorCol  int
+	selEndLine    int
+	selEndCol     int
+	// selKbdExtend marks a selection being extended/reduced via the keyboard:
+	// a collapsed (zero-length) keyboard selection stays in selection mode
+	// while the user keeps pressing the selection keys, whereas a zero-length
+	// click never enters selection mode at all.
+	selKbdExtend     bool
 	selDragging      bool   // true once the mouse has moved after the initial press
 	selText          string // plain text of the selected range (populated after release)
 	dragResetPending bool   // true while a drag-timeout cmd is outstanding
@@ -2392,6 +2397,7 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				m.selEndLine = contentLine
 				m.selEndCol = ev.X
 				m.selDragging = true
+				m.selKbdExtend = false
 				m.selText = m.selectionText()
 				m.setViewportContent()
 				setMouseDragMode(true)
@@ -2406,6 +2412,7 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.selEndLine = -1
 			m.selEndCol = 0
 			m.selDragging = false
+			m.selKbdExtend = false
 			m.selText = ""
 			m.setViewportContent()
 			setMouseDragMode(true)
@@ -2423,6 +2430,10 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 		case mouseRelease:
 			m.dragResetPending = false
+			// The drag is over: a release ends selDragging by definition.
+			// (A *dropped* release never reaches here and still recovers via
+			// dragResetMsg → finalizeDroppedDrag.)
+			m.selDragging = false
 			setMouseDragMode(false)
 			if m.selAnchorLine >= 0 {
 				if contentLine == m.selAnchorLine && ev.X == m.selAnchorCol {
@@ -4219,26 +4230,31 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case "ctrl+up":
-		if m.selAnchorLine >= 0 {
+		if m.transcriptSelActive() {
 			return m.extendTranscriptSel(msg)
 		}
 		m = m.historyBack()
 		m.syncLayout()
 		return m, nil
 	case "ctrl+down":
-		if m.selAnchorLine >= 0 {
+		if m.transcriptSelActive() {
 			return m.extendTranscriptSel(msg)
 		}
 		m = m.historyForward()
 		m.syncLayout()
 		return m, nil
 	case "ctrl+left", "ctrl+right":
-		if m.selAnchorLine >= 0 {
+		// Only a live selection owns these: a zero-length click leaves an
+		// anchor but no mode, and the textarea keeps its word motion.
+		if m.transcriptSelActive() {
 			return m.extendTranscriptSel(msg)
 		}
 	case "shift+left", "shift+right", "shift+up", "shift+down", "shift+home", "shift+end",
 		"shift+ctrl+left", "shift+ctrl+right", "shift+alt+left", "shift+alt+right",
 		"ctrl+shift+left", "ctrl+shift+right":
+		// A dormant anchor counts here: shift+arrows are what starts a
+		// keyboard selection from a zero-length click, and what keeps
+		// extending one that has collapsed back to zero mid-flow.
 		if m.selAnchorLine >= 0 {
 			return m.extendTranscriptSel(msg)
 		}
@@ -4450,6 +4466,9 @@ func (m model) extendTranscriptSel(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	m.selEndLine = endLine
 	m.selEndCol = endCol
+	// Keyboard-driven extension keeps selection mode on even when the
+	// range collapses to zero (the user is still extending/reducing).
+	m.selKbdExtend = true
 	m.selText = m.selectionText()
 
 	if m.ready {

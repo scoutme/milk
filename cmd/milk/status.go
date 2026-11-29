@@ -248,7 +248,7 @@ func (m *model) statusBar() string {
 			selStatus = yellow(fmt.Sprintf(" [selecting: line %d col %d — release to end]", m.selAnchorLine+1, m.selAnchorCol+1))
 		}
 		left += selStatus
-	} else if !m.attachActive() && m.selAnchorLine >= 0 {
+	} else if !m.attachActive() && m.transcriptSelActive() {
 		hint := " [transcript selection — shift/ctrl+arrows or ctrl+click to extend · ctrl+c / right-click to copy · esc to clear]"
 		if m.selText != "" {
 			hint = fmt.Sprintf(" [%d chars selected — shift/ctrl+arrows or ctrl+click to extend · ctrl+c / right-click to copy · esc to clear]", len([]rune(m.selText)))
