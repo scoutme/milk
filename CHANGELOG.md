@@ -1,0 +1,128 @@
+# Changelog
+
+Notable changes to milk, newest first. The structure follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); releases are the
+tags on the [releases page](https://github.com/scoutme/milk/releases). Tags
+published before this file existed carry no per-release notes — history is the
+commit log — so notes start with the **Unreleased** block below, which becomes
+the next release's entry.
+
+## [Unreleased]
+
+Everything merged since `v0.10.3` (2026-11-24).
+
+### Upgrade notes (0.10.3 → next)
+
+- **Two new defaults, both measured and both escapable:**
+  - `prompt_layout` now defaults to `stable`: per-turn dynamic context (project
+    orientation, percepts, current goal) rides the new user message instead of
+    the system prompt and leading history — a cache-friendly layout (A/B:
+    quality parity, −41% cost). Opt out per agent: `prompt_layout: "classic"`.
+  - `tool_search` now defaults to `auto`: non-pinned tool schemas are deferred
+    behind the `tool_search` tool, served as one-line stubs until searched
+    (measured across a capable cloud model and two local small models: quality
+    parity, slimmer wire). Opt out per agent: `tool_search: "off"`; tune the
+    pin set with `tool_search_pin` and `tool_search_stub_cap`.
+- **Project overlays deep-merge now** (`JSON Merge Patch`, RFC 7386, with
+  `agents`/`mcp_servers` merged by name): a partial agent entry in
+  `<project>/.milk/config.json` inherits every field it omits instead of
+  resetting them to defaults — the root of the `/agent add`-then-`/agent
+  switch` bug class. An explicit `null` still clears a field.
+- **Config and session files are forward-compatible**: keys the running
+  version does not recognize are preserved on save (deletions of *known* keys
+  still persist) — editing a newer milk's config with an older milk no longer
+  silently deletes the new settings. See
+  [operations.md](docs/guides/operations.md#live-configuration-reload).
+- **`milk version` exists.** Previously there was no `version` subcommand and
+  `milk version` was parsed as a prompt, sending `version` to your provider.
+- `/usage`'s cumulative table no longer double-counts the current session —
+  `milk.tokens.*` metrics carry a `session_id` and the reader subtracts this
+  session's flushed contribution before adding the exact session-store total.
+  Totals may therefore differ from 0.10.3's inflated numbers.
+- `result.route_history[]` gains an additive `reason` field in
+  `--output-format stream-json` (per-hop routing rationale, same vocabulary as
+  `system/init`).
+- Eval reports label score ties as ties (cost tie-break), print per-turn
+  routing/model/payload lines, and mark unjudged cells as missing data — never
+  a silent `0`.
+- Startup availability probing tolerates slow DNS with one bounded grace
+  window instead of refusing to start (`neither primary nor escalation agent
+  is available` false negatives on 5s+ lookups).
+- TUI: a zero-length click no longer enters transcript selection mode
+  (ctrl+arrows stay with the input), and fold-header clicks toggle the right
+  block when reflow glues two headers onto one row.
+
+### Added
+
+- **`tool_search`: deferred tool schemas with on-demand loading** (issue #480)
+  — pinned tools stay fully on the wire, everything else becomes a one-line
+  stub plus the `tool_search` search tool; pi-grade BM25 ranking, guess-safe
+  policy (read-only guessed calls execute, mutating ones refuse and teach the
+  schema inline), batch-safe corrective results, loaded-set persistence across
+  turns, and a design record (`docs/internal/design/tool-search-design.md`).
+- **Payload diet** (issue #462) — config-gated `tool_description_tier:
+  full|compact|lean` plus a first-request payload meter (`result.payload` /
+  `Payload [...]` report lines); measured −37% tokens at quality parity.
+- **`system_prompt_tier: lean`** — restraint-preserving system-prompt diet
+  (behavioral core and role directives kept, protocol prose dropped; −39% at
+  the framing/rules region) with an anti-creep size budget test.
+- **Cache-friendly `prompt_layout: stable`** with the dynamic context block,
+  plus an idle prompt-cache re-prime (`cache_warming: off|auto`, bounded at
+  30 min idle) and a wire-level replay-prefix test.
+- **Multi-session observability hardening** (issues #455–#458) —
+  `service.instance.id` + PID attribution, cross-session metric aggregation,
+  same-day-safe trim archives with locking, rotation sized off the shared
+  file, size caps re-checked at turn boundaries, and a runtime `/otel off|on`
+  gate; `session_id` now also stamps turn-path `milk.log` WARN lines.
+- **Eval: pi adapter** (`pi --mode json` batch runner), **route/model
+  attribution** in results, and three new tooling scenarios with fixture
+  discrimination tests: `tooling-debug-and-extend`, `tooling-plan-and-iterate`,
+  `tooling-parallel-sprint`.
+- **`milk version`** subcommand (see upgrade notes).
+- `result.route_history[].reason` on the stream-json wire (ADR-0049-additive).
+
+### Fixed
+
+- **Router/classifier**: the fallback reason no longer collapses to an
+  ambiguous `default` (`classifier: primary` vs `classifier error — defaulted
+  local`), and single-file mechanical refactors are pinned as primary in the
+  classifier prompt.
+- **Completion-claim discipline**: prompts now require a fresh tool call
+  backing every completion claim, scope-matched to the claim ("no remaining
+  occurrences" needs a case-insensitive whole-file/worktree search) — closes
+  the false-verification defect (issue #469).
+- **`/agent` commands re-read the merged config**, not the global file —
+  `/agent add` followed by `/agent switch` sees overlay-created agents again
+  (issue #475 class).
+- **Slow DNS no longer blocks startup** — availability probes get one bounded
+  grace window (issue #476); blackholed hosts still fail fast.
+- **Eval harness**: judge evidence renders deletions (`**DELETED: path**`),
+  `results.json` is backed up (timestamped) before an overwrite, unjudged
+  cells are explicit missing data with a coverage line and a winner guardrail
+  (issues #479, #487), and the isolation matrix works when the checkout lives
+  under `/tmp` (issue #463).
+- **`/usage` cumulative tokens de-duplicated** via session-labeled counters
+  (issue #459).
+- **TUI**: fold-header clicks toggle the correct block when headers glue onto
+  one render row (column-aware hit-testing, render-order ordinals); a
+  zero-length click doesn't latch transcript selection mode.
+- **tool_search iteration fixes** (from measured failures): corrective
+  guidance results don't cancel batch siblings (ADR-0062 exception), refused
+  deferred-mutating calls echo the schema and mark the tool loaded
+  (teach-inline), the loaded set survives turns via history seeding, and
+  held calls never count as duplicate-loop/doom-loop evidence.
+- **Colorize**: run-aware `**`/`*` emphasis (issue #453).
+
+### Changed / Docs / Tests
+
+- Docs: the tool_search design record (v1.1 with post-critique amendments and
+  the Phase-3 provider verification matrix), lean-prompt and tool-search
+  provider guidance, operations notes (concurrent sessions, config merge
+  semantics, forward compatibility), ADR-0062's soft-outcome exception, and
+  the eval reference (tie labels, routing/payload lines, judge cell policy).
+- Tests: fixture discrimination tests for all three new eval scenarios, the
+  pin-drift guard, prompt size budgets, batch/refusal/teach-inline matrix,
+  wire-e2e for byte-stable tools arrays, and the selection-mode regression
+  matrix.
+
+[Unreleased]: https://github.com/scoutme/milk/compare/v0.10.3...HEAD
