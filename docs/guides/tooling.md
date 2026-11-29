@@ -464,6 +464,14 @@ that catalog, documented precisely (not aspirationally) in two places:
   doc, if you're integrating an editor against milk right now.
 - **Batch mode, below** — `--output-format stream-json|json`.
 
+**Stability promise (1.0 contract)**: both machine-readable surfaces are
+*additive-only* within a major version — new events, methods, and fields may
+appear at any time, but existing ones are never removed, renamed, or retyped;
+consumers must ignore what they don't recognize. The formal contract is
+[ADR-0049](../adr/0049-machine-readable-wire-contract.md); the ACP surface's
+known gaps are listed in
+[acp-integration.md](../reference/acp-integration.md).
+
 ```
 milk serve --acp                                  # ACP v2 agent server on stdio (editor embedding)
 milk [flags] "prompt" --output-format stream-json  # batch event stream (CI/scripts/log pipelines)
