@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"sync"
@@ -160,12 +159,14 @@ func (dw *DualWatcher) poll() {
 					continue
 				}
 				if localData, err := os.ReadFile(dw.localPath); err == nil {
-					local := defaults()
-					if parseErr := json.Unmarshal(localData, &local); parseErr != nil {
-						dw.onChange(cfg, fmt.Errorf("parsing local config %s: %w", dw.localPath, parseErr))
+					// Same patch semantics as LoadWithLocalIn — hot reload and
+					// cold start must see identical overlay behavior.
+					merged, perr := ApplyLocalOverlay(cfg, localData)
+					if perr != nil {
+						dw.onChange(cfg, fmt.Errorf("parsing local config %s: %w", dw.localPath, perr))
 						continue
 					}
-					cfg = DeepMerge(cfg, local)
+					cfg = merged
 				}
 				dw.onChange(cfg, nil)
 			}
