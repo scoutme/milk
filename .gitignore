@@ -23,6 +23,9 @@ Thumbs.db
 .claude/
 .workflow/
 
+# Project-local milk config overlay (project .milk/config.json merged over global)
+.milk/
+
 # aider
 .aider.*
 .aider*
