@@ -100,6 +100,21 @@ any hosted endpoint).`,
 	RunE:         run,
 }
 
+// versionCmd reports the build. Without it, `milk version` fell through to
+// the one-shot prompt runner — the root command accepts ArbitraryArgs, so
+// "version" was sent to the model as a prompt (burning a turn for anyone with
+// --version muscle memory). Output matches `milk --version` exactly.
+var versionCmd = &cobra.Command{
+	Use:   "version",
+	Short: "Print milk's version",
+	Args:  cobra.NoArgs,
+	Run: func(cmd *cobra.Command, args []string) {
+		// Same line `milk --version` prints, on the same stream (stdout) —
+		// cobra's Print* helpers default to stderr when no output is set.
+		fmt.Fprintf(cmd.OutOrStdout(), "%s version %s\n", cmd.Root().Name(), cmd.Root().Version)
+	},
+}
+
 func init() {
 	// --config-root (or $MILK_CONFIG_ROOT) sandboxes all milk state —
 	// config.json, sessions, memory, jobs, history, otel, mcp_oauth … — so a
@@ -130,6 +145,7 @@ func init() {
 	rootCmd.AddCommand(serveCmd)
 	rootCmd.AddCommand(eval.Command())
 	rootCmd.AddCommand(newPluginsCmd())
+	rootCmd.AddCommand(versionCmd)
 }
 
 // applyConfigRoot points milk's state root at dir when set (the --config-root
