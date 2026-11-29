@@ -26,7 +26,7 @@ func TestExecuteToolCalls_BarrierCallsRunSequentially(t *testing.T) {
 
 	ctx := context.Background()
 	start := time.Now()
-	msgs, esc := a.executeToolCalls(ctx, nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, esc := a.executeToolCalls(ctx, nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 	elapsed := time.Since(start)
 
 	if esc != nil {
@@ -59,7 +59,7 @@ func TestExecuteToolCalls_PerToolTimeout(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	msgs, esc := a.executeToolCalls(ctx, nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, esc := a.executeToolCalls(ctx, nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 
 	if esc != nil {
 		t.Fatalf("unexpected escalation signal: %v", esc)
@@ -143,7 +143,7 @@ func TestExecuteToolCalls_ResultOrder(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	msgs, _ := a.executeToolCalls(ctx, nil, tcs, "", "", io.Discard, nil, nil, "", nil)
+	msgs, _, _ := a.executeToolCalls(ctx, nil, tcs, "", "", io.Discard, nil, nil, "", nil)
 
 	var toolMsgs []string
 	for _, m := range msgs {

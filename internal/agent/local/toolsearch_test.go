@@ -195,7 +195,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 		tsFullEntry("agent_helper", "A helpful peer agent.", nil),
 	}
 	a := tsAgent()
-	wire, rt := a.applyToolSearch(entries, entries)
+	wire, rt := a.applyToolSearch(entries, entries, nil)
 	got := tsWireNames(wire)
 	want := []string{"bash", "tool_search", "agent_helper", "mcp__alpha__a", "mcp__zeta__z"}
 	if !reflect.DeepEqual(got, want) {
@@ -206,7 +206,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 	}
 	// Deterministic: a second assembly produces byte-identical wire JSON.
 	a2 := tsAgent()
-	wire2, _ := a2.applyToolSearch(entries, entries)
+	wire2, _ := a2.applyToolSearch(entries, entries, nil)
 	j1, _ := json.Marshal(wire)
 	j2, _ := json.Marshal(wire2)
 	if string(j1) != string(j2) {
@@ -215,7 +215,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 
 	// Cap: only the first stub-cap (name-sorted) deferred tools are stubbed.
 	ac := &Agent{toolSearchMode: "auto", toolSearchStubCap: 1, toolSearch: newToolSearchStore()}
-	wirec, rtc := ac.applyToolSearch(entries, entries)
+	wirec, rtc := ac.applyToolSearch(entries, entries, nil)
 	if got := tsWireNames(wirec); !reflect.DeepEqual(got, []string{"bash", "tool_search", "agent_helper"}) {
 		t.Fatalf("stub cap 1 wire = %v", got)
 	}
@@ -228,7 +228,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 
 	// Negative cap: no stubs at all, everything stays discoverable.
 	an := &Agent{toolSearchMode: "auto", toolSearchStubCap: -1, toolSearch: newToolSearchStore()}
-	wiren, rtn := an.applyToolSearch(entries, entries)
+	wiren, rtn := an.applyToolSearch(entries, entries, nil)
 	if got := tsWireNames(wiren); !reflect.DeepEqual(got, []string{"bash", "tool_search"}) {
 		t.Fatalf("negative cap must leave no stubs, got %v", got)
 	}
@@ -330,7 +330,7 @@ func TestToolSearchInterceptMatrix(t *testing.T) {
 			tsFullEntry("mcp__s2__gadget", "Gadget inspection helper.", tsStringParam("id")),
 		}
 		a := tsAgent()
-		_, rt := a.applyToolSearch(entries, entries)
+		_, rt := a.applyToolSearch(entries, entries, nil)
 		return a, rt
 	}
 	ctx := context.Background()
@@ -411,17 +411,20 @@ func TestToolSearchInterceptMatrix(t *testing.T) {
 		big = append(big, tsFullEntry(fmt.Sprintf("mcp__srv__widget%02d", i), "Frobnicates widgets on the frob service.", tsStringParam("id")))
 	}
 	a4 := tsAgent()
-	_, rt4 := a4.applyToolSearch(big, big)
+	_, rt4 := a4.applyToolSearch(big, big, nil)
 	got := tsToolResultText(t, a4.runToolSearch(ctx, rt4, `{"query":"widget"}`))
-	if !strings.HasPrefix(got, "Loaded 5 tools:") {
+	// Contains, not HasPrefix: these three repeat the same query on
+	// purpose (limit handling), and the repeat-escalation note prepends
+	// from attempt 2 on.
+	if !strings.Contains(got, "Loaded 5 tools:") {
 		t.Errorf("default limit result = %.60q, want 5", got)
 	}
 	got = tsToolResultText(t, a4.runToolSearch(ctx, rt4, `{"query":"widget","limit":100}`))
-	if !strings.HasPrefix(got, "Loaded 20 tools:") {
+	if !strings.Contains(got, "Loaded 20 tools:") {
 		t.Errorf("limit cap result = %.60q, want 20", got)
 	}
 	got = tsToolResultText(t, a4.runToolSearch(ctx, rt4, `{"query":"widget","limit":3}`))
-	if !strings.HasPrefix(got, "Loaded 3 tools:") || !strings.Contains(got, "Also matched:") {
+	if !strings.Contains(got, "Loaded 3 tools:") || !strings.Contains(got, "Also matched:") {
 		t.Errorf("limit 3 result = %.60q", got)
 	}
 }
@@ -531,7 +534,7 @@ func TestToolSearchWireCeiling(t *testing.T) {
 
 	fullWire := applyToolDescDiet(fixture, "")
 	a := tsAgent()
-	autoWire, rt := a.applyToolSearch(fullWire, fixture)
+	autoWire, rt := a.applyToolSearch(fullWire, fixture, nil)
 	if rt == nil {
 		t.Fatal("fixture must produce deferred tools")
 	}
@@ -549,7 +552,7 @@ func TestToolSearchWireCeiling(t *testing.T) {
 	// regression that flips the sign is visible.
 	fullLean := applyToolDescDiet(fixture, "lean")
 	alean := tsAgent()
-	autoLean, _ := alean.applyToolSearch(fullLean, fixture)
+	autoLean, _ := alean.applyToolSearch(fullLean, fixture, nil)
 	fullLeanBytes := tsWireBytes(t, fullLean)
 	autoLeanBytes := tsWireBytes(t, autoLean)
 	t.Logf("lean tier: full=%d B auto=%d B (%.0f%%)", fullLeanBytes, autoLeanBytes, 100*float64(autoLeanBytes)/float64(fullLeanBytes))
@@ -568,7 +571,7 @@ func TestToolSearchOffPathUnchanged(t *testing.T) {
 	// applyToolSearch is inert when the mode is off: same slice out, nil rt.
 	for _, mode := range []string{"", "off", "OFF"} {
 		a := &Agent{toolSearchMode: mode, toolSearch: newToolSearchStore()}
-		out, rt := a.applyToolSearch(entries, entries)
+		out, rt := a.applyToolSearch(entries, entries, nil)
 		if rt != nil {
 			t.Fatalf("mode %q: runtime must be nil", mode)
 		}
