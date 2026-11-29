@@ -150,6 +150,13 @@ func SaveEmptyConfigIn(scope, dir string) (string, error) {
 //   - Nested structs are merged recursively
 //
 // The merge is applied in-place to dst and dst is returned.
+//
+// Deprecated: file-overlay load paths use ApplyLocalOverlay (JSON Merge
+// Patch), which distinguishes keys the overlay does not set from keys set to
+// a zero value — typed zero-cannot-explain semantics cannot, and the
+// difference is what made partial overlays reset fields instead of inheriting
+// them (issue #475). DeepMerge remains only for typed callers and its tests;
+// never reintroduce it at a load site.
 func DeepMerge(dst, src Config) Config {
 	// Scalar overrides
 	if src.Agent != "" {
@@ -3254,7 +3261,14 @@ func LoadWithLocalIn(dir string) (global, local, merged Config, hasLocal bool, e
 		return global, Config{}, global, false, fmt.Errorf("parsing local config %s: %w", localPath, parseErr)
 	}
 
-	merged = DeepMerge(global, local)
+	// Patch semantics (RFC 7386 + name-wise agents/mcp_servers): unset
+	// overlay keys inherit global, set keys override, null clears. The raw
+	// bytes carry present-vs-absent — typed DeepMerge cannot (see
+	// ApplyLocalOverlay).
+	merged, mergeErr := ApplyLocalOverlay(global, localData)
+	if mergeErr != nil {
+		return global, Config{}, global, false, fmt.Errorf("parsing local config %s: %w", localPath, mergeErr)
+	}
 	return global, local, merged, true, nil
 }
 
