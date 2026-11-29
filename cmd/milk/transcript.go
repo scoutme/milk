@@ -433,6 +433,21 @@ func (m *model) applySelectionHighlight(content string) string {
 	return strings.Join(lines, "\n")
 }
 
+// transcriptSelActive reports whether transcript selection mode is on: a
+// non-empty range, a drag in progress, or a keyboard-driven selection that has
+// collapsed to zero while the user keeps pressing the selection keys. A
+// zero-length click leaves a dormant anchor but no mode — the hint stays
+// hidden and ctrl+arrows belong to the input field.
+func (m *model) transcriptSelActive() bool {
+	if m.selAnchorLine < 0 || m.selEndLine < 0 {
+		return false
+	}
+	if m.selEndLine != m.selAnchorLine || m.selEndCol != m.selAnchorCol {
+		return true
+	}
+	return m.selDragging || m.selKbdExtend
+}
+
 // clearSelection resets selection state.
 func (m *model) clearSelection() {
 	m.selAnchorLine = -1
@@ -440,6 +455,7 @@ func (m *model) clearSelection() {
 	m.selEndLine = -1
 	m.selEndCol = 0
 	m.selDragging = false
+	m.selKbdExtend = false
 	m.selText = ""
 }
 
