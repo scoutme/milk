@@ -253,6 +253,7 @@ Full documentation: **[milkai.dev](https://milkai.dev)**
 | Evaluation harness | [Evaluation](docs/reference/eval.md) |
 | ACP integration | [ACP integration](docs/reference/acp-integration.md) |
 | CLI and architecture reference | [Specification](docs/reference/spec.md) |
+| Stability policy | [Stability](docs/reference/stability.md) |
 | Design decisions | [ADRs](docs/adr/README.md) |
 
 ## Contributing

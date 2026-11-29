@@ -12,6 +12,7 @@ Switch models, not context. Routes prompts between a cheap primary agent (a loca
 - [docs/reference/spec.md](docs/reference/spec.md) — architecture and CLI reference
 - [docs/reference/eval.md](docs/reference/eval.md) — `milk eval` usage: commands, scenario format, adapters and their per-adapter options, judging, reports
 - [docs/reference/acp-integration.md](docs/reference/acp-integration.md) — `milk serve --acp`: what's actually implemented today (not the full design), example JSON-RPC exchange, known gaps
+- [docs/reference/stability.md](docs/reference/stability.md) — stability policy: what's frozen across versions (config schema, wire formats, session store) vs what may change; 0.x → 1.0 versioning rules
 - [docs/adr/README.md](docs/adr/README.md) — architecture decision records (why things are the way they are)
 - [docs/internal/branching-strategy.md](docs/internal/branching-strategy.md) — branch naming, conventional commits, per-step branch plan
 

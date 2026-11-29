@@ -12,6 +12,9 @@ usage, start with the [Guides](../guides/index.md) instead.
 - [Specification & CLI reference](spec.md) — the full architecture (routing &
   sessions, providers, tools & MCP, orchestration, memory & safety,
   observability/eval) and the complete CLI surface.
+- [Stability policy](stability.md) — what is frozen across versions (config
+  schema, machine-readable outputs, session store) versus what may change,
+  and the 0.x → 1.0 versioning rules.
 
 Design decisions behind the architecture are recorded as
 [ADRs](../adr/README.md).
