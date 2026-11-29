@@ -339,7 +339,14 @@ func effectiveToolSearchStubCap(configured int) int {
 // list before applyToolDescDiet; the search index and validation read the
 // full schemas from it. The input slices are never mutated.
 func (a *Agent) applyToolSearch(wire, preDiet []map[string]any, history []Message) ([]map[string]any, *toolSearchRuntime) {
-	if !strings.EqualFold(strings.TrimSpace(a.toolSearchMode), "auto") {
+	mode := strings.TrimSpace(a.toolSearchMode)
+	if mode == "" {
+		// Default (issue #480 flip): omitted = "auto". Explicit "off" opts
+		// out and keeps the byte-for-byte full-schema wire; any other value
+		// falls back to "off" (config.Validate warns about it).
+		mode = "auto"
+	}
+	if !strings.EqualFold(mode, "auto") {
 		return wire, nil
 	}
 	preDietByName := make(map[string]map[string]any, len(preDiet))

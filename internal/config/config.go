@@ -765,9 +765,9 @@ type AgentConfig struct {
 	ToolDescriptionTier string `json:"tool_description_tier,omitempty"`
 
 	// ToolSearch enables deferred tool schemas with on-demand loading
-	// (issue #480). Valid values: "off" (default), "auto".
+	// (issue #480). Valid values: "auto" (default), "off".
 	//   "off"  — every registered tool ships its full schema on every
-	//            request; byte-for-byte status quo.
+	//            request; byte-for-byte status quo. Explicit opt-out.
 	//   "auto" — the core coding tools and every tool the prompt rules
 	//            mandate stay pinned with full schemas; everything else
 	//            (MCP, plugins, rarely used built-ins) is replaced on the
@@ -775,7 +775,7 @@ type AgentConfig struct {
 	//            tool_search tool on demand. The wire tools array is
 	//            byte-constant within a session, so prompt caches never
 	//            break when a tool is loaded. Empty string is treated as
-	//            "off". HTTP agents only.
+	//            "auto" (the default). HTTP agents only.
 	ToolSearch string `json:"tool_search,omitempty"`
 
 	// ToolSearchPin lists extra tool names to keep pinned (full schemas) in

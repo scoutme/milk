@@ -568,8 +568,10 @@ func TestToolSearchOffPathUnchanged(t *testing.T) {
 		tsFullEntry("bash", "Execute a shell command.", nil),
 		tsFullEntry("mcp__srv__thing", "A deferred tool.", nil),
 	}
-	// applyToolSearch is inert when the mode is off: same slice out, nil rt.
-	for _, mode := range []string{"", "off", "OFF"} {
+	// applyToolSearch is inert when the mode is explicitly off: same slice
+	// out, nil rt. (The empty mode is now the DEFAULT "auto" — covered by
+	// TestToolSearchDefaultModeIsAuto.)
+	for _, mode := range []string{"off", "OFF", "aut"} {
 		a := &Agent{toolSearchMode: mode, toolSearch: newToolSearchStore()}
 		out, rt := a.applyToolSearch(entries, entries, nil)
 		if rt != nil {
@@ -618,5 +620,52 @@ func TestToolSearchOffPathUnchanged(t *testing.T) {
 	}
 	if turnContextBlock("TURN", "") != turnContextBlock("TURN") {
 		t.Error("empty tool-search line must not change the reduced context block")
+	}
+}
+
+// tsContains is a tiny string-slice membership helper for the pins below.
+func tsContains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// TestToolSearchDefaultModeIsAuto pins the #480 default flip: an omitted
+// tool_search mode behaves as "auto" (deferred wire + stubs + tool_search
+// tool), while explicit "off" remains the byte-for-byte status quo opt-out.
+func TestToolSearchDefaultModeIsAuto(t *testing.T) {
+	entries := []map[string]any{
+		tsFullEntry("bash", "Execute a shell command.", nil),
+		tsFullEntry("mcp__srv__thing", "A deferred tool.", nil),
+	}
+	a := &Agent{toolSearch: newToolSearchStore()} // mode omitted
+	out, rt := a.applyToolSearch(entries, entries, nil)
+	if rt == nil {
+		t.Fatal("omitted tool_search mode must default to auto (runtime non-nil)")
+	}
+	names := make([]string, 0, len(out))
+	for _, e := range out {
+		names = append(names, toolName(e))
+	}
+	if !tsContains(names, toolSearchToolName) {
+		t.Errorf("default wire must include the tool_search tool, got %v", names)
+	}
+	// The deferred tool keeps its name on the wire (stubs are name-visible by
+	// design) but must be the small stub, not the full schema.
+	for _, e := range out {
+		if toolName(e) != "mcp__srv__thing" {
+			continue
+		}
+		fn, _ := e["function"].(map[string]any)
+		desc, _ := fn["description"].(string)
+		if !strings.Contains(desc, "deferred") {
+			t.Errorf("deferred tool must be stubbed by default, got full schema: %q", desc)
+		}
+	}
+	if !tsContains(names, "bash") {
+		t.Errorf("pinned core tool must keep its full entry, got %v", names)
 	}
 }
