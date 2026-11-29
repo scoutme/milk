@@ -73,7 +73,7 @@ internal/
   workflow/         workflow engine: Workflow interface, TurnRunner adapter interface, State/verdict/turn
                     definitions (dev.yaml, pair.yaml, swarm.yaml, team.yaml); interpreter (interp/)
   config/           config loading and defaults (~/.milk/config.json)
-  session/          session state machine + JSON store (~/.milk/sessions/)
+  session/          session state machine + JSON store (~/.milk/sessions/; format additive-only across versions)
   router/           routing: rules layer → weighted scorer → primary-model classifier
   agent/local/      OpenAI-compat HTTP client; Bedrock Converse native path; SigV4/Bearer/token_cmd
                     auth transports; tool loop; streaming tool-format FSM detector

@@ -93,7 +93,7 @@ func saveLocalIn(cfg Config, dir string, force bool) error {
 	if err != nil {
 		return err
 	}
-	if err := writeConfigFile(p, data, "saved", false); err != nil {
+	if err := writeConfigFilePreserving(p, data, "saved", false); err != nil {
 		return err
 	}
 	if force {
@@ -3803,7 +3803,7 @@ func saveGlobal(cfg Config, force bool) error {
 	if err != nil {
 		return err
 	}
-	if err := writeConfigFile(path, data, "saved", true); err != nil {
+	if err := writeConfigFilePreserving(path, data, "saved", true); err != nil {
 		return err
 	}
 	if force {

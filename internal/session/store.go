@@ -206,6 +206,13 @@ func Save(s *Session) error {
 		return err
 	}
 	path := filepath.Join(dir, s.ID+".json")
+	// Forward compatibility: a save re-injects session keys this version does
+	// not recognize (read under this process's own write path, best-effort), so
+	// a file written by a newer milk survives load/save here — see
+	// config.PreserveUnknownKeys for the exact semantics.
+	if prev, rerr := os.ReadFile(path); rerr == nil {
+		data = config.PreserveUnknownKeys(prev, data, Session{})
+	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return err
 	}
