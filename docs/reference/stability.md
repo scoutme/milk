@@ -42,12 +42,13 @@ commands — but never remove, rename, or retype existing ones:
 
 ## Versioning rules
 
-- **0.x (today)**: minor releases may break anything, but breaking changes
-  must carry a changelog entry with an upgrade note. Config and session files
-  remain forward-compatible regardless — unknown keys survive version
-  switches in both directions.
-- **1.0 and beyond**: breaking changes to anything in the first section
-  require a major bump; within a major, evolution is additive.
+- **0.x (history — `v0.10.3` was the last 0.x line)**: minor releases could
+  break anything, but breaking changes carried a changelog entry with an
+  upgrade note. Config and session files remain forward-compatible
+  regardless — unknown keys survive version switches in both directions.
+- **1.0 and beyond (current since `v1.0.0`)**: breaking changes to anything
+  in the first section require a major bump; within a major, evolution is
+  additive.
 
 ## Defaults are not schema breaks
 
