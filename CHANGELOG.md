@@ -9,9 +9,13 @@ the next release's entry.
 
 ## [Unreleased]
 
-Everything merged since `v0.10.3` (2026-11-24).
+Nothing yet.
 
-### Upgrade notes (0.10.3 → next)
+## [1.0.0] "Milky Way" — 2026-11-29
+
+Everything merged since `v0.10.3` (2026-11-24) — the first stable release.
+
+### Upgrade notes (0.10.3 → 1.0.0)
 
 - **Two new defaults, both measured and both escapable:**
   - `prompt_layout` now defaults to `stable`: per-turn dynamic context (project
@@ -125,4 +129,5 @@ Everything merged since `v0.10.3` (2026-11-24).
   wire-e2e for byte-stable tools arrays, and the selection-mode regression
   matrix.
 
-[Unreleased]: https://github.com/scoutme/milk/compare/v0.10.3...HEAD
+[Unreleased]: https://github.com/scoutme/milk/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/scoutme/milk/compare/v0.10.3...v1.0.0
