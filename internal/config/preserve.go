@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"reflect"
@@ -84,20 +83,12 @@ func PreserveUnknownKeys(prev, typed []byte, sample any) []byte {
 }
 
 // decodeNumberedObject parses a JSON object with number preservation, or nil
-// for empty, unparsable, or non-object input. Trailing content after the
-// top-level value rejects the document (same strictness load paths rely on).
-//
-// Logic twin of overlay.go's decodeOverlayJSON — this branch deliberately
-// carries its own copy to stay independent of the config-overlay branch;
-// collapse the two once both are on main.
+// for empty, unparsable, or non-object input. Thin wrapper over overlay.go's
+// decodeOverlayJSON — the preservation paths want the nil-on-any-failure shape
+// rather than (value, error).
 func decodeNumberedObject(data []byte) map[string]any {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil
-	}
-	if dec.More() {
+	v, err := decodeOverlayJSON(data)
+	if err != nil {
 		return nil
 	}
 	m, ok := v.(map[string]any)
