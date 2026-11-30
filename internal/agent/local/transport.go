@@ -150,7 +150,24 @@ func (t *sigv4Transport) refresh() error {
 }
 
 func (t *sigv4Transport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.roundTripWithCreds(req)
+	// Buffer the body ONCE, before any attempt: req.Clone shares the Body
+	// reference with the clone, so an attempt that reads it leaves the
+	// caller's request drained — the 403-refresh retry below would then
+	// re-send an empty body while ContentLength still carries the original
+	// size (the AWS front door answers such a request with a bare HTML 400,
+	// and HTTP/1.1 rejects it client-side as "ContentLength=N with Body
+	// length 0"). Every attempt signs and sends these captured bytes.
+	var bodyBytes []byte
+	if req.Body != nil {
+		var err error
+		bodyBytes, err = io.ReadAll(req.Body)
+		req.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	resp, err := t.roundTripWithCreds(req, bodyBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -164,26 +181,18 @@ func (t *sigv4Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return resp, nil // return original 403; caller sees the error
 		}
 		resp.Body.Close()
-		return t.roundTripWithCreds(req)
+		return t.roundTripWithCreds(req, bodyBytes)
 	}
 	return resp, nil
 }
 
-func (t *sigv4Transport) roundTripWithCreds(req *http.Request) (*http.Response, error) {
+func (t *sigv4Transport) roundTripWithCreds(req *http.Request, bodyBytes []byte) (*http.Response, error) {
 	t.mu.Lock()
 	creds := t.creds
 	t.mu.Unlock()
 
 	r := req.Clone(req.Context())
-
-	// Buffer the body so we can hash it
-	var bodyBytes []byte
-	if r.Body != nil {
-		var err error
-		bodyBytes, err = io.ReadAll(r.Body)
-		if err != nil {
-			return nil, err
-		}
+	if bodyBytes != nil {
 		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 	}
 	payloadHash := hashSHA256(bodyBytes)

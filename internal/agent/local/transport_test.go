@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -221,6 +222,77 @@ echo '{"AccessKeyId":"NEWKEY","SecretAccessKey":"NEWSECRET","SessionToken":"NEWT
 	}
 	if !containsString(lastAuth, "NEWKEY") {
 		t.Errorf("retry should use refreshed credentials, got Authorization: %s", lastAuth)
+	}
+}
+
+// The 403-refresh retry must re-send the FULL request body: Clone shares the
+// Body reference with the clone, so a per-attempt ReadAll drains the caller's
+// request after the first attempt — the retry then goes out with an empty
+// body against the original ContentLength (seen live against Bedrock: a bare
+// HTML 400 from the front door; HTTP/1.1 rejects it client-side as
+// "ContentLength=N with Body length 0").
+func TestSigV4RefreshRetryResendsFullBody(t *testing.T) {
+	payload := `{"messages":[{"role":"user","content":"ping"}],"padding":"` +
+		strings.Repeat("x", 4096) + `"}`
+	var bodies []string
+	var lengths []int64
+	mock := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("reading body in mock: %v", err)
+		}
+		bodies = append(bodies, string(b))
+		lengths = append(lengths, r.ContentLength)
+		status := http.StatusForbidden
+		if len(bodies) > 1 {
+			status = http.StatusOK
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(nil))}, nil
+	})
+
+	script := `#!/bin/sh
+echo '{"AccessKeyId":"NEWKEY","SecretAccessKey":"NEWSECRET","SessionToken":"NEWTOKEN"}'`
+	f, err := os.CreateTemp("", "aws-creds-body-*.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(f.Name())
+	f.WriteString(script) //nolint:errcheck
+	f.Close()
+	os.Chmod(f.Name(), 0o700) //nolint:errcheck
+
+	tr := &sigv4Transport{
+		inner:      mock,
+		region:     "us-east-1",
+		service:    "bedrock",
+		refreshCmd: f.Name(),
+		// no initial credentials: the first attempt must fail 403 so the
+		// refresh path runs.
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://example.amazonaws.com/model/x/converse", strings.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("expected 200 after refresh, got %d", resp.StatusCode)
+	}
+	if len(bodies) != 2 {
+		t.Fatalf("expected 2 attempts, got %d", len(bodies))
+	}
+	if bodies[0] != payload {
+		t.Errorf("attempt 1 sent %d bytes, want %d", len(bodies[0]), len(payload))
+	}
+	if bodies[1] != payload {
+		t.Errorf("refresh retry sent %d bytes, want %d — drained-body regression", len(bodies[1]), len(payload))
+	}
+	for i, cl := range lengths {
+		if cl != int64(len(payload)) {
+			t.Errorf("attempt %d ContentLength = %d, want %d", i+1, cl, len(payload))
+		}
 	}
 }
 
