@@ -571,6 +571,47 @@ func TestBedrockStreamCompletion_NoCacheFields_RegressionGuard(t *testing.T) {
 	}
 }
 
+// TestBedrockStreamCompletion_MetadataAfterMessageStop pins the REAL
+// ConverseStream frame order: the metadata event (usage + cache metrics)
+// arrives AFTER messageStop — verified live against Bedrock Haiku and
+// matching boto3's event iterator. The read loop must drain past messageStop
+// to EOF, or every usage counter silently stays zero (session tokens,
+// stream-json usage, milk.tokens.* metrics — the failure this test exists
+// for: the metadata-after-messageStop frames were simply never read).
+func TestBedrockStreamCompletion_MetadataAfterMessageStop(t *testing.T) {
+	srv := bedrockConverseStreamServer(t,
+		bedrockMessageStopFrame(),
+		bedrockMetadataFrame(`{"inputTokens":100,"outputTokens":50,"cacheReadInputTokens":80,"cacheWriteInputTokens":20}`),
+	)
+	defer srv.Close()
+
+	var gotPrompt, gotCompletion, gotCacheRead, gotCacheCreation int64
+	var calls int
+	a := &Agent{
+		baseURL: srv.URL,
+		model:   "test-model",
+		client:  srv.Client(),
+	}
+	a.onTokens = func(model, role string, prompt, completion, cacheRead, cacheCreation int64, _ StreamTiming) {
+		calls++
+		gotPrompt, gotCompletion, gotCacheRead, gotCacheCreation = prompt, completion, cacheRead, cacheCreation
+	}
+
+	if _, _, _, _, _, err := a.bedrockStreamCompletion(context.Background(), nil, nil, nil); err != nil {
+		t.Fatalf("bedrockStreamCompletion returned error: %v", err)
+	}
+
+	if calls != 1 {
+		t.Fatalf("want onTokens called once (metadata after messageStop must be read), got %d", calls)
+	}
+	if gotPrompt != 100 || gotCompletion != 50 {
+		t.Errorf("want prompt=100 completion=50, got prompt=%d completion=%d", gotPrompt, gotCompletion)
+	}
+	if gotCacheRead != 80 || gotCacheCreation != 20 {
+		t.Errorf("want cacheRead=80 cacheCreation=20, got cacheRead=%d cacheCreation=%d", gotCacheRead, gotCacheCreation)
+	}
+}
+
 // --- WarmToken ---
 
 func TestWarmToken_NilTransport(t *testing.T) {

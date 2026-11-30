@@ -161,10 +161,10 @@ type bedrockMetadataEvent struct {
 	Usage struct {
 		InputTokens  int64 `json:"inputTokens"`
 		OutputTokens int64 `json:"outputTokens"`
-		// CacheReadInputTokens/CacheWriteInputTokens are populated only when the
-		// request included explicit cachePoint blocks (not sent by milk yet —
-		// this is response-parsing only, per AWS's Converse API TokenUsage shape:
-		// https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_TokenUsage.html
+		// CacheReadInputTokens/CacheWriteInputTokens are populated only
+		// when the request included explicit cachePoint blocks (opt-in
+		// via prompt_caching) — response-parsing only, per AWS's TokenUsage
+		// shape: https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_TokenUsage.html
 		CacheReadInputTokens  int64 `json:"cacheReadInputTokens,omitempty"`
 		CacheWriteInputTokens int64 `json:"cacheWriteInputTokens,omitempty"`
 	} `json:"usage"`
@@ -510,8 +510,7 @@ func (a *Agent) bedrockStreamCompletion(ctx context.Context, msgs []Message, too
 	}()
 	defer close(heartbeatDone)
 
-	done := false
-	for !done {
+	for {
 		eventType, payload, err := readBedrockEvent(httpResp.Body)
 		if err != nil {
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
@@ -563,7 +562,14 @@ func (a *Agent) bedrockStreamCompletion(ctx context.Context, msgs []Message, too
 			}
 
 		case "messageStop":
-			done = true
+			// Deliberately does NOT end the read loop: ConverseStream delivers
+			// the trailing metadata event (usage + cache metrics) AFTER
+			// messageStop (live wire order verified on Haiku, and boto3's
+			// event iterator agrees). Exiting here silently zeroed every
+			// usage counter on the Bedrock native path — session tokens,
+			// stream-json usage, milk.tokens.* metrics — because the metadata
+			// frame was never read. The provider closes the stream after
+			// metadata; the loop drains until EOF.
 
 		case "metadata":
 			var ev bedrockMetadataEvent
