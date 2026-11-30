@@ -1029,6 +1029,35 @@ func TestValidate_ToolDescriptionTier(t *testing.T) {
 	}
 }
 
+// TestValidate_CacheWarmingBedrockNeedsPromptCaching: on Bedrock the replay
+// can only refresh cachePoint prefixes, so cache_warming "auto" without
+// prompt_caching is a silent no-op — warn about it, and only about that case.
+func TestValidate_CacheWarmingBedrockNeedsPromptCaching(t *testing.T) {
+	mk := func(provider, mode string, caching bool) Config {
+		return Config{Agents: []AgentConfig{{
+			Name: "a", Provider: provider, URL: "https://bedrock-runtime.eu-central-1.amazonaws.com", Model: "m",
+			APIKey: "k", CacheWarming: mode, PromptCaching: caching,
+		}}}
+	}
+	warmWarnings := func(ws []ValidationWarning) []string {
+		var out []string
+		for _, w := range ws {
+			if containsSubstr(w.Message, "prompt_caching") {
+				out = append(out, w.Message)
+			}
+		}
+		return out
+	}
+	if got := warmWarnings(Validate(mk("bedrock", "auto", false))); len(got) != 1 {
+		t.Errorf("bedrock + auto without prompt_caching: want 1 warning, got %v", got)
+	}
+	for _, c := range []Config{mk("bedrock", "auto", true), mk("bedrock", "off", false), mk("bearer", "auto", false)} {
+		if got := warmWarnings(Validate(c)); len(got) != 0 {
+			t.Errorf("%+v: want no prompt_caching warning, got %v", c.Agents[0], got)
+		}
+	}
+}
+
 func TestValidate_OnlyPromptNoWarning(t *testing.T) {
 	cfg := Config{
 		Agents: []AgentConfig{

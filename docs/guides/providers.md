@@ -590,11 +590,18 @@ OpenAI-compatible providers (MiMo included) cache the request prefix server-side
 | `"off"` (default, `""`) | Nothing — status quo |
 | `"auto"` | After a successfully settled turn, once the session has been idle 4 minutes, the exact last request prefix is re-sent with `max_tokens: 1` (non-streaming) to re-prime the provider cache — and re-sent again every 4 minutes while the session stays idle, bounded at 30 minutes of continuous idle (pi's max-age pattern), so the prefix survives pauses of any length. The chain is cancelled the moment the next real turn starts — a real request re-primes the prefix itself. |
 
-The replay costs one prompt evaluation — at cached-discount rates far less than the cold recompute it prevents — and a 2 KB body floor keeps small prompts out of it entirely. Skipped for the Bedrock native path (that's [`prompt_caching`](#prompt-caching-prompt_caching--️-experimental-not-live-tested)'s job), for clone runs (tool agents, workflow executors, background jobs), and for turns with image attachments (a replay would re-upload base64). Every replay logs `cache warm replay sent` with the prompt size and provider-reported `cached_tokens`, and counts under `milk.inference.cache_warm` in metrics — enable `auto` on one agent and read those to confirm the effect before adopting broadly.
+The replay costs one prompt evaluation — at cached-discount rates far less than the cold recompute it prevents — and a 2 KB body floor keeps small prompts out of it entirely. Skipped for clone runs (tool agents, workflow executors, background jobs), and for turns with image attachments (a replay would re-upload base64). Every replay logs `cache warm replay sent` with the prompt size and provider-reported `cached_tokens`, and counts under `milk.inference.cache_warm` in metrics — enable `auto` on one agent and read those to confirm the effect before adopting broadly.
 
 ```json
 { "name": "mimo-local", "provider": "bearer", "model": "…",
   "cache_warming": "auto" }
+```
+
+**On Bedrock** (`provider: "bedrock"`) warming needs [`prompt_caching`](#prompt-caching-prompt_caching--️-experimental-not-live-tested) as well: Bedrock caches only up to explicit `cachePoint` blocks, so without them there is nothing to keep warm and the replay is skipped (config validation warns). With both on, the replay is a non-streaming Converse call with `maxTokens: 1`, built from the same messages, tools and `cachePoint` placement as the real turn — so it reads, and refreshes, exactly the prefix the next turn will read. Bedrock's prompt cache on Claude models has a provider-stated 5-minute TTL (reported in the usage response) that each read resets, which the 4-minute cadence lands inside. When the settled history ends on the assistant's answer, a one-character user message is appended *after* the last `cachePoint` (Converse would otherwise treat the trailing assistant turn as a prefill). The chain stops early, with a warning, if a replay reports no cache read and no cache write (the prefix is below the model's minimum cacheable size, or caching is unsupported for that model/region) or is stopped by a content filter/guardrail. The `cache warm replay sent` log carries `cached_tokens`, `cache_write_tokens` and `stop_reason`.
+
+```json
+{ "name": "haiku", "provider": "bedrock", "model": "…",
+  "prompt_caching": true, "cache_warming": "auto" }
 ```
 
 ---

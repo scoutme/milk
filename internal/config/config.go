@@ -822,9 +822,11 @@ type AgentConfig struct {
 	// re-sent once with max_tokens=1 before provider-side prompt caches
 	// expire, so the next turn reads the prefix from cache instead of
 	// recomputing it. Valid values: "off" (default), "auto". Empty is
-	// "off" — nothing changes until enabled. Only meaningful on OpenAI-
+	// "off" — nothing changes until enabled. Meaningful on OpenAI-
 	// compatible HTTP providers that discount cached prompt tokens (e.g.
-	// MiMo's prompt_tokens_details.cached_tokens); ignored elsewhere.
+	// MiMo's prompt_tokens_details.cached_tokens) and on provider "bedrock"
+	// together with PromptCaching (the replay re-reads the cachePoint
+	// prefixes; without them it is skipped); ignored elsewhere.
 	CacheWarming string `json:"cache_warming,omitempty"`
 
 	// ProjectMapContext selects how much pushed project-structure context
@@ -3526,6 +3528,12 @@ func Validate(cfg Config) []ValidationWarning {
 		case "", "off", "auto":
 		default:
 			warn(a.Name, fmt.Sprintf("cache_warming %q is not a valid mode (valid: off, auto) — treating as off", a.CacheWarming))
+		}
+		// On Bedrock the provider caches only up to explicit cachePoint
+		// blocks (prompt_caching), so warming without it is a silent no-op.
+		if strings.EqualFold(strings.TrimSpace(a.CacheWarming), "auto") &&
+			strings.EqualFold(strings.TrimSpace(a.Provider), "bedrock") && !a.PromptCaching {
+			warn(a.Name, "cache_warming \"auto\" has no effect on provider \"bedrock\" without prompt_caching: true — Bedrock caches nothing to keep warm")
 		}
 
 		// HTTP providers must have a url.

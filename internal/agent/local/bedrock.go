@@ -25,6 +25,15 @@ type bedrockRequest struct {
 	Messages   []bedrockMessage   `json:"messages"`
 	System     []bedrockSystem    `json:"system,omitempty"`
 	ToolConfig *bedrockToolConfig `json:"toolConfig,omitempty"`
+	// InferenceConfig is set only by the idle cache re-prime (maxTokens 1);
+	// real turns leave it nil so their wire stays byte-for-byte unchanged.
+	InferenceConfig *bedrockInferenceConfig `json:"inferenceConfig,omitempty"`
+}
+
+// bedrockInferenceConfig is the Converse API's InferenceConfiguration — only
+// the field milk sends.
+type bedrockInferenceConfig struct {
+	MaxTokens int `json:"maxTokens"`
 }
 
 // bedrockSystem is a SystemContentBlock union member: exactly one of Text or
@@ -119,6 +128,10 @@ type bedrockConverseResponse struct {
 	Usage      struct {
 		InputTokens  int64 `json:"inputTokens"`
 		OutputTokens int64 `json:"outputTokens"`
+		// Populated only when the request carried cachePoint blocks (the
+		// idle cache re-prime reads them to confirm the prefix was hit).
+		CacheReadInputTokens  int64 `json:"cacheReadInputTokens,omitempty"`
+		CacheWriteInputTokens int64 `json:"cacheWriteInputTokens,omitempty"`
 	} `json:"usage"`
 }
 
@@ -366,8 +379,13 @@ func (a *Agent) converseEndpoint(stream bool) string {
 	return a.baseURL + "/model/" + encodedModel + "/converse"
 }
 
-// bedrockStreamCompletion implements streamCompletion using the Bedrock Converse streaming API.
-func (a *Agent) bedrockStreamCompletion(ctx context.Context, msgs []Message, tools []map[string]any, out io.Writer) (string, string, []toolCall, bool, string, error) {
+// converseRequest builds the Converse request body for msgs/tools: message
+// and tool conversion plus, under prompt_caching, the cachePoint placement.
+// Shared by the real turn (bedrockStreamCompletion) and the idle cache
+// re-prime (sendBedrockCacheWarm) so the replay's cached prefix — tools,
+// system, history and the breakpoints inside them — cannot drift from the
+// request it is keeping warm.
+func (a *Agent) converseRequest(msgs []Message, tools []map[string]any) bedrockRequest {
 	bedrockMsgs, system := convertMessagesToConverse(msgs)
 	if a.promptCaching {
 		system = appendSystemCachePoint(system)
@@ -382,6 +400,12 @@ func (a *Agent) bedrockStreamCompletion(ctx context.Context, msgs []Message, too
 	if len(bedrockTools) > 0 {
 		reqBody.ToolConfig = &bedrockToolConfig{Tools: bedrockTools}
 	}
+	return reqBody
+}
+
+// bedrockStreamCompletion implements streamCompletion using the Bedrock Converse streaming API.
+func (a *Agent) bedrockStreamCompletion(ctx context.Context, msgs []Message, tools []map[string]any, out io.Writer) (string, string, []toolCall, bool, string, error) {
+	reqBody := a.converseRequest(msgs, tools)
 
 	body, err := json.Marshal(reqBody)
 	if err != nil {
@@ -390,6 +414,11 @@ func (a *Agent) bedrockStreamCompletion(ctx context.Context, msgs []Message, too
 	if a.onRequestSize != nil {
 		a.onRequestSize(int64(len(body)))
 	}
+	// Idle cache re-prime snapshot (issue #471): the OpenAI-format messages
+	// and tools are what converseRequest turns into this exact body, so the
+	// replay rebuilds the same prefix from them. warmEligible gates it on
+	// prompt_caching — without cachePoints Bedrock caches nothing to keep warm.
+	a.observeWarmable(chatRequest{Model: a.model, Messages: msgs, Tools: tools}, len(body))
 	if a.logContext {
 		obs.LogPayload(a.converseEndpoint(true), body)
 	}
