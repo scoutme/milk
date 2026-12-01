@@ -32,10 +32,14 @@ import (
 // cancelled the moment a new turn starts: a real request re-primes the
 // prefix by itself.
 //
-// Config: AgentConfig.CacheWarming ("off" default | "auto"). Not applicable to
-// the Bedrock native path (which has its own PromptCaching knob) or to clone
-// runs (tool agents, workflow executors, background jobs) — only the agent a
-// user is actually waiting on warms.
+// Config: AgentConfig.CacheWarming ("off" default | "auto"). On the Bedrock
+// native path it additionally requires PromptCaching: Bedrock caches only up
+// to explicit cachePoint blocks, so without them there is nothing to keep
+// warm. There the replay is a non-streaming Converse call with maxTokens=1,
+// built by the same converseRequest as the real turn (see
+// sendBedrockCacheWarm). Not applicable to clone runs (tool agents, workflow
+// executors, background jobs) — only the agent a user is actually waiting on
+// warms.
 const (
 	// cacheWarmIdleDelay is the gap between turn settle and the replay. A
 	// little under the common 5-minute provider TTL keeps the prefix hot for
@@ -98,14 +102,17 @@ func (a *Agent) cacheWarmingMode() string {
 // turn goroutine fills it, a timer goroutine reads it, and background clones
 // share the pointer but must never write it. Every write path
 // (observeWarmable, armCacheWarm, cancelCacheWarm, ReshapeCacheWarm) guards
-// with this: only the agent a user is actually waiting on warms (never clones
-// or the Bedrock native path, which has its own prompt-caching knob), and only
-// while the mode is "auto".
+// with this: only the agent a user is actually waiting on warms (never
+// clones), only while the mode is "auto", and on the Bedrock native path only
+// with prompt_caching on (no cachePoints → Bedrock caches nothing).
 func (a *Agent) warmEligible() bool {
 	if a.cacheWarmingMode() != "auto" {
 		return false
 	}
-	return !a.useBedrockNative && a.jobID == "" && !a.workflowRole && !a.isToolAgent
+	if a.useBedrockNative && !a.promptCaching {
+		return false
+	}
+	return a.jobID == "" && !a.workflowRole && !a.isToolAgent
 }
 
 func (a *Agent) cacheWarmDelay() time.Duration {
@@ -215,7 +222,7 @@ func (a *Agent) observeWarmable(req chatRequest, bodyLen int) {
 // replay can only re-prime the system prompt + tools in front of it.
 //
 // No-op unless a snapshot exists, history is empty, or the run is one
-// observeWarmable itself skips (clone runs, Bedrock native). The
+// observeWarmable itself skips (clone runs, Bedrock without prompt_caching). The
 // cacheWarmMinBodyBytes floor still applies on the reshaped size: a shape that
 // shrinks below it drops the pending replay — just as armCacheWarm refuses to
 // arm one, a prefix this small is not worth the replay.
@@ -322,59 +329,30 @@ func (a *Agent) armCacheWarm() {
 
 // sendCacheWarm replays the recorded prefix with max_tokens=1, non-streaming.
 // Runs on the timer goroutine with its own timeout context: the turn's context
-// is long gone by the time a replay is due.
+// is long gone by the time a replay is due. The transport-specific send
+// (chat completions or Bedrock Converse) reports whether the replay landed;
+// only a landed replay is counted and re-arms the chain.
 func (a *Agent) sendCacheWarm() {
 	st := a.warm
 	if st == nil {
 		return
 	}
 	st.mu.Lock()
-	req := chatRequest{
-		Model:       st.model,
-		Messages:    st.msgs,
-		Tools:       st.tools,
-		Stream:      false,
-		MaxTokens:   1,
-		Temperature: 0,
-	}
-	bodyLen := st.bodyLen
+	model, msgs, tools, bodyLen := st.model, st.msgs, st.tools, st.bodyLen
 	st.mu.Unlock()
 
-	body, err := json.Marshal(req)
-	if err != nil {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), cacheWarmSendTimeout)
 	defer cancel()
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.inferenceURL(), bytes.NewReader(body))
-	if err != nil {
+	var landed bool
+	if a.useBedrockNative {
+		landed = a.sendBedrockCacheWarm(ctx, msgs, tools, bodyLen)
+	} else {
+		landed = a.sendChatCacheWarm(ctx, model, msgs, tools, bodyLen)
+	}
+	if !landed {
 		return
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	resp, err := a.client.Do(httpReq)
-	if err != nil {
-		a.logDebug("cache warm replay failed", "err", err.Error())
-		return
-	}
-	defer resp.Body.Close()
-
-	var usage warmUsage
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&usage)
-	cached := int64(-1)
-	if usage.Usage.PromptTokensDetails != nil {
-		cached = usage.Usage.PromptTokensDetails.CachedTokens
-	}
-	if resp.StatusCode != http.StatusOK {
-		a.logWarn("cache warm replay rejected",
-			"status", resp.StatusCode, "model", a.model, "prompt_bytes", bodyLen)
-		return
-	}
-	a.logInfo("cache warm replay sent",
-		"model", a.model, "prompt_bytes", bodyLen,
-		"prompt_tokens", usage.Usage.PromptTokens,
-		"cached_tokens", cached)
 	obs.Inc(ctx, inferenceScope, "milk.inference.cache_warm",
 		attribute.String("model", a.model),
 		attribute.String("agent", a.logRole()))
@@ -387,4 +365,136 @@ func (a *Agent) sendCacheWarm() {
 		st.timer = time.AfterFunc(a.cacheWarmDelay(), a.sendCacheWarm)
 	}
 	st.mu.Unlock()
+}
+
+// sendChatCacheWarm is the OpenAI-compatible replay: the recorded chat
+// request with stream=false, max_tokens=1.
+func (a *Agent) sendChatCacheWarm(ctx context.Context, model string, msgs []Message, tools []map[string]any, bodyLen int) bool {
+	body, err := json.Marshal(chatRequest{
+		Model:       model,
+		Messages:    msgs,
+		Tools:       tools,
+		Stream:      false,
+		MaxTokens:   1,
+		Temperature: 0,
+	})
+	if err != nil {
+		return false
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.inferenceURL(), bytes.NewReader(body))
+	if err != nil {
+		return false
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	resp, err := a.client.Do(httpReq)
+	if err != nil {
+		a.logDebug("cache warm replay failed", "err", err.Error())
+		return false
+	}
+	defer resp.Body.Close()
+
+	var usage warmUsage
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&usage)
+	cached := int64(-1)
+	if usage.Usage.PromptTokensDetails != nil {
+		cached = usage.Usage.PromptTokensDetails.CachedTokens
+	}
+	if resp.StatusCode != http.StatusOK {
+		a.logWarn("cache warm replay rejected",
+			"status", resp.StatusCode, "model", a.model, "prompt_bytes", bodyLen)
+		return false
+	}
+	a.logInfo("cache warm replay sent",
+		"model", a.model, "prompt_bytes", bodyLen,
+		"prompt_tokens", usage.Usage.PromptTokens,
+		"cached_tokens", cached)
+	return true
+}
+
+// cacheWarmBedrockNudge is the user message appended when the settled
+// history ends on an assistant turn. Converse treats a trailing assistant
+// message as a prefill, which some models reject; a short user message keeps
+// the replay a plain turn. It sits AFTER every cachePoint, so it never
+// becomes part of the cached prefix the next real request reads.
+const cacheWarmBedrockNudge = "."
+
+// sendBedrockCacheWarm is the Bedrock native replay: a non-streaming Converse
+// call with maxTokens=1, built by converseRequest from the recorded messages
+// and tools — the same conversion and cachePoint placement as the real turn,
+// so the breakpoints it reads (and refreshes) are the ones the next turn's
+// request reads. Bedrock's prompt cache has a short, provider-stated TTL
+// (5 minutes on Claude models) that each cache read resets; the 4-minute
+// cadence lands inside it.
+//
+// Two stop conditions beyond transport errors, both lessons from the live
+// Bedrock probe: a replay that reports neither a cache read nor a cache
+// write means this prefix is not being cached at all (below the model's
+// minimum cacheable size, or caching unsupported for this model/region) —
+// every further replay would be billed at full input price for nothing — and
+// a content-filter / guardrail stop means the replay did not do its job and
+// would not on retry either. Both end the chain with a warning.
+func (a *Agent) sendBedrockCacheWarm(ctx context.Context, msgs []Message, tools []map[string]any, bodyLen int) bool {
+	req := a.converseRequest(msgs, tools)
+	if n := len(req.Messages); n > 0 && req.Messages[n-1].Role == "assistant" {
+		for _, b := range req.Messages[n-1].Content {
+			if b.ToolUse != nil {
+				// An unanswered tool call cannot be followed by a plain
+				// user message; a settled turn never ends this way.
+				a.logDebug("cache warm replay skipped: history ends on a tool call", "provider", "bedrock")
+				return false
+			}
+		}
+		req.Messages = append(req.Messages, bedrockMessage{
+			Role:    "user",
+			Content: []bedrockContentBlock{{Text: cacheWarmBedrockNudge}},
+		})
+	}
+	req.InferenceConfig = &bedrockInferenceConfig{MaxTokens: 1}
+
+	body, err := json.Marshal(req)
+	if err != nil {
+		return false
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.converseEndpoint(false), bytes.NewReader(body))
+	if err != nil {
+		return false
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	resp, err := a.client.Do(httpReq)
+	if err != nil {
+		a.logDebug("cache warm replay failed", "provider", "bedrock", "err", err.Error())
+		return false
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		a.logWarn("cache warm replay rejected",
+			"provider", "bedrock", "status", resp.StatusCode, "model", a.model, "prompt_bytes", bodyLen)
+		return false
+	}
+	var result bedrockConverseResponse
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result)
+	read, write := result.Usage.CacheReadInputTokens, result.Usage.CacheWriteInputTokens
+
+	switch result.StopReason {
+	case "content_filtered", "guardrail_intervened":
+		a.logWarn("cache warm replay stopped by provider filter — warming stopped for this idle window",
+			"provider", "bedrock", "model", a.model, "stop_reason", result.StopReason)
+		return false
+	}
+	if read == 0 && write == 0 {
+		a.logWarn("cache warm replay hit no prompt cache — prefix not cacheable here, warming stopped for this idle window",
+			"provider", "bedrock", "model", a.model, "prompt_bytes", bodyLen,
+			"prompt_tokens", result.Usage.InputTokens)
+		return false
+	}
+	a.logInfo("cache warm replay sent",
+		"provider", "bedrock", "model", a.model, "prompt_bytes", bodyLen,
+		"prompt_tokens", result.Usage.InputTokens,
+		"cached_tokens", read,
+		"cache_write_tokens", write,
+		"stop_reason", result.StopReason)
+	return true
 }

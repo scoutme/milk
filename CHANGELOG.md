@@ -9,7 +9,16 @@ the next release's entry.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **`cache_warming: "auto"` now works on the Bedrock native path** (with
+  `prompt_caching: true`). The idle replay is a non-streaming Converse call
+  with `maxTokens: 1`, built by the same request builder as the real turn so
+  it refreshes exactly the `cachePoint` prefixes the next turn reads. The
+  chain stops early when a replay shows no cache activity (prefix not
+  cacheable) or is stopped by a content filter. `cache_warming: "auto"` on
+  Bedrock without `prompt_caching` warns at config validation instead of
+  silently doing nothing. Default stays `off`.
 
 ## [1.0.0] "Milky Way" — 2026-11-29
 
