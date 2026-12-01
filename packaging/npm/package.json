@@ -1,0 +1,39 @@
+{
+  "name": "milkai",
+  "version": "1.0.0",
+  "description": "milk — switch models, not context. Binary distribution of the milk AI-coding-agent harness.",
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "llm",
+    "harness",
+    "cli",
+    "milk"
+  ],
+  "license": "MIT",
+  "author": "Marco Cascianelli",
+  "homepage": "https://milkai.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/scoutme/milk.git"
+  },
+  "bin": {
+    "milk": "bin/milk.js"
+  },
+  "scripts": {
+    "postinstall": "node scripts/install.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/",
+    "scripts/",
+    "libexec/",
+    "README.md",
+    "LICENSE.md"
+  ],
+  "milk": {
+    "releaseTag": "v1.0.0"
+  }
+}
