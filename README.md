@@ -82,6 +82,14 @@ Verify the installation with `~/.local/bin` on your `PATH`:
 milk --version
 ```
 
+#### Via PyPI
+
+```sh
+pip install milkai
+```
+
+The same official release binary, shipped as one wheel per release platform — `milk` lands on your `PATH` and nothing is downloaded at install time. Works on Linux, macOS and Windows; the channel is built and checksum-verified from the [`packaging/`](packaging/) tree.
+
 ### Windows and WSL2
 
 milk's primary agent runs shell tools through `sh`, `find`, and `grep`. `cmd.exe` and PowerShell cannot provide those tools, so **WSL2 is the supported full setup**. A native Windows amd64 build is available, but the built-in bash tool does not work there; the TUI, HTTP/Bedrock providers, and Claude CLI escalation do.
