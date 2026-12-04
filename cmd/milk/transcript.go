@@ -282,16 +282,20 @@ func (m *model) wrappedTranscriptUncached() string {
 	}
 
 	if !m.colorizeForce && !vpChanged && m.colorizeCached != "" && m.colorizeLinesSeen < colorizeLineThresh && !m.colorizeMode.reflows() {
-		// Return cached result — append plain-wrapped new text as a fast suffix
-		// so the user sees new content immediately even without re-colorizing.
+		// Return cached result — append the new text as a fast suffix so the
+		// user sees new content immediately. The suffix is colorized but
+		// UNCOMMITTED (the cache's byte-exact prefix stays untouched): it
+		// runs through the same colorizer a full pass would use for the
+		// same bytes, so streamed or post-turn text never shows as literal
+		// markdown — only its cache entry waits for the next full pass.
 		// Row-preserving modes only (see ColorizeMode.reflows): a reflowing
-		// render's cached prefix + raw suffix would have different rows than a
-		// full rebuild of the same content, and that drift lands in every
+		// render's cached prefix + raw suffix would have different rows than
+		// a full rebuild of the same content, and that drift lands in every
 		// screen-row→content-row mapping (clicks, selection).
 		if txGrew > 0 {
 			// The cache holds self-contained rows (wrapRows), so it never ends
 			// with a style open and the fresh suffix can simply follow it.
-			newText := wrapRows(raw[m.colorizeTransLen:], vw)
+			newText := wrapRows(colorizeSingleWidth(raw[m.colorizeTransLen:], m.colorizeMode, vw), vw)
 			return m.applySelectionHighlight(tintFullRows(m.colorizeCached+newText, vw))
 		}
 		return m.applySelectionHighlight(tintFullRows(m.colorizeCached, vw))
@@ -374,7 +378,17 @@ func (m *model) wrappedTranscriptUncached() string {
 	if effLen == txLen {
 		return m.applySelectionHighlight(tintFullRows(wrapped, vw))
 	}
-	return m.applySelectionHighlight(tintFullRows(wrapped+wrapRows(raw[effLen:], vw), vw))
+	// The clipped tail (effLen < txLen: a live block's container, or a
+	// dangling escape) is display-only — the cache never commits into it —
+	// but it must not render RAW: colorize it exactly like the full pass
+	// colors the same bytes once they fall inside the committed region.
+	// The clip only keeps the cache commit out of a live container; it says
+	// nothing about how the visible text should be styled. Before this,
+	// anything after a still-open block (even a folded one) showed literal
+	// markdown and resize could not fix it — the width change recomputed the
+	// same clip.
+	tail := wrapRows(colorizeSingleWidth(raw[effLen:], m.colorizeMode, vw), vw)
+	return m.applySelectionHighlight(tintFullRows(wrapped+tail, vw))
 }
 
 // danglingEscapeStart returns the byte offset of an incomplete trailing ANSI
