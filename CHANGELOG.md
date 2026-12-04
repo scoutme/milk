@@ -23,6 +23,12 @@ the next release's entry.
   cacheable) or is stopped by a content filter. `cache_warming: "auto"` on
   Bedrock without `prompt_caching` warns at config validation instead of
   silently doing nothing. Default stays `off`.
+- **Memory injection telemetry**: `milk.memory.percepts_injected` and
+  `milk.memory.percept_inject_bytes` counters record what each turn's
+  relevance-gated injection delivered — the per-turn prompt cost of the
+  memory feature, which previously existed on no stream (recall and
+  consolidation were already instrumented; the channel that ships facts into
+  every request was not).
 
 ## [1.0.0] "Milky Way" — 2026-11-29
 

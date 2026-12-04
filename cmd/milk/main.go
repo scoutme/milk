@@ -2311,7 +2311,8 @@ func runDrop() error {
 // (Claude wrote them; no need to echo them back). forEscalation=false (primary) filters
 // out ConsumerEscalation percepts only — the primary should receive all other percepts
 // including those produced by the escalation agent.
-func perceptsForAgent(cfg config.Config, mem *memory.Store, prompt string, forEscalation bool) []string {
+// ctx carries the turn identity for the injection telemetry (memory.RecordInjection).
+func perceptsForAgent(ctx context.Context, cfg config.Config, mem *memory.Store, prompt string, forEscalation bool) []string {
 	if mem == nil {
 		return nil
 	}
@@ -2367,6 +2368,10 @@ func perceptsForAgent(cfg config.Config, mem *memory.Store, prompt string, forEs
 	// Injected percepts are in use: restart their idle clock so they are not
 	// archived as stale (session percepts are ignored by MarkUsed).
 	mem.MarkUsed(ids)
+	// The memory feature's per-turn prompt cost, as a metric: recall and
+	// consolidation were already instrumented, but injection — the channel
+	// that actually ships facts into every request — was not measurable.
+	memory.RecordInjection(ctx, out)
 	return out
 }
 
