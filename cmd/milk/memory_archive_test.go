@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,7 +64,7 @@ func TestExecMemoryStale_ListsGlobalPerceptsWithTimeLeft(t *testing.T) {
 // clock, so a fact that keeps being relevant is never archived as stale.
 func TestPerceptsForAgent_InjectedPerceptsCountAsUsed(t *testing.T) {
 	st := memStateWith(t, "22222222-aaaa-bbbb-cccc-000000000003", "the build uses task and go test")
-	if got := perceptsForAgent(config.Config{}, st.mem, "how do I run the build", false); len(got) == 0 {
+	if got := perceptsForAgent(context.Background(), config.Config{}, st.mem, "how do I run the build", false); len(got) == 0 {
 		t.Fatal("expected the percept to be injected")
 	}
 	entries := st.mem.Stale()
@@ -100,7 +101,7 @@ func memStateWithTwo(t *testing.T) *interactiveState {
 // explicitly disabled floor restores the old behavior for both.
 func TestPerceptsForAgent_WeightFloorHoldsIdleClock(t *testing.T) {
 	st := memStateWithTwo(t)
-	got := perceptsForAgent(config.Config{}, st.mem, "how do I run the build with go test", false)
+	got := perceptsForAgent(context.Background(), config.Config{}, st.mem, "how do I run the build with go test", false)
 	if len(got) != 1 || !strings.Contains(got[0], "run the build") {
 		t.Fatalf("default floor: injected %v, want only the percept above the floor", got)
 	}
@@ -126,7 +127,7 @@ func TestPerceptsForAgent_WeightFloorHoldsIdleClock(t *testing.T) {
 	}
 
 	off := config.Config{PerceptInjectMinW: -1}
-	if got := perceptsForAgent(off, st.mem, "how do I run the build with go test", false); len(got) != 2 {
+	if got := perceptsForAgent(context.Background(), off, st.mem, "how do I run the build with go test", false); len(got) != 2 {
 		t.Errorf("disabled floor: injected %d, want both", len(got))
 	}
 }

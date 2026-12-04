@@ -145,3 +145,23 @@ func traceConsolidation(ctx context.Context) (context.Context, func(decayed, pru
 func metricsGlobalArchive(ctx context.Context, n int) {
 	obs.Add(ctx, meterScope, "milk.memory.global_archived", int64(n))
 }
+
+// RecordInjection records what one turn's percept injection actually delivered
+// into the turn's context: how many percepts and how many content bytes
+// entered the <milk-context> block. Metric-only by contract (like
+// percept_events{event=reinforce} and global_archived): injection runs on
+// every turn, so a per-turn log line would be noise, while the counters answer
+// the cost question directly — bytes of memory shipped per request, the one
+// surface of the memory feature that was unmeasured. obs.Add skips zero, so a
+// turn that injects nothing contributes nothing (absent = zero-injection turn).
+func RecordInjection(ctx context.Context, injected []string) {
+	if len(injected) == 0 {
+		return
+	}
+	nBytes := 0
+	for _, s := range injected {
+		nBytes += len(s)
+	}
+	obs.Add(ctx, meterScope, "milk.memory.percepts_injected", int64(len(injected)))
+	obs.Add(ctx, meterScope, "milk.memory.percept_inject_bytes", int64(nBytes))
+}

@@ -323,7 +323,7 @@ func runPrimaryWithSession(
 		}
 	}
 
-	percepts := perceptsForAgent(cfg, mem, prompt, false)
+	percepts := perceptsForAgent(ctx, cfg, mem, prompt, false)
 	res, err := executeWithRetry(ctx, runner, cfg, sess, mem, RolePrimary, ctxMode,
 		sess.PrimarySessionID, nonce,
 		percepts, true,
@@ -605,7 +605,7 @@ func runEscalationWithSession(
 		}
 	}
 
-	percepts := perceptsForAgent(cfg, mem, prompt, true)
+	percepts := perceptsForAgent(ctx, cfg, mem, prompt, true)
 	res, err := executeWithRetry(ctx, runner, cfg, sess, mem, RoleEscalation, ctxMode,
 		sess.EscalationSessionID, nonce,
 		percepts, injectInstructions,

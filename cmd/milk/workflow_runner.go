@@ -145,7 +145,7 @@ func (r *workflowTurnRunner) Run(ctx context.Context, prompt string, out io.Writ
 		// forEscalation=false: workflow roles have no primary/escalation
 		// concept of their own (workflowTurnRunner.role is always
 		// RoleWorkflow) — use the same percept filter a primary turn gets.
-		percepts = perceptsForAgent(r.cfg, r.mem, runPrompt, false)
+		percepts = perceptsForAgent(ctx, r.cfg, r.mem, runPrompt, false)
 	}
 	var segmentsFired bool
 	res, err := r.inner.Execute(
