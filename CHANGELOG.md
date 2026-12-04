@@ -11,6 +11,10 @@ the next release's entry.
 
 ### Added
 
+- **`pip install milkai` — the PyPI distribution channel**: one wheel per
+  release platform ships the official release binary (no install-time
+  download), built from `packaging/pypi/` with build-time checksum
+  verification; the npm installer ships alongside in `packaging/npm/`.
 - **`cache_warming: "auto"` now works on the Bedrock native path** (with
   `prompt_caching: true`). The idle replay is a non-streaming Converse call
   with `maxTokens: 1`, built by the same request builder as the real turn so
