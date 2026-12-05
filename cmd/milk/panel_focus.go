@@ -100,14 +100,46 @@ func (m *model) scrollFocusedPanel(dir int) {
 
 // movePanelCursor moves the focused panel's row cursor by dir, clamped to
 // the content, scrolling the panel just enough to keep the row visible —
-// arrows walk rows, the keyboard twin of clicking one.
+// arrows walk rows, the keyboard twin of clicking one. In the multi-root
+// grid (project/git) the cursor walks cells column-major: down the left
+// root's rows, then on into the right root's — no extra keys needed, and
+// Enter acts on the cell the cursor is on.
 func (m *model) movePanelCursor(region panelRegion, dir int) {
 	all, _ := m.sidePanelLines(region)
 	if len(all) == 0 {
 		return
 	}
+	if m.multiRoot() && (region == regionProject || region == regionGit) {
+		idsL, idsR := m.gridCellIDs(region)
+		total := len(idsL) + len(idsR)
+		if total == 0 {
+			return
+		}
+		flat := m.panelCursorCell*max(len(idsL), 1) + m.panelCursorLine
+		if m.panelCursorCell == 1 {
+			flat = len(idsL) + m.panelCursorLine
+		}
+		flat = min(max(flat+dir, 0), total-1)
+		if flat < len(idsL) {
+			m.panelCursorCell, m.panelCursorLine = 0, flat
+		} else {
+			m.panelCursorCell, m.panelCursorLine = 1, flat-len(idsL)
+		}
+		m.scrollCursorIntoView(region)
+		return
+	}
+	m.panelCursorCell = 0
 	m.panelCursorLine = min(max(m.panelCursorLine+dir, 0), len(all)-1)
 	m.scrollCursorIntoView(region)
+}
+
+// gridCellIDs returns the two id columns of a multi-root panel (git or
+// project) — the cursor's cell walk counts them.
+func (m *model) gridCellIDs(region panelRegion) ([]string, []string) {
+	if region == regionGit {
+		return m.gitIDs, m.gitIDsRight
+	}
+	return m.projectIDs, m.projectIDsRight
 }
 
 // scrollCursorIntoView adjusts the region's offset minimally so the cursor
@@ -177,6 +209,7 @@ type panelClickFocusMsg struct{ gen uint64 }
 type pendingPanelClick struct {
 	region panelRegion
 	line   int
+	cell   int // root-grid cell (0 = left, 1 = right); 0 outside the grid
 	gen    uint64
 	at     time.Time
 	valid  bool
@@ -198,17 +231,36 @@ func (m *model) flushPanelClickPending() {
 	if m.panelClickPending.valid {
 		m.panelFocus = m.panelClickPending.region
 		m.panelCursorLine = m.panelClickPending.line
+		m.panelCursorCell = m.panelClickPending.cell
 		m.panelClickPending.valid = false
 		m.panelClickGen++
 	}
 }
 
-// projectRowID returns the project tree's row id ("" when out of range).
-func (m *model) projectRowID(lineIdx int) string {
-	if lineIdx < 0 || lineIdx >= len(m.projectIDs) {
+// projectCellID returns the project tree's row id for one root-grid cell
+// ("" when out of range or the cell has no row). Single-root mode always
+// resolves cell 0 — the plain pre-#501 id column.
+func (m *model) projectCellID(lineIdx, cell int) string {
+	ids := m.projectIDs
+	if cell == 1 && m.projectIDsRight != nil {
+		ids = m.projectIDsRight
+	}
+	if lineIdx < 0 || lineIdx >= len(ids) {
 		return ""
 	}
-	return m.projectIDs[lineIdx]
+	return ids[lineIdx]
+}
+
+// gitCellID is projectCellID for the git panel's grid.
+func (m *model) gitCellID(lineIdx, cell int) string {
+	ids := m.gitIDs
+	if cell == 1 && m.gitIDsRight != nil {
+		ids = m.gitIDsRight
+	}
+	if lineIdx < 0 || lineIdx >= len(ids) {
+		return ""
+	}
+	return ids[lineIdx]
 }
 
 // panelClickAction is THE click state machine for every side panel, run on
@@ -235,38 +287,48 @@ func (m *model) projectRowID(lineIdx int) string {
 // panelPressAt — holding the button down is not a normal single click),
 // and a drag (text selection) never reaches this machine at all — movement
 // is not a click, so selecting text never changes focus.
-func (m *model) panelClickAction(region panelRegion, lineIdx int) tea.Cmd {
+func (m *model) panelClickAction(region panelRegion, lineIdx, cell int) tea.Cmd {
 	now := time.Now()
 
 	// click3: an @-mention, within the window after the previewing click2.
+	// The path check runs on the root-local rest (multi-root ids carry
+	// "r<idx>:"), and the mention resolves through projectMentionPath so it
+	// stays valid across roots (issue #501).
 	if region == regionProject && m.lastTreeClickPath != "" &&
 		now.Sub(m.lastTreeClickTime) <= panelDoubleClickWindow {
-		if id := m.projectRowID(lineIdx); id != "" && id == m.lastTreeClickPath &&
-			!strings.HasPrefix(id, "d:") {
-			m.lastTreeClickPath = ""
-			m.cancelPendingPanelClick()
-			m.ta.InsertString("@" + id)
-			m.syncLayout()
-			return nil
+		if id := m.projectCellID(lineIdx, cell); id != "" && id == m.lastTreeClickPath {
+			_, rest := m.splitRootID(id)
+			if !strings.HasPrefix(rest, "d:") && rest != changesRowID {
+				m.lastTreeClickPath = ""
+				m.cancelPendingPanelClick()
+				m.ta.InsertString("@" + m.projectMentionPath(id))
+				m.syncLayout()
+				return nil
+			}
 		}
 	}
 
 	// click2: same region + line inside the window — the acting click.
 	if p := &m.panelClickPending; p.valid && p.region == region && p.line == lineIdx &&
-		now.Sub(p.at) <= panelDoubleClickWindow {
+		p.cell == cell && now.Sub(p.at) <= panelDoubleClickWindow {
 		m.cancelPendingPanelClick() // abandons the deferred focus
 		// A project file row's double click arms the triple-click
 		// @-mention — a click-only gesture (keyboard activation never
 		// arms it).
 		if region == regionProject {
 			// The changes-summary row is a preview target, not a path — it
-			// must never be recorded for the triple-click @-mention dance.
-			if id := m.projectRowID(lineIdx); id != "" && !strings.HasPrefix(id, "d:") && id != changesRowID {
-				m.lastTreeClickPath = id
-				m.lastTreeClickTime = now
+			// may not be recorded for the triple-click @-mention dance. The
+			// dir check runs on the root-local rest (multi-root ids carry
+			// "r<idx>:").
+			if id := m.projectCellID(lineIdx, cell); id != "" {
+				_, rest := m.splitRootID(id)
+				if !strings.HasPrefix(rest, "d:") && rest != changesRowID {
+					m.lastTreeClickPath = id
+					m.lastTreeClickTime = now
+				}
 			}
 		}
-		cmd, _ := m.panelActivateRow(region, lineIdx)
+		cmd, _ := m.panelActivateRow(region, lineIdx, cell)
 		return cmd
 	}
 
@@ -275,7 +337,7 @@ func (m *model) panelClickAction(region panelRegion, lineIdx int) tea.Cmd {
 	m.cancelPendingPanelClick() // superseded: another row/region, or a stale window
 	m.panelClickGen++
 	m.panelClickPending = pendingPanelClick{
-		region: region, line: lineIdx, gen: m.panelClickGen, at: now, valid: true,
+		region: region, line: lineIdx, cell: cell, gen: m.panelClickGen, at: now, valid: true,
 	}
 	gen := m.panelClickGen
 	return tea.Tick(panelDoubleClickWindow, func(time.Time) tea.Msg {
@@ -287,7 +349,7 @@ func (m *model) panelClickAction(region panelRegion, lineIdx int) tea.Cmd {
 // runs; Enter is the keyboard twin, on the focused panel's cursor row. The
 // bool is the "rows with items" gate: false for header/blank/out-of-range
 // rows, where nothing ran and Enter must do nothing.
-func (m *model) panelActivateRow(region panelRegion, lineIdx int) (tea.Cmd, bool) {
+func (m *model) panelActivateRow(region panelRegion, lineIdx, cell int) (tea.Cmd, bool) {
 	switch region {
 	case regionMemory:
 		_, ids := memoryPanelRows(m.mem, memoryPanelInner, m.currentSessionBricks(), m.memoryExpanded)
@@ -322,15 +384,15 @@ func (m *model) panelActivateRow(region panelRegion, lineIdx int) (tea.Cmd, bool
 		}
 		return m.handleWorkflowPanelClick(), true
 	case regionProject:
-		if m.projectRowID(lineIdx) == "" {
+		if m.projectCellID(lineIdx, cell) == "" {
 			return nil, false
 		}
-		return m.handleProjectPanelClick(lineIdx), true
+		return m.handleProjectPanelClick(lineIdx, cell), true
 	case regionGit:
-		if lineIdx < 0 || lineIdx >= len(m.gitIDs) || m.gitIDs[lineIdx] == "" {
+		if m.gitCellID(lineIdx, cell) == "" {
 			return nil, false
 		}
-		return m.handleGitPanelClick(lineIdx), true
+		return m.handleGitPanelClick(lineIdx, cell), true
 	}
 	return nil, false
 }

@@ -85,7 +85,7 @@ func (m *model) applyGitStatus(branch string, dirty int) tea.Cmd {
 		wasOpen := m.panelGit
 		m.autoOpenPanel(regionGit)
 		if !wasOpen && m.panelGit && m.st != nil {
-			cmd = refreshGitCmd(m.st.cwd)
+			cmd = m.gitRefreshCmd()
 		}
 	}
 	// Notification layer: every occurrence, panel state irrelevant.

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -1069,6 +1068,9 @@ type model struct {
 	projectTruncated bool
 	projectLines     []string
 	projectIDs       []string
+	// projectIDsRight is the right column's row ids in the multi-root grid
+	// (nil in single-root mode) — see panel_roots.go's gridZip.
+	projectIDsRight []string
 	// Session changeset for the files panel (issue #331): last porcelain
 	// snapshot (git), the merged map the tree renders, and its cwd/repo
 	// bookkeeping — see changeset.go.
@@ -1090,6 +1092,17 @@ type model struct {
 	gitErr            string
 	gitLines          []string
 	gitIDs            []string
+	// gitIDsRight is the git grid's right-column ids (nil in single-root).
+	gitIDsRight []string
+	// panelCursorCell picks the focused grid cell (0 = left root, 1 =
+	// right) for Enter/activation; meaningless outside the root grid.
+	panelCursorCell int
+	// Multi-root workspace (issue #501): extra roots beyond the session cwd
+	// (root 0, always derived from st.cwd) plus their last-fetched panel
+	// data — see panel_roots.go for the root list itself.
+	panelExtraRoots   []string
+	projectExtraFiles map[string]projectRootFiles
+	gitExtraSections  map[string]gitRootSection
 	// git status event state (issue #347): what the always-on status
 	// probe last saw — the domain truth behind the git panel's event
 	// toasts, its clean→dirty/branch edges, and panelContentFinalized's
@@ -1714,7 +1727,7 @@ func (m model) handleBusyKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// pending prompt/wizard is routed before handleBusyKey in
 		// Update, so a real modal always keeps Enter.)
 		if region := m.focusedPanel(); region != regionNone {
-			cmd, _ := m.panelActivateRow(region, m.panelCursorLine)
+			cmd, _ := m.panelActivateRow(region, m.panelCursorLine, m.panelCursorCell)
 			m.syncLayout()
 			return m, cmd
 		}
@@ -2047,8 +2060,8 @@ func (m model) handlePermDismiss(msg permDismissMsg) (tea.Model, tea.Cmd) {
 func (m model) handleAgentDone(msg agentDoneMsg) (tea.Model, tea.Cmd) {
 	// The turn probably created, renamed or removed files: the @-file index
 	// refreshes on its next use.
-	if m.st != nil && m.st.cwd != "" {
-		indexFor(m.st.cwd).invalidate()
+	for _, r := range m.panelRoots() {
+		indexFor(r).invalidate()
 	}
 	m.closeOpenThinkBlock()
 	// A tool call still pending at turn end (cancel, interruption, provider
@@ -2336,22 +2349,18 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	var dragCmd tea.Cmd // set by press/motion; returned at the end
 	switch ev.Button {
 	case tea.MouseWheelUp:
-		if p := m.panelOffsetPtr(region); p != nil {
-			if *p > 0 {
-				*p--
-			}
-			m.clampPanelCursorToView(region)
+		// Panels scroll weighted like the transcript (issue #501 review):
+		// the wheel moves a target and the shared spring glides there.
+		if m.panelOffsetPtr(region) != nil {
+			dragCmd = m.smoothPanelScroll(region, -scrollWheelLines)
 		} else if m.attached != nil && !m.hasPendingPrompt() {
 			dragCmd = m.smoothScroll(&m.attached.vp, -scrollWheelLines)
 		} else {
 			dragCmd = m.smoothScroll(&m.vp, -scrollWheelLines)
 		}
 	case tea.MouseWheelDown:
-		if p := m.panelOffsetPtr(region); p != nil {
-			if *p < m.panelMaxOffset(region, m.viewportHeight()) {
-				*p++
-			}
-			m.clampPanelCursorToView(region)
+		if m.panelOffsetPtr(region) != nil {
+			dragCmd = m.smoothPanelScroll(region, scrollWheelLines)
 		} else if m.attached != nil && !m.hasPendingPrompt() {
 			dragCmd = m.smoothScroll(&m.attached.vp, scrollWheelLines)
 		} else {
@@ -2670,10 +2679,10 @@ func (m model) Init() tea.Cmd {
 			cmds = append(cmds, cmd)
 		}
 		if m.panelProject {
-			cmds = append(cmds, refreshProjectCmd(m.st.cwd))
+			cmds = append(cmds, m.projectRefreshCmd())
 		}
 		if m.panelGit {
-			cmds = append(cmds, refreshGitCmd(m.st.cwd))
+			cmds = append(cmds, m.gitRefreshCmd())
 		}
 	}
 	// Idle tip rotation (ADR-0061) — armed unconditionally, cheap at 20s.
@@ -3624,7 +3633,7 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The changeset's git enrichment rides the same 3s tick: a burst of
 		// tool calls between ticks schedules exactly one status refresh
 		// (the issue #331 coalescing), off the UI goroutine.
-		return m, tea.Batch(projectPollTick(), refreshProjectCmd(m.st.cwd), m.changesetRefreshCmd())
+		return m, tea.Batch(projectPollTick(), m.projectRefreshCmd(), m.changesetRefreshCmd())
 
 	case gitRefreshMsg:
 		// Also permanent (issue #347): while the panel is closed the cheap
@@ -3636,11 +3645,12 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.panelGit {
 			return m, gitPollTick()
 		}
-		return m, tea.Batch(gitPollTick(), refreshGitCmd(m.st.cwd))
+		return m, tea.Batch(gitPollTick(), m.gitRefreshCmd())
 
 	case projectDataMsg:
 		m.projectFiles = msg.files
 		m.projectTruncated = msg.truncated
+		m.mergeProjectExtraFiles(msg.extra)
 		m.rebuildProjectTree()
 		// The session trace may have moved since the last snapshot (tool
 		// writes between polls) — resync the changeset with this refresh.
@@ -3681,27 +3691,27 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case gitDataMsg:
+		// Extra roots merge first: each carries its own transient flag, so a
+		// retryable probe failure for one root never touches the others' last
+		// good snapshots (issue #501).
+		extrasChanged := m.mergeGitExtraSections(msg.extra)
 		if msg.transient {
 			// Retryable probe failure (3s timeout mid-checkout/under load,
 			// lock contention, killed process): not a statement about the
-			// repo — keep the last good snapshot, or the loading row before
-			// the first success, and let the next poll re-probe. Rendering
-			// it would flash "not a git repository" at random moments.
-			return m, nil
+			// repo — keep the cwd's last good snapshot, or the loading row
+			// before the first success, and let the next poll re-probe.
+			// Rendering it would flash "not a git repository" at random
+			// moments. Fresh extra-root data still lands.
+			if !extrasChanged {
+				return m, nil
+			}
+		} else {
+			m.gitRows = msg.rows
+			m.gitBranch = msg.branch
+			m.gitDirty = msg.dirty
+			m.gitErr = msg.err
 		}
-		newLines, newIDs := buildGitPanelLines(msg.rows, msg.branch, msg.dirty, msg.err, gitPanelInner)
-		// Recency (ADR-0089): only a change in what the panel would draw
-		// counts — the first load is the baseline (tied panels keep their
-		// startup order), and a no-change refresh poll must not keep the
-		// git panel permanently fresher than panels with real events.
-		if m.gitLines != nil && !slices.Equal(newLines, m.gitLines) {
-			m.stampPanelActivity(regionGit)
-		}
-		m.gitRows = msg.rows
-		m.gitBranch = msg.branch
-		m.gitDirty = msg.dirty
-		m.gitErr = msg.err
-		m.gitLines, m.gitIDs = newLines, newIDs
+		m.rebuildGitLines()
 		return m, nil
 
 	case attachRefreshMsg:
@@ -3990,10 +4000,10 @@ func (m model) refreshOpenPanelsCmd() tea.Cmd {
 		cmds = append(cmds, cmd)
 	}
 	if m.panelProject {
-		cmds = append(cmds, refreshProjectCmd(m.st.cwd))
+		cmds = append(cmds, m.projectRefreshCmd())
 	}
 	if m.panelGit {
-		cmds = append(cmds, refreshGitCmd(m.st.cwd))
+		cmds = append(cmds, m.gitRefreshCmd())
 	}
 	return tea.Batch(cmds...)
 }
@@ -4166,7 +4176,7 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// A focused panel's Enter is the row's double-click action on the
 		// cursor row — rows with items only — and it never submits input.
 		if region := m.focusedPanel(); region != regionNone {
-			cmd, _ := m.panelActivateRow(region, m.panelCursorLine)
+			cmd, _ := m.panelActivateRow(region, m.panelCursorLine, m.panelCursorCell)
 			m.syncLayout()
 			return m, cmd
 		}

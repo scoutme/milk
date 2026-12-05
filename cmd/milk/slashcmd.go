@@ -190,6 +190,9 @@ var commandRegistry = []cmdSpec{
                          panels open themselves when new content appears
                          (config key panel_auto_open; off = open only on an
                          explicit toggle)`},
+	{name: cmdRoot, hosts: hostTUI, desc: "manage the roots shown by the files/git panels", hint: "list|add <path>|remove <path|#n>", help: `  /root                  list the open roots (session cwd is root 0)
+  /root add <path>       open another root in the files/git panels (max 4)
+  /root remove <path|#n>  close an extra root (the session cwd stays)`},
 	{name: cmdForget, hosts: hostTUI, desc: "delete a percept (asks for confirmation)", hint: "<pat|#id>", help: `  /forget <pat|#id>      delete a percept (asks for confirmation)`},
 	{name: cmdSkipPerms, hosts: hostBoth, desc: "approve every tool call without asking, or go back to asking", hint: "[on|off]", help: `  /skip-permissions      show current skip-permissions state
   /skip-permissions on   all agents auto-approve tool uses (no prompts)
@@ -400,7 +403,7 @@ var helpBlocks = []helpBlock{
 	{header: "── Sessions ─────────────────────────────────────────────────────────────", names: []string{cmdSessions, cmdResume, cmdNew, cmdClear, cmdDrop, cmdExport}},
 	{header: "── Agents ───────────────────────────────────────────────────────────────", names: []string{cmdAgent, cmdSkipPerms}},
 	{header: "── Permissions ──────────────────────────────────────────────────────────", names: []string{cmdPermissions}},
-	{header: "── Memory ───────────────────────────────────────────────────────────────", names: []string{cmdLearn, cmdMemory, cmdForget, cmdPanel, cmdTasks, cmdTask}},
+	{header: "── Memory ───────────────────────────────────────────────────────────────", names: []string{cmdLearn, cmdMemory, cmdForget, cmdPanel, cmdRoot, cmdTasks, cmdTask}},
 	{header: "── Background agents ───────────────────────────────────────────────────", names: []string{cmdBg, cmdQueue}},
 	{header: "── Display ──────────────────────────────────────────────────────────────", names: []string{cmdColorize, cmdTheme, cmdThink, cmdTools, cmdTips, cmdHistory, cmdNotifications, cmdKeys}},
 	{header: "── Observability ────────────────────────────────────────────────────────", names: []string{cmdUsage, cmdMetrics, cmdOtel}},

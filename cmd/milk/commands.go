@@ -80,6 +80,9 @@ func (m model) handleSlashInput(cmd, rest string) (tea.Model, tea.Cmd) {
 	if cmd == cmdPanel {
 		return m.handlePanelCmd(strings.TrimSpace(rest))
 	}
+	if cmd == cmdRoot {
+		return m.handleRootCmd(strings.TrimSpace(rest))
+	}
 	if cmd == cmdForget {
 		return m.handleForgetCmd(strings.TrimSpace(rest)), nil
 	}
@@ -2083,7 +2086,7 @@ func (m model) handlePanelCmdToggle(sub string) (tea.Model, tea.Cmd) {
 			// lives until the cwd changes or the panel is re-opened — e.g.
 			// after a mid-session `git init`).
 			m.changesetNoGit = false
-			return m, tea.Batch(refreshProjectCmd(m.st.cwd), m.changesetRefreshCmd())
+			return m, tea.Batch(m.projectRefreshCmd(), m.changesetRefreshCmd())
 		}
 		m.notify("project panel: off", "/panel project")
 		return m, nil
@@ -2100,7 +2103,7 @@ func (m model) handlePanelCmdToggle(sub string) (tea.Model, tea.Cmd) {
 			m.notify("git panel: on", "/panel git")
 			// First refresh immediately; the permanent poll chain (issue
 			// #347) keeps it live-ish afterwards.
-			return m, refreshGitCmd(m.st.cwd)
+			return m, m.gitRefreshCmd()
 		}
 		m.notify("git panel: off", "/panel git")
 		return m, nil

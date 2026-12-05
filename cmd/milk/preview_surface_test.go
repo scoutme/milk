@@ -194,7 +194,7 @@ func TestProjectFileRow_TwoModifiedFiles_ScopedToItsOwnPath(t *testing.T) {
 	if idx < 0 {
 		t.Fatalf("one.txt row not found in ids %v", m.projectIDs)
 	}
-	if cmd := m.handleProjectPanelClick(idx); cmd == nil || m.attached == nil {
+	if cmd := m.handleProjectPanelClick(idx, 0); cmd == nil || m.attached == nil {
 		t.Fatalf("modified file click should attach a preview, got attached=%v", m.attached)
 	}
 	if m.attached.label != "diff one.txt" {
@@ -230,7 +230,7 @@ func TestProjectChangesRow_PreviewsWorkingTree(t *testing.T) {
 		t.Fatalf("changes-summary row not found in ids %v", m.projectIDs)
 	}
 	// Enter-path gate (panelActivateRow) must accept the row.
-	if cmd, ok := m.panelActivateRow(regionProject, idx); !ok || cmd == nil || m.attached == nil {
+	if cmd, ok := m.panelActivateRow(regionProject, idx, 0); !ok || cmd == nil || m.attached == nil {
 		t.Fatalf("changes row must be activatable (ok=%v attached=%v)", ok, m.attached)
 	}
 	if m.attached.label != "working tree" {
@@ -255,8 +255,8 @@ func TestProjectChangesRow_PreviewsWorkingTree(t *testing.T) {
 			changesIdx = i
 		}
 	}
-	m2.panelClickAction(regionProject, changesIdx)
-	m2.panelClickAction(regionProject, changesIdx)
+	m2.panelClickAction(regionProject, changesIdx, 0)
+	m2.panelClickAction(regionProject, changesIdx, 0)
 	if m2.lastTreeClickPath != "" {
 		t.Errorf("changes row leaked into the @-mention path tracker: %q", m2.lastTreeClickPath)
 	}
