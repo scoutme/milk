@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // --- id qualification (issue #501) ---
@@ -507,7 +509,8 @@ func TestGitSectionViews_MultiRoot(t *testing.T) {
 		t.Errorf("extra view = %+v, want label %q prefix %q branch %q", views[1], "lib", "r1:", "dev")
 	}
 
-	lines, idsL, idsR := buildGitPanelLinesMulti(views, gitPanelInner)
+	inner := m.panelInnerOf(regionGit)
+	lines, idsL, idsR := buildGitPanelLinesMulti(views, inner)
 	joined := strings.Join(treePlain(lines), "\n")
 	for _, want := range []string{"⌂ .", "⌂ lib"} {
 		if !strings.Contains(joined, want) {
@@ -533,7 +536,7 @@ func TestGitSectionViews_MultiRoot(t *testing.T) {
 	// A root outside a repo keeps its one-line note under the heading.
 	m.gitExtraSections["/w/lib"] = gitRootSection{root: "/w/lib", err: "not a git repository"}
 	views = m.gitSectionViews()
-	lines, _, _ = buildGitPanelLinesMulti(views, gitPanelInner)
+	lines, _, _ = buildGitPanelLinesMulti(views, inner)
 	joined = strings.Join(treePlain(lines), "\n")
 	if !strings.Contains(joined, "not a git repository") {
 		t.Errorf("non-repo root missing its note:\n%s", joined)
@@ -549,7 +552,7 @@ func TestHandleGitPanelClick_MultiRoot_RoutesToOwningRoot(t *testing.T) {
 		repo: {root: repo, rows: gitRowsFixture(), branch: "main"},
 	}
 	views := m.gitSectionViews()
-	m.gitLines, m.gitIDs, m.gitIDsRight = buildGitPanelLinesMulti(views, gitPanelInner)
+	m.gitLines, m.gitIDs, m.gitIDsRight = buildGitPanelLinesMulti(views, m.panelInnerOf(regionGit))
 
 	// r1:worktree → repo's working tree (succeeds) — right column, cell 1.
 	idx := -1
@@ -573,7 +576,7 @@ func TestHandleGitPanelClick_MultiRoot_RoutesToOwningRoot(t *testing.T) {
 	// r0:worktree on a non-repo cwd → error, no attachment.
 	m2 := rootTestModel(plain)
 	m2.panelExtraRoots = []string{repo}
-	m2.gitLines, m2.gitIDs, m2.gitIDsRight = buildGitPanelLinesMulti(m2.gitSectionViews(), gitPanelInner)
+	m2.gitLines, m2.gitIDs, m2.gitIDsRight = buildGitPanelLinesMulti(m2.gitSectionViews(), m2.panelInnerOf(regionGit))
 	before := m2.attached
 	for i, id := range m2.gitIDs {
 		if id == "r0:worktree" {
@@ -585,6 +588,72 @@ func TestHandleGitPanelClick_MultiRoot_RoutesToOwningRoot(t *testing.T) {
 	}
 	if m2.attached != before {
 		t.Errorf("non-repo worktree click must leave the attach view alone")
+	}
+}
+
+// --- grid gutter geometry (the separator glitch) ---
+
+func TestGridGutterStable_OverwideCells(t *testing.T) {
+	// A repo header whose label+branch+status overshoots its column used
+	// to push the gutter right and clip the other column (review glitch).
+	// The gutter must sit at colW on every grid row, and the right
+	// column's content must survive.
+	m := &model{st: &interactiveState{cwd: "/w"}, panelExtraRoots: []string{"/w/lib"}}
+	m.gitRows = gitRowsFixture()
+	m.gitBranch = "a-very-long-branch-name-that-overflows-a-lot"
+	m.gitDirty = 1
+	m.gitExtraSections = map[string]gitRootSection{
+		"/w/lib": {root: "/w/lib", rows: gitRowsFixture(), branch: "dev", dirty: 0},
+	}
+	m.rebuildGitLines()
+
+	inner := m.panelInnerOf(regionGit)
+	colW := (inner - 1) / 2
+	// Every row below the title/blank is a grid row: exactly inner cells
+	// wide with the gutter at exactly colW cells. An over-wide cell (the
+	// screenshot glitch) pushes both. Lane prefixes contain their own
+	// '│', so the gutter is located by cell position, never by search.
+	gutterRows := 0
+	for i, line := range m.gitLines[2:] {
+		plain := ansi.Strip(line)
+		if w := ansi.StringWidth(plain); w != inner {
+			t.Errorf("row %d is %d cells wide, want exactly %d: %q", i+2, w, inner, plain)
+		}
+		cells := 0
+		for _, r := range plain {
+			if cells == colW {
+				if r != '│' {
+					t.Errorf("row %d: rune at cell %d is %q, want the gutter: %q", i+2, colW, r, plain)
+				} else {
+					gutterRows++
+				}
+				break
+			}
+			cells += ansi.StringWidth(string(r))
+		}
+	}
+	if gutterRows == 0 {
+		t.Fatal("no grid rows rendered at all")
+	}
+	joined := strings.Join(treePlain(m.gitLines), "\n")
+	if !strings.Contains(joined, "dev clean") {
+		t.Errorf("right column's header must survive the clamped left header:\n%s", joined)
+	}
+}
+
+func TestPadCell_ClampsBeforePadding(t *testing.T) {
+	over := strings.Repeat("x", 50)
+	if got := ansi.StringWidth(padCell(over, 32)); got != 32 {
+		t.Errorf("over-wide cell = %d cells, want 32", got)
+	}
+	under := "ab"
+	if got := padCell(under, 5); got != "ab   " {
+		t.Errorf("under-wide cell = %q, want padded to 5", got)
+	}
+	// A wide rune (✎ = 2 cells) must not straddle the boundary.
+	wide := "ab✎cdef"
+	if got := ansi.StringWidth(padCell(wide, 4)); got != 4 {
+		t.Errorf("wide-rune cell = %d cells, want 4", got)
 	}
 }
 

@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/x/ansi"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/scoutme/milk/internal/livebuf"
@@ -181,21 +183,29 @@ func renderGitSection(s gitSectionView, inner int) (lines, ids []string) {
 // gitRootHeading renders the multi-root repo header: "<house> <label> ⎇
 // <branch> <dirty>", fitted to the panel width (the renderer's final
 // ansi.Truncate is the backstop for a very long branch name).
+// gitRootHeading renders one root's repo header (label, branch, status),
+// budgeted by *display* width: wide runes (✎) and the old rune-count math
+// used to overshoot the column and shift the grid gutter. The label
+// shrinks before the branch, and nothing beats the budget.
 func gitRootHeading(label, branch string, dirty int, inner int) string {
-	suffix := " ⎇ " + branch
+	status := " clean"
+	styledStatus := dim(status)
 	if dirty > 0 {
-		suffix += fmt.Sprintf(" ✎%d", dirty)
-	} else {
-		suffix += " clean"
+		status = fmt.Sprintf(" ✎%d", dirty)
+		styledStatus = red(status)
 	}
-	lbl := truncateRunes(label, max(inner-utf8.RuneCountInString("⌂ "+suffix), 4))
+	width := func(lbl, br string) int {
+		return ansi.StringWidth("⌂ " + lbl + " ⎇ " + br + status)
+	}
+	lbl := label
+	for lbl != "" && width(lbl, branch) > inner {
+		lbl = string([]rune(lbl)[:len([]rune(lbl))-1])
+	}
+	for branch != "" && width(lbl, branch) > inner {
+		branch = string([]rune(branch)[:len([]rune(branch))-1])
+	}
 	out := stylePanelSection.Render("⌂ "+lbl) + " ⎇ " + branch
-	if dirty > 0 {
-		out += red(fmt.Sprintf(" ✎%d", dirty))
-	} else {
-		out += dim(" clean")
-	}
-	return out
+	return out + styledStatus
 }
 
 // rebuildGitLines recomputes the cached git-panel lines from current state,

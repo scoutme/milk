@@ -178,7 +178,14 @@ func rootHintRow() string {
 
 // padCell pads s with spaces to exactly w display cells (ANSI-aware), for
 // the side-by-side root grid.
+// padCell fits s into exactly w display cells for a grid row. It clamps
+// first: a cell builder that overshoots its column (a wide rune, a minimum
+// clamp beating its own budget) must never push the gutter — that shifts
+// the whole row and clips the other column (the separator glitch).
 func padCell(s string, w int) string {
+	if ansi.StringWidth(ansi.Strip(s)) > w {
+		s = ansi.Truncate(s, w, "…")
+	}
 	if gap := w - ansi.StringWidth(ansi.Strip(s)); gap > 0 {
 		return s + strings.Repeat(" ", gap)
 	}
