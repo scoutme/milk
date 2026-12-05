@@ -71,31 +71,81 @@ func (n *treeNode) child(key, name string, dir bool) *treeNode {
 	return c
 }
 
-// buildProjectTreeLines renders the tree from a flat file list. A directory
-// is expanded when its path (with trailing slash) is explicitly set in
-// expanded, and otherwise when it is at depth 0 (top level starts open,
-// everything deeper starts collapsed). changes (the session changeset, issue
-// #331 — nil for none) adds the summary line, per-file status glyphs and
-// ancestor markers; without it the rendering is byte-identical to the flat
-// tree. Returns the rendered lines and one ID per line: "" for
-// non-interactive rows, "d:<dir>/" for directories and the relative path for
-// files.
+// projectSection is one root's slice of the files panel: its optional
+// heading, its file list (nil = loading) and — for the session cwd only —
+// the session changeset (issue #331). prefix qualifies every row id and
+// expansion key in multi-root mode; it is "" in single-root mode, which
+// keeps that rendering byte-identical to the pre-#501 panels.
+type projectSection struct {
+	label     string
+	files     []string
+	truncated bool
+	changes   map[string]session.ChangeKind
+	prefix    string
+}
+
+// buildProjectTreeLines renders the single-root (cwd) files panel — the
+// pre-#501 shape plus the shared "+ add root…" gesture row. Multi-root
+// rendering goes through buildProjectTreeSections directly.
 func buildProjectTreeLines(files []string, truncated bool, expanded map[string]bool, inner int, changes map[string]session.ChangeKind) (lines, ids []string) {
+	return buildProjectTreeSections([]projectSection{
+		{files: files, truncated: truncated, changes: changes},
+	}, expanded, inner)
+}
+
+// buildProjectTreeSections renders the files panel for one or more root
+// sections: the title, then each root — a heading row first in multi-root
+// mode — and the shared "+ add root…" gesture row. A directory is expanded
+// when its (possibly qualified) path with trailing slash is explicitly set
+// in expanded, and otherwise when it is at depth 0 (top level starts open,
+// everything deeper starts collapsed). The changes summary (issue #331) is
+// cwd-scoped: only the session-cwd section receives a changes map. The line
+// budget (projectTreeMaxLines) spans all sections — a huge first root still
+// leaves later roots out, with a single truncation note.
+func buildProjectTreeSections(sections []projectSection, expanded map[string]bool, inner int) (lines, ids []string) {
 	lines = append(lines, panelTitleLine("files", regionProject, inner))
 	ids = append(ids, "")
 	lines = append(lines, "")
 	ids = append(ids, "")
+	for i, s := range sections {
+		if i > 0 {
+			if len(lines) >= projectTreeMaxLines {
+				if !strings.Contains(lines[len(lines)-1], "tree truncated") {
+					lines = append(lines, dim("  … (tree truncated)"))
+					ids = append(ids, "")
+				}
+				break
+			}
+			lines = append(lines, "")
+			ids = append(ids, "")
+		}
+		if s.label != "" {
+			lines = append(lines, rootHeadingRow(s.label, inner))
+			ids = append(ids, "")
+		}
+		appendTreeSection(&lines, &ids, s, expanded, inner)
+	}
+	lines = append(lines, addRootRow())
+	ids = append(ids, addRootID)
+	return lines, ids
+}
 
-	if files == nil {
-		lines = append(lines, dim("  (loading…)"))
-		ids = append(ids, "")
-		return lines, ids
+// appendTreeSection renders one root's slice: the loading sentinel, the
+// changes summary, the tree rows and the empty/truncated notes — everything
+// below the title/heading. Row ids and expansion keys carry the section's
+// prefix, and the walk's budget check reads the shared line slice, so
+// projectTreeMaxLines stays a total across all roots.
+func appendTreeSection(lines, ids *[]string, s projectSection, expanded map[string]bool, inner int) {
+	if s.files == nil {
+		*lines = append(*lines, dim("  (loading…)"))
+		*ids = append(*ids, "")
+		return
 	}
 
 	// Ancestor directories of changed files get the muted discoverability
 	// marker so changes under collapsed branches stay visible.
 	changedDirs := map[string]bool{}
-	for p := range changes {
+	for p := range s.changes {
 		parts := strings.Split(p, "/")
 		acc := ""
 		for _, seg := range parts[:max(len(parts)-1, 0)] {
@@ -103,13 +153,15 @@ func buildProjectTreeLines(files []string, truncated bool, expanded map[string]b
 			changedDirs[acc] = true
 		}
 	}
-	if len(changes) > 0 {
-		lines = append(lines, changesSummaryLine(changes, inner))
-		ids = append(ids, changesRowID)
+	if len(s.changes) > 0 {
+		*lines = append(*lines, changesSummaryLine(s.changes, inner))
+		// Qualified like every other row: splitRootID recovers (0, wt:) for
+		// the cwd section, and a root1 file named "wt:" can't collide.
+		*ids = append(*ids, s.prefix+changesRowID)
 	}
 
 	root := &treeNode{dir: true}
-	for _, f := range files {
+	for _, f := range s.files {
 		if f == "" {
 			continue
 		}
@@ -138,44 +190,43 @@ func buildProjectTreeLines(files []string, truncated bool, expanded map[string]b
 			return strings.ToLower(items[i].name) < strings.ToLower(items[j].name)
 		})
 		for _, it := range items {
-			if len(lines) >= projectTreeMaxLines {
-				lines = append(lines, dim("  … (tree truncated)"))
-				ids = append(ids, "")
+			if len(*lines) >= projectTreeMaxLines {
+				*lines = append(*lines, dim("  … (tree truncated)"))
+				*ids = append(*ids, "")
 				return
 			}
 			p := path + it.name
 			if it.dir {
 				p += "/"
 				open := depth == 0
-				if v, ok := expanded[p]; ok {
+				if v, ok := expanded[s.prefix+p]; ok {
 					open = v
 				}
 				glyph := "▸ "
 				if open {
 					glyph = "▾ "
 				}
-				lines = append(lines, treeRow(prefix, glyph, it.name+"/", inner, true, "", changedDirs[p]))
-				ids = append(ids, "d:"+p)
+				*lines = append(*lines, treeRow(prefix, glyph, it.name+"/", inner, true, "", changedDirs[p]))
+				*ids = append(*ids, s.prefix+"d:"+p)
 				if open {
 					walk(n.children[it.key], prefix+"  ", p, depth+1)
 				}
 				continue
 			}
-			lines = append(lines, treeRow(prefix, changeGlyph(changes[p]), it.name, inner, false, changes[p], false))
-			ids = append(ids, p)
+			*lines = append(*lines, treeRow(prefix, changeGlyph(s.changes[p]), it.name, inner, false, s.changes[p], false))
+			*ids = append(*ids, s.prefix+p)
 		}
 	}
 	walk(root, "", "", 0)
 
 	if len(root.children) == 0 {
-		lines = append(lines, dim("  (empty)"))
-		ids = append(ids, "")
+		*lines = append(*lines, dim("  (empty)"))
+		*ids = append(*ids, "")
 	}
-	if truncated {
-		lines = append(lines, dim("  … (index truncated)"))
-		ids = append(ids, "")
+	if s.truncated {
+		*lines = append(*lines, dim("  … (index truncated)"))
+		*ids = append(*ids, "")
 	}
-	return lines, ids
 }
 
 // treeRow renders one indented tree row, rune-truncated to fit inner. Dirs
@@ -271,7 +322,34 @@ func changeStyle(k session.ChangeKind) lipgloss.Style {
 // list and the session changeset. Called from Update (never from View, which
 // renders a value copy) so the derived state persists.
 func (m *model) rebuildProjectTree() {
+	if m.multiRoot() {
+		m.projectLines, m.projectIDs = buildProjectTreeSections(m.projectSections(), m.projectExpanded, projectPanelInner)
+		return
+	}
 	m.projectLines, m.projectIDs = buildProjectTreeLines(m.projectFiles, m.projectTruncated, m.projectExpanded, projectPanelInner, m.changesetFiles)
+}
+
+// projectSections assembles the render sections for the current roots: one
+// unlabeled cwd section in single-root mode (byte-identical to the pre-#501
+// panel), one labeled section per root otherwise; a root whose fetch hasn't
+// landed renders as loading (files nil).
+func (m *model) projectSections() []projectSection {
+	if !m.multiRoot() {
+		return []projectSection{{files: m.projectFiles, truncated: m.projectTruncated, changes: m.changesetFiles}}
+	}
+	roots := m.panelRoots()
+	cwd := m.sessionCwd()
+	out := make([]projectSection, 0, len(roots))
+	for i, r := range roots {
+		s := projectSection{label: rootLabel(r, cwd), prefix: m.rootQual(i)}
+		if i == 0 {
+			s.files, s.truncated, s.changes = m.projectFiles, m.projectTruncated, m.changesetFiles
+		} else if e, ok := m.projectExtraFiles[r]; ok {
+			s.files, s.truncated = e.files, e.truncated
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // projectDirExpanded reports a directory's effective open state (explicit
@@ -305,10 +383,25 @@ func (m *model) handleProjectPanelClick(lineIdx int) tea.Cmd {
 	if id == "" {
 		return nil
 	}
-	if id == changesRowID {
+	if id == addRootID {
+		// The gesture's action: pre-fill the command in the main input —
+		// the same input the @-mention writes to, whose @-completion
+		// finishes the path (expandRootPath strips the sigil, like /open).
+		m.ta.InsertString("/root add ")
+		m.syncLayout()
+		return nil
+	}
+	idx, rest := m.splitRootID(id)
+	root := m.rootPath(idx)
+	if root == "" {
+		root = m.sessionCwd()
+	}
+	if idx == 0 && rest == changesRowID {
 		// The changes-summary line owns the project-wide diff — file rows
-		// never do (they stay scoped to their own path, below).
-		out, err := workingTreePreview(m.st.cwd)
+		// never do (they stay scoped to their own path, below). It only
+		// exists for the session cwd, so root0's tree is its target. The
+		// idx gate keeps a root1 file literally named "wt:" a file.
+		out, err := workingTreePreview(root)
 		if err != nil {
 			m.notify("git status failed: "+err.Error(), "")
 			return nil
@@ -317,30 +410,32 @@ func (m *model) handleProjectPanelClick(lineIdx int) tea.Cmd {
 		buf.Append([]byte(out))
 		return m.startAttach(attachPreview, "", "working tree", buf)
 	}
-	if dir, ok := strings.CutPrefix(id, "d:"); ok {
+	if dir, ok := strings.CutPrefix(rest, "d:"); ok {
+		key := m.expansionKey(idx, dir)
 		if m.projectExpanded == nil {
 			m.projectExpanded = map[string]bool{}
 		}
-		m.projectExpanded[dir] = !m.projectDirExpanded(dir)
+		m.projectExpanded[key] = !m.projectDirExpanded(key)
 		m.rebuildProjectTree()
 		return nil
 	}
 
-	path := id
+	path := rest
 
 	// Preferred view: the file's diff when it has one (modified or untracked
 	// in a git repo). Clean files, non-repo cwds and git failures fall
 	// through to the content preview below — the diff is a bonus, never a
-	// requirement.
-	if dbuf, dlabel := fileDiffBuffer(m.st.cwd, path); dbuf != nil {
-		return m.startAttach(attachPreview, "", dlabel, dbuf)
+	// requirement. fileDiffBuffer/filePreviewBuffer take the owning root as
+	// their cwd, so previews resolve per-root (issue #501).
+	if dbuf, dlabel := fileDiffBuffer(root, path); dbuf != nil {
+		return m.startAttach(attachPreview, "", m.attachLabel(dlabel, id), dbuf)
 	}
-	buf, label := filePreviewBuffer(m.st.cwd, path)
+	buf, label := filePreviewBuffer(root, path)
 	if buf == nil {
 		m.notify("cannot preview "+path, "")
 		return nil
 	}
-	return m.startAttach(attachPreview, "", label, buf)
+	return m.startAttach(attachPreview, "", m.attachLabel(label, id), buf)
 }
 
 // fileDiffBuffer returns the file's working-tree diff when it has one: a

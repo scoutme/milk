@@ -41,7 +41,9 @@ func (m *model) sidePanelLines(region panelRegion) (lines []string, inner int) {
 			// No data msg yet (restore-at-startup or the first frames after
 			// toggle-open): render the builder's loading row — title included —
 			// instead of an empty box. Empty panel space is unacceptable.
-			lines, _ := buildProjectTreeLines(nil, false, m.projectExpanded, projectPanelInner, m.changesetFiles)
+			// Multi-root aware: per-root headings + loading before the first
+			// fetch (issue #501).
+			lines, _ := buildProjectTreeSections(m.projectSections(), m.projectExpanded, projectPanelInner)
 			return lines, projectPanelInner
 		}
 		return m.projectLines, projectPanelInner
@@ -50,7 +52,7 @@ func (m *model) sidePanelLines(region panelRegion) (lines []string, inner int) {
 			// Same gap for git: population only rides the /panel toggle or a
 			// focus-cycle refresh (sidePanelLines has no cwd to fetch with),
 			// so pre-first-msg frames must show "(loading…)", not blank rows.
-			lines, _ := buildGitPanelLines(nil, "", 0, "", gitPanelInner)
+			lines, _ := m.gitLoadingLines()
 			return lines, gitPanelInner
 		}
 		return m.gitLines, gitPanelInner

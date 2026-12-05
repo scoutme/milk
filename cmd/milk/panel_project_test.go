@@ -34,11 +34,12 @@ func TestBuildProjectTreeLines_Structure(t *testing.T) {
 		"  ▸ milk/",
 		"  go.mod",
 		"  README.md",
+		"+ add root…", // the shared root-management gesture (issue #501)
 	}
 	// The title line is padded/styled; check the rows below it.
 	body := plain[2:]
-	if len(body) != 4 {
-		t.Fatalf("got %d body rows %q, want 4", len(body), body)
+	if len(body) != 5 {
+		t.Fatalf("got %d body rows %q, want 5", len(body), body)
 	}
 	for i := range want[2:] {
 		if !strings.Contains(body[i], strings.TrimSpace(want[2:][i])) {
@@ -49,7 +50,7 @@ func TestBuildProjectTreeLines_Structure(t *testing.T) {
 		t.Errorf("title row = %q, want 'files'", plain[0])
 	}
 
-	wantIDs := []string{"", "", "d:cmd/", "d:cmd/milk/", "go.mod", "README.md"}
+	wantIDs := []string{"", "", "d:cmd/", "d:cmd/milk/", "go.mod", "README.md", addRootID}
 	for i := range wantIDs {
 		if ids[i] != wantIDs[i] {
 			t.Errorf("id[%d] = %q, want %q", i, ids[i], wantIDs[i])

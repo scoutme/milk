@@ -315,7 +315,7 @@ func (m *model) changesetEvent(prev, next map[string]session.ChangeKind) tea.Cmd
 		wasOpen := m.panelProject
 		m.autoOpenPanel(regionProject)
 		if !wasOpen && m.panelProject && m.st != nil {
-			cmd = refreshProjectCmd(m.st.cwd)
+			cmd = m.projectRefreshCmd()
 		}
 	}
 	// Auto-open first, then the veto release (ADR-0059's ordering).

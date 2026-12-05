@@ -239,15 +239,20 @@ func (m *model) panelClickAction(region panelRegion, lineIdx int) tea.Cmd {
 	now := time.Now()
 
 	// click3: an @-mention, within the window after the previewing click2.
+	// The path check runs on the root-local rest (multi-root ids carry
+	// "r<idx>:"), and the mention resolves through projectMentionPath so it
+	// stays valid across roots (issue #501).
 	if region == regionProject && m.lastTreeClickPath != "" &&
 		now.Sub(m.lastTreeClickTime) <= panelDoubleClickWindow {
-		if id := m.projectRowID(lineIdx); id != "" && id == m.lastTreeClickPath &&
-			!strings.HasPrefix(id, "d:") {
-			m.lastTreeClickPath = ""
-			m.cancelPendingPanelClick()
-			m.ta.InsertString("@" + id)
-			m.syncLayout()
-			return nil
+		if id := m.projectRowID(lineIdx); id != "" && id == m.lastTreeClickPath {
+			_, rest := m.splitRootID(id)
+			if !strings.HasPrefix(rest, "d:") && rest != changesRowID && rest != addRootID {
+				m.lastTreeClickPath = ""
+				m.cancelPendingPanelClick()
+				m.ta.InsertString("@" + m.projectMentionPath(id))
+				m.syncLayout()
+				return nil
+			}
 		}
 	}
 
@@ -259,11 +264,16 @@ func (m *model) panelClickAction(region panelRegion, lineIdx int) tea.Cmd {
 		// @-mention — a click-only gesture (keyboard activation never
 		// arms it).
 		if region == regionProject {
-			// The changes-summary row is a preview target, not a path — it
-			// must never be recorded for the triple-click @-mention dance.
-			if id := m.projectRowID(lineIdx); id != "" && !strings.HasPrefix(id, "d:") && id != changesRowID {
-				m.lastTreeClickPath = id
-				m.lastTreeClickTime = now
+			// The changes-summary row is a preview target, not a path, and
+			// the add-root row is a command gesture — neither may be
+			// recorded for the triple-click @-mention dance. The dir check
+			// runs on the root-local rest (multi-root ids carry "r<idx:").
+			if id := m.projectRowID(lineIdx); id != "" {
+				_, rest := m.splitRootID(id)
+				if !strings.HasPrefix(rest, "d:") && rest != changesRowID && rest != addRootID {
+					m.lastTreeClickPath = id
+					m.lastTreeClickTime = now
+				}
 			}
 		}
 		cmd, _ := m.panelActivateRow(region, lineIdx)
