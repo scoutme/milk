@@ -34,7 +34,7 @@ func TestBuildProjectTreeLines_Structure(t *testing.T) {
 		"  ▸ milk/",
 		"  go.mod",
 		"  README.md",
-		"+ add root…", // the shared root-management gesture (issue #501)
+		"· /root add", // static discoverability hint (issue #501)
 	}
 	// The title line is padded/styled; check the rows below it.
 	body := plain[2:]
@@ -50,7 +50,7 @@ func TestBuildProjectTreeLines_Structure(t *testing.T) {
 		t.Errorf("title row = %q, want 'files'", plain[0])
 	}
 
-	wantIDs := []string{"", "", "d:cmd/", "d:cmd/milk/", "go.mod", "README.md", addRootID}
+	wantIDs := []string{"", "", "d:cmd/", "d:cmd/milk/", "go.mod", "README.md", ""}
 	for i := range wantIDs {
 		if ids[i] != wantIDs[i] {
 			t.Errorf("id[%d] = %q, want %q", i, ids[i], wantIDs[i])
@@ -112,12 +112,12 @@ func projectClickModel(t *testing.T) *model {
 func TestHandleProjectPanelClick_DirToggle(t *testing.T) {
 	m := projectClickModel(t)
 	// Row 2 is the "▾ cmd/" dir.
-	m.handleProjectPanelClick(2)
+	m.handleProjectPanelClick(2, 0)
 	if m.projectExpanded["cmd/"] != false {
 		t.Errorf("click should collapse the open dir, got %v", m.projectExpanded["cmd/"])
 	}
 	// After collapse the dir row is still row 2; clicking re-expands.
-	m.handleProjectPanelClick(2)
+	m.handleProjectPanelClick(2, 0)
 	if m.projectExpanded["cmd/"] != true {
 		t.Errorf("second click should re-expand, got %v", m.projectExpanded["cmd/"])
 	}
@@ -144,7 +144,7 @@ func TestPanelClickCadence_File_PreviewDouble_MentionTriple(t *testing.T) {
 	}
 
 	// click1: nothing previews; focus is deferred behind the timer.
-	if cmd := m.panelClickAction(regionProject, idx); cmd == nil {
+	if cmd := m.panelClickAction(regionProject, idx, 0); cmd == nil {
 		t.Fatal("click1 must arm the focus timer")
 	}
 	if m.attached != nil {
@@ -156,7 +156,7 @@ func TestPanelClickCadence_File_PreviewDouble_MentionTriple(t *testing.T) {
 	gen1 := m.panelClickGen
 
 	// click2: the preview — and the deferred focus is abandoned.
-	if cmd := m.panelClickAction(regionProject, idx); cmd == nil || m.attached == nil {
+	if cmd := m.panelClickAction(regionProject, idx, 0); cmd == nil || m.attached == nil {
 		t.Fatalf("double click should preview, got attached=%v", m.attached)
 	}
 	if m.attached.label != "file README.md" {
@@ -178,7 +178,7 @@ func TestPanelClickCadence_File_PreviewDouble_MentionTriple(t *testing.T) {
 	}
 
 	// click3: the @-mention.
-	m.panelClickAction(regionProject, idx)
+	m.panelClickAction(regionProject, idx, 0)
 	if !strings.Contains(m.ta.Value(), "@README.md") {
 		t.Errorf("triple click should insert @-mention, textarea = %q", m.ta.Value())
 	}
@@ -221,10 +221,10 @@ func TestPanelClickCadence_SlowSecondClickIsFreshSingle(t *testing.T) {
 	if idx < 0 {
 		t.Fatalf("README.md row not found in ids %v", m.projectIDs)
 	}
-	m.panelClickAction(regionProject, idx) // click1: armed
+	m.panelClickAction(regionProject, idx, 0) // click1: armed
 	m.panelClickPending.at = time.Now().Add(-time.Second)
 
-	m.panelClickAction(regionProject, idx) // slow second click
+	m.panelClickAction(regionProject, idx, 0) // slow second click
 	if m.attached != nil {
 		t.Error("slow second click must not preview")
 	}
@@ -295,7 +295,7 @@ func TestHandleProjectPanelClick_ModifiedFilePreviewsDiff(t *testing.T) {
 	if idx < 0 {
 		t.Fatalf("a.txt row not found in ids %v", m.projectIDs)
 	}
-	if cmd := m.handleProjectPanelClick(idx); cmd == nil || m.attached == nil {
+	if cmd := m.handleProjectPanelClick(idx, 0); cmd == nil || m.attached == nil {
 		t.Fatalf("modified file click should attach a diff, got attached=%v", m.attached)
 	}
 	if m.attached.label != "diff a.txt" {

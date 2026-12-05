@@ -184,35 +184,44 @@ func TestRootCmd_AddRemoveList(t *testing.T) {
 		t.Errorf("cap exceeded: %d roots", len(mm.panelExtraRoots))
 	}
 
-	// remove by path
+	// remove by path — with panelRootMax=2 the single extra goes away.
 	updated, _ = mm.handleRootCmd("remove " + sub)
 	mm = updated.(model)
-	if len(mm.panelExtraRoots) != panelRootMax-2 {
+	if len(mm.panelExtraRoots) != 0 {
 		t.Errorf("remove by path: %v", mm.panelExtraRoots)
+	}
+
+	// re-add (one slot free again) to exercise remove by index
+	updated, _ = mm.handleRootCmd("add " + filepath.Base(sub))
+	mm = updated.(model)
+	if len(mm.panelExtraRoots) != 1 {
+		t.Fatalf("re-add: %v", mm.panelExtraRoots)
 	}
 
 	// remove by index (1-based into the extras as listed)
 	updated, _ = mm.handleRootCmd("remove 1")
 	mm = updated.(model)
-	if len(mm.panelExtraRoots) != panelRootMax-3 {
+	if len(mm.panelExtraRoots) != 0 {
 		t.Errorf("remove by index: %v", mm.panelExtraRoots)
 	}
 
 	// index 0 (the session cwd) is never removable
 	updated, _ = mm.handleRootCmd("remove 0")
 	mm = updated.(model)
-	if len(mm.panelExtraRoots) != panelRootMax-3 {
+	if len(mm.panelExtraRoots) != 0 {
 		t.Errorf("removing root 0 changed the list: %v", mm.panelExtraRoots)
 	}
 
 	// an unknown root is a no-op
 	updated, _ = mm.handleRootCmd("remove /does/not/exist")
 	mm = updated.(model)
-	if len(mm.panelExtraRoots) != panelRootMax-3 {
+	if len(mm.panelExtraRoots) != 0 {
 		t.Errorf("removing an unknown root changed the list: %v", mm.panelExtraRoots)
 	}
 
-	// list shows the roots with the cwd marked
+	// list shows the roots with the cwd marked (re-add so one shows)
+	updated, _ = mm.handleRootCmd("add " + filepath.Base(sub))
+	mm = updated.(model)
 	updated, _ = mm.handleRootCmd("list")
 	mm = updated.(model)
 	out := mm.transcript.String()
@@ -239,17 +248,20 @@ func TestRootCmd_AddAcceptsAtPathAndTilde(t *testing.T) {
 		t.Errorf("@-path add: roots = %v, want [%s]", mm.panelExtraRoots, sub)
 	}
 
-	// "~" expands to the home directory.
+	// "~" expands to the home directory. panelRootMax=2 leaves one extra
+	// slot — free it first so the tilde form is what gets exercised.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	homeSub := filepath.Join(home, "proj")
 	if err := os.Mkdir(homeSub, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	updated, _ = mm.handleRootCmd("remove " + sub)
+	mm = updated.(model)
 	updated, _ = mm.handleRootCmd("add ~/proj")
 	mm = updated.(model)
-	if len(mm.panelExtraRoots) != 2 || mm.panelExtraRoots[1] != homeSub {
-		t.Errorf("~/ add: roots = %v, want second %s", mm.panelExtraRoots, homeSub)
+	if len(mm.panelExtraRoots) != 1 || mm.panelExtraRoots[0] != homeSub {
+		t.Errorf("~/ add: roots = %v, want [%s]", mm.panelExtraRoots, homeSub)
 	}
 }
 
@@ -292,11 +304,25 @@ func TestPanelRoots_PersistRoundTrip(t *testing.T) {
 		t.Errorf("outside root stored as %q, want the absolute %q", f.Roots[1], outside)
 	}
 
-	// Load resolves both back to the same absolute paths.
+	// Load resolves entries back to absolute paths — and enforces the
+	// runtime cap (panelRootMax=2: one extra), so a legacy 2-entry file
+	// keeps its first entry.
 	m2 := rootTestModel(base)
 	m2.loadPanelState(path)
-	if len(m2.panelExtraRoots) != 2 || m2.panelExtraRoots[0] != sub || m2.panelExtraRoots[1] != outside {
-		t.Errorf("round trip roots = %v, want [%s %s]", m2.panelExtraRoots, sub, outside)
+	if len(m2.panelExtraRoots) != 1 || m2.panelExtraRoots[0] != sub {
+		t.Errorf("round trip roots = %v, want [%s] under the cap", m2.panelExtraRoots, sub)
+	}
+
+	// The absolute (outside) encoding resolves on load when it fits.
+	f.Roots = []string{outside}
+	data, _ = json.Marshal(f)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m2b := rootTestModel(base)
+	m2b.loadPanelState(path)
+	if len(m2b.panelExtraRoots) != 1 || m2b.panelExtraRoots[0] != outside {
+		t.Errorf("abs root load = %v, want [%s]", m2b.panelExtraRoots, outside)
 	}
 
 	// A stored "." (the cwd) is never re-added as an extra root.
@@ -326,34 +352,48 @@ func TestBuildProjectTreeSections_MultiRoot(t *testing.T) {
 
 	plain := treePlain(m.projectLines)
 	joined := strings.Join(plain, "\n")
-	for _, want := range []string{"⌂ .", "⌂ lib", "+ add root…"} {
+	// Side-by-side grid (review of the first cut): both roots visible at
+	// once, one per column — and at full capacity no hint row.
+	for _, want := range []string{"⌂ .", "⌂ lib"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("multi-root lines missing %q:\n%s", want, joined)
 		}
 	}
-
-	// Qualified ids: root0's rows carry r0:, root1's r1:.
-	idSet := map[string]bool{}
-	for _, id := range m.projectIDs {
-		idSet[id] = true
+	if strings.Contains(joined, "/root add") {
+		t.Errorf("full grid must not show the /root hint row:\n%s", joined)
 	}
-	for _, want := range []string{"r0:a.go", "r1:b.go", "r0:cmd/main.go", "r1:d:cmd/", addRootID} {
-		if !idSet[want] {
-			t.Errorf("multi-root ids missing %q (got %v)", want, m.projectIDs)
+
+	// Qualified ids per column: left = root0, right = root1.
+	leftSet := map[string]bool{}
+	for _, id := range m.projectIDs {
+		leftSet[id] = true
+	}
+	rightSet := map[string]bool{}
+	for _, id := range m.projectIDsRight {
+		rightSet[id] = true
+	}
+	for _, want := range []string{"r0:a.go", "r0:cmd/main.go"} {
+		if !leftSet[want] {
+			t.Errorf("left column ids missing %q (got %v)", want, m.projectIDs)
+		}
+	}
+	for _, want := range []string{"r1:b.go", "r1:d:cmd/"} {
+		if !rightSet[want] {
+			t.Errorf("right column ids missing %q (got %v)", want, m.projectIDsRight)
 		}
 	}
 
 	// Expansion isolation: root0's cmd/ is open (child visible), root1's is
 	// collapsed (child absent).
-	if !idSet["r0:cmd/main.go"] {
+	if !leftSet["r0:cmd/main.go"] {
 		t.Errorf("root0 cmd/ should stay open, ids = %v", m.projectIDs)
 	}
-	if idSet["r1:cmd/tool.go"] {
-		t.Errorf("root1 cmd/ should be collapsed, ids = %v", m.projectIDs)
+	if rightSet["r1:cmd/tool.go"] {
+		t.Errorf("root1 cmd/ should be collapsed, ids = %v", m.projectIDsRight)
 	}
-	// The heading rows and the add-root row are non-interactive.
+	// The heading rows are non-interactive in both columns.
 	for i, id := range m.projectIDs {
-		if strings.HasPrefix(plain[i], "⌂ ") && id != "" {
+		if i < len(plain) && strings.HasPrefix(plain[i], "⌂ ") && id != "" {
 			t.Errorf("heading row %d (%q) must not carry an id", i, id)
 		}
 	}
@@ -370,9 +410,13 @@ func TestProjectSections_SingleRootUnchanged(t *testing.T) {
 		t.Errorf("single-root panel must not show root headings:\n%s", joined)
 	}
 	for _, id := range m.projectIDs {
-		if id != "" && id != addRootID && strings.HasPrefix(id, "r0:") {
+		if strings.HasPrefix(id, "r0:") {
 			t.Errorf("single-root id %q must stay bare", id)
 		}
+	}
+	// The static /root hint is discoverability, not a row: no id on it.
+	if !strings.Contains(strings.Join(treePlain(m.projectLines), "\n"), "/root add") {
+		t.Errorf("single-root panel should show the /root hint row")
 	}
 }
 
@@ -395,15 +439,16 @@ func TestProjectPanelClick_MultiRoot_PreviewsOwningRoot(t *testing.T) {
 	m.rebuildProjectTree()
 
 	idx := -1
-	for i, id := range m.projectIDs {
+	for i, id := range m.projectIDsRight {
 		if id == "r1:f.txt" {
 			idx = i
 		}
 	}
 	if idx < 0 {
-		t.Fatalf("r1:f.txt row not found in ids %v", m.projectIDs)
+		t.Fatalf("r1:f.txt row not found in right ids %v", m.projectIDsRight)
 	}
-	if cmd := m.handleProjectPanelClick(idx); cmd == nil || m.attached == nil {
+	// Cell 1 = the right column — the click's owning root.
+	if cmd := m.handleProjectPanelClick(idx, 1); cmd == nil || m.attached == nil {
 		t.Fatalf("root1 file click should attach a preview (cmd=%v attached=%v)", cmd != nil, m.attached != nil)
 	}
 	snap := m.attached.buf.Snapshot()
@@ -415,25 +460,28 @@ func TestProjectPanelClick_MultiRoot_PreviewsOwningRoot(t *testing.T) {
 	}
 }
 
-func TestProjectPanelClick_AddRootRow_InsertsCommand(t *testing.T) {
+func TestProjectHintRow_NonInteractive(t *testing.T) {
+	// The gesture row (click-to-prefill) is gone per review: the hint is a
+	// static line with no id — clicks fall through to nothing.
 	m := rootTestModel(t.TempDir())
 	m.projectFiles = []string{"a.go"}
 	m.rebuildProjectTree()
 
 	idx := -1
 	for i, id := range m.projectIDs {
-		if id == addRootID {
+		if id == "" && strings.Contains(m.projectLines[i], "/root add") {
 			idx = i
+			break
 		}
 	}
 	if idx < 0 {
-		t.Fatalf("add-root row not found in ids %v", m.projectIDs)
+		t.Fatalf("/root hint row not found in %v", treePlain(m.projectLines))
 	}
-	if cmd := m.handleProjectPanelClick(idx); cmd != nil {
-		t.Errorf("add-root click should not attach a preview, got %v", cmd)
+	if cmd := m.handleProjectPanelClick(idx, 0); cmd != nil {
+		t.Errorf("hint click should do nothing, got %v", cmd)
 	}
-	if got := m.ta.Value(); !strings.Contains(got, "/root add ") {
-		t.Errorf("add-root click must pre-fill the command in the input, got %q", got)
+	if got := m.ta.Value(); got != "" {
+		t.Errorf("hint click must not touch the input, got %q", got)
 	}
 }
 
@@ -459,7 +507,7 @@ func TestGitSectionViews_MultiRoot(t *testing.T) {
 		t.Errorf("extra view = %+v, want label %q prefix %q branch %q", views[1], "lib", "r1:", "dev")
 	}
 
-	lines, ids := buildGitPanelLinesMulti(views, gitPanelInner)
+	lines, idsL, idsR := buildGitPanelLinesMulti(views, gitPanelInner)
 	joined := strings.Join(treePlain(lines), "\n")
 	for _, want := range []string{"⌂ .", "⌂ lib"} {
 		if !strings.Contains(joined, want) {
@@ -467,22 +515,25 @@ func TestGitSectionViews_MultiRoot(t *testing.T) {
 		}
 	}
 	idSet := map[string]bool{}
-	for _, id := range ids {
+	for _, id := range idsL {
+		idSet[id] = true
+	}
+	for _, id := range idsR {
 		idSet[id] = true
 	}
 	// Each root's header routes to its own working tree; hashes are
 	// prefixed so two repos with the same commit can't collide.
 	if !idSet["r0:worktree"] || !idSet["r1:worktree"] {
-		t.Errorf("worktree ids = %v, want both r0:worktree and r1:worktree", ids)
+		t.Errorf("worktree ids = %v / %v, want r0:worktree and r1:worktree", idsL, idsR)
 	}
 	if !idSet["r0:"+gitRowsFixture()[0].Commit.Hash] {
-		t.Errorf("commit ids must carry the root prefix, got %v", ids)
+		t.Errorf("commit ids must carry the root prefix, got %v", idsL)
 	}
 
 	// A root outside a repo keeps its one-line note under the heading.
 	m.gitExtraSections["/w/lib"] = gitRootSection{root: "/w/lib", err: "not a git repository"}
 	views = m.gitSectionViews()
-	lines, _ = buildGitPanelLinesMulti(views, gitPanelInner)
+	lines, _, _ = buildGitPanelLinesMulti(views, gitPanelInner)
 	joined = strings.Join(treePlain(lines), "\n")
 	if !strings.Contains(joined, "not a git repository") {
 		t.Errorf("non-repo root missing its note:\n%s", joined)
@@ -498,19 +549,19 @@ func TestHandleGitPanelClick_MultiRoot_RoutesToOwningRoot(t *testing.T) {
 		repo: {root: repo, rows: gitRowsFixture(), branch: "main"},
 	}
 	views := m.gitSectionViews()
-	m.gitLines, m.gitIDs = buildGitPanelLinesMulti(views, gitPanelInner)
+	m.gitLines, m.gitIDs, m.gitIDsRight = buildGitPanelLinesMulti(views, gitPanelInner)
 
-	// r1:worktree → repo's working tree (succeeds).
+	// r1:worktree → repo's working tree (succeeds) — right column, cell 1.
 	idx := -1
-	for i, id := range m.gitIDs {
+	for i, id := range m.gitIDsRight {
 		if id == "r1:worktree" {
 			idx = i
 		}
 	}
 	if idx < 0 {
-		t.Fatalf("r1:worktree not found in %v", m.gitIDs)
+		t.Fatalf("r1:worktree not found in %v", m.gitIDsRight)
 	}
-	if cmd := m.handleGitPanelClick(idx); cmd == nil || m.attached == nil {
+	if cmd := m.handleGitPanelClick(idx, 1); cmd == nil || m.attached == nil {
 		t.Fatalf("repo worktree click should attach (cmd=%v attached=%v)", cmd != nil, m.attached != nil)
 	}
 	// Multi-root labels name their root — two working trees are otherwise
@@ -522,11 +573,11 @@ func TestHandleGitPanelClick_MultiRoot_RoutesToOwningRoot(t *testing.T) {
 	// r0:worktree on a non-repo cwd → error, no attachment.
 	m2 := rootTestModel(plain)
 	m2.panelExtraRoots = []string{repo}
-	m2.gitLines, m2.gitIDs = buildGitPanelLinesMulti(m2.gitSectionViews(), gitPanelInner)
+	m2.gitLines, m2.gitIDs, m2.gitIDsRight = buildGitPanelLinesMulti(m2.gitSectionViews(), gitPanelInner)
 	before := m2.attached
 	for i, id := range m2.gitIDs {
 		if id == "r0:worktree" {
-			if cmd := m2.handleGitPanelClick(i); cmd != nil {
+			if cmd := m2.handleGitPanelClick(i, 0); cmd != nil {
 				t.Errorf("non-repo worktree click should not attach, got %v", cmd)
 			}
 			break

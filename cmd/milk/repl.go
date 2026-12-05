@@ -1068,6 +1068,9 @@ type model struct {
 	projectTruncated bool
 	projectLines     []string
 	projectIDs       []string
+	// projectIDsRight is the right column's row ids in the multi-root grid
+	// (nil in single-root mode) — see panel_roots.go's gridZip.
+	projectIDsRight []string
 	// Session changeset for the files panel (issue #331): last porcelain
 	// snapshot (git), the merged map the tree renders, and its cwd/repo
 	// bookkeeping — see changeset.go.
@@ -1089,6 +1092,11 @@ type model struct {
 	gitErr            string
 	gitLines          []string
 	gitIDs            []string
+	// gitIDsRight is the git grid's right-column ids (nil in single-root).
+	gitIDsRight []string
+	// panelCursorCell picks the focused grid cell (0 = left root, 1 =
+	// right) for Enter/activation; meaningless outside the root grid.
+	panelCursorCell int
 	// Multi-root workspace (issue #501): extra roots beyond the session cwd
 	// (root 0, always derived from st.cwd) plus their last-fetched panel
 	// data — see panel_roots.go for the root list itself.
@@ -1719,7 +1727,7 @@ func (m model) handleBusyKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// pending prompt/wizard is routed before handleBusyKey in
 		// Update, so a real modal always keeps Enter.)
 		if region := m.focusedPanel(); region != regionNone {
-			cmd, _ := m.panelActivateRow(region, m.panelCursorLine)
+			cmd, _ := m.panelActivateRow(region, m.panelCursorLine, m.panelCursorCell)
 			m.syncLayout()
 			return m, cmd
 		}
@@ -2341,22 +2349,18 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	var dragCmd tea.Cmd // set by press/motion; returned at the end
 	switch ev.Button {
 	case tea.MouseWheelUp:
-		if p := m.panelOffsetPtr(region); p != nil {
-			if *p > 0 {
-				*p--
-			}
-			m.clampPanelCursorToView(region)
+		// Panels scroll weighted like the transcript (issue #501 review):
+		// the wheel moves a target and the shared spring glides there.
+		if m.panelOffsetPtr(region) != nil {
+			dragCmd = m.smoothPanelScroll(region, -scrollWheelLines)
 		} else if m.attached != nil && !m.hasPendingPrompt() {
 			dragCmd = m.smoothScroll(&m.attached.vp, -scrollWheelLines)
 		} else {
 			dragCmd = m.smoothScroll(&m.vp, -scrollWheelLines)
 		}
 	case tea.MouseWheelDown:
-		if p := m.panelOffsetPtr(region); p != nil {
-			if *p < m.panelMaxOffset(region, m.viewportHeight()) {
-				*p++
-			}
-			m.clampPanelCursorToView(region)
+		if m.panelOffsetPtr(region) != nil {
+			dragCmd = m.smoothPanelScroll(region, scrollWheelLines)
 		} else if m.attached != nil && !m.hasPendingPrompt() {
 			dragCmd = m.smoothScroll(&m.attached.vp, scrollWheelLines)
 		} else {
@@ -4172,7 +4176,7 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// A focused panel's Enter is the row's double-click action on the
 		// cursor row — rows with items only — and it never submits input.
 		if region := m.focusedPanel(); region != regionNone {
-			cmd, _ := m.panelActivateRow(region, m.panelCursorLine)
+			cmd, _ := m.panelActivateRow(region, m.panelCursorLine, m.panelCursorCell)
 			m.syncLayout()
 			return m, cmd
 		}

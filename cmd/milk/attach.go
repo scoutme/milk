@@ -316,7 +316,7 @@ func (m model) handleAttachKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// twin) — with a preview open it opens the next one. Main focus
 		// stays a no-op: there is no submittable input in this view.
 		if region := m.focusedPanel(); region != regionNone {
-			cmd, _ := m.panelActivateRow(region, m.panelCursorLine)
+			cmd, _ := m.panelActivateRow(region, m.panelCursorLine, m.panelCursorCell)
 			m.syncLayout()
 			return m, cmd
 		}

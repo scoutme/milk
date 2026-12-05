@@ -167,7 +167,7 @@ func (m *model) anyPanelVisible() bool {
 // below the one-panel floor (nothing shows).
 func (m *model) budgetGroup() (group [regionGit + 1]panelRegion, n int) {
 	open, no := m.panelOpenOrder()
-	slots := budgetSlotCount(open, no, m.width, m.maxShownPanels())
+	slots := m.budgetSlotCount(open, no, m.width, m.maxShownPanels())
 	if slots < 1 || no <= slots {
 		return group, 0
 	}

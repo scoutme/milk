@@ -12,19 +12,18 @@ the next release's entry.
 ### Added
 
 - **Multi-root files and git panels** (issue #501): `/root add <path>`,
-  `/root remove <path|#n>` and `/root list` (also a `+ add root…` row at the
-  bottom of the file tree) open up to four workspace roots — the session cwd
-  plus three extras — rendered side by side with per-root headings. Row ids
-  and expansion state are root-qualified (`r1:src/main.go`) so two roots can
-  hold the same path; previews, diffs and git commands resolve against the
-  owning root, the triple-click @-mention emits a path the input resolves
-  (cwd-relative when inside it, absolute otherwise), and the git panel keeps
-  one graph section per repo with its own working-tree header. Roots persist
-  folder-bound in the panel-state file (relative to the cwd when under it,
-  absolute otherwise) behind the same `remember_panel_state` gate; single-root
-  rendering stays byte-identical to before. The 3s panel tick fetches all
-  roots in parallel off the UI goroutine, reusing each root's TTL-cached
-  fileindex snapshot (ADR-0057).
+  `/root remove <path|#n>` and `/root list` open a second workspace root next
+  to the session cwd — the two render **side by side as columns in a
+  doubled-width panel**, with a static `/root add` hint at the bottom of the
+  file tree while another root fits. Row ids and expansion state are
+  root-qualified (`r1:src/main.go`) so two roots can hold the same path;
+  clicks resolve against the cell's owning root (previews, diffs, git
+  commands), the keyboard cursor walks the grid cells with ↑↓, and the
+  triple-click @-mention emits a path the input resolves (cwd-relative when
+  inside the cwd, absolute otherwise). The wheel scrolls panels *weighted*
+  like the transcript (spring-glided). Roots persist folder-bound in the
+  panel-state file behind the same `remember_panel_state` gate; single-root
+  rendering stays byte-identical to before (ADR-0110).
 - **`pip install milkai` — the PyPI distribution channel**: one wheel per
   release platform ships the official release binary (no install-time
   download), built from `packaging/pypi/` with build-time checksum

@@ -37,7 +37,7 @@ func TestPanelClickCadence_Dir_SingleDefers_DoubleExpands(t *testing.T) {
 	// Row 2 is the "▾ cmd/" dir (top level → expanded). Uniformity: even
 	// folders act on the DOUBLE click — one click is focus, nothing else.
 
-	if cmd := m.panelClickAction(regionProject, 2); cmd == nil {
+	if cmd := m.panelClickAction(regionProject, 2, 0); cmd == nil {
 		t.Fatal("click1 must arm the focus timer")
 	}
 	if m.projectExpanded["cmd/"] != false {
@@ -52,7 +52,7 @@ func TestPanelClickCadence_Dir_SingleDefers_DoubleExpands(t *testing.T) {
 
 	// Double: the dir toggles (the panel's action) and the deferred focus
 	// is abandoned — the action runs without moving focus.
-	m.panelClickAction(regionProject, 2)
+	m.panelClickAction(regionProject, 2, 0)
 	if m.projectExpanded["cmd/"] != false {
 		t.Errorf("double click should collapse the open dir, got %v", m.projectExpanded["cmd/"])
 	}
@@ -81,7 +81,7 @@ func TestPanelClickCadence_GitHeader_DoublePreviewsWithoutFocus(t *testing.T) {
 	}
 
 	// click1: focus deferred, no preview.
-	if cmd := m.panelClickAction(regionGit, idx); cmd == nil {
+	if cmd := m.panelClickAction(regionGit, idx, 0); cmd == nil {
 		t.Fatal("click1 must arm the focus timer")
 	}
 	if m.attached != nil {
@@ -90,7 +90,7 @@ func TestPanelClickCadence_GitHeader_DoublePreviewsWithoutFocus(t *testing.T) {
 	gen1 := m.panelClickGen
 
 	// click2: the working-tree preview, focus never moved.
-	if cmd := m.panelClickAction(regionGit, idx); cmd == nil || m.attached == nil {
+	if cmd := m.panelClickAction(regionGit, idx, 0); cmd == nil || m.attached == nil {
 		t.Fatalf("double click should attach the working tree, got attached=%v", m.attached)
 	}
 	if m.attached.label != "working tree" {
@@ -285,7 +285,7 @@ func TestPanelClickCadence_Memory_SingleDefers_DoubleExpands(t *testing.T) {
 		t.Fatalf("need brick row not found in ids %v", ids)
 	}
 
-	if cmd := m.panelClickAction(regionMemory, idx); cmd == nil {
+	if cmd := m.panelClickAction(regionMemory, idx, 0); cmd == nil {
 		t.Fatal("click1 must arm the focus timer")
 	}
 	if m.memoryExpanded != "" {
@@ -295,7 +295,7 @@ func TestPanelClickCadence_Memory_SingleDefers_DoubleExpands(t *testing.T) {
 		t.Fatalf("click1 must defer focus (focus=%v pending=%v)", m.panelFocus, m.panelClickPending.valid)
 	}
 
-	m.panelClickAction(regionMemory, idx)
+	m.panelClickAction(regionMemory, idx, 0)
 	if m.memoryExpanded != "need" {
 		t.Errorf("double click should expand the need brick, got %q", m.memoryExpanded)
 	}
@@ -312,14 +312,14 @@ func TestPanelClickCadence_Tasks_SingleDefers_DoubleExpands(t *testing.T) {
 	}
 	row := taskRowLineIndex(t, ts, "", task.ID)
 
-	if cmd := m.panelClickAction(regionTasks, row); cmd == nil {
+	if cmd := m.panelClickAction(regionTasks, row, 0); cmd == nil {
 		t.Fatal("click1 must arm the focus timer")
 	}
 	if m.taskExpanded != "" {
 		t.Errorf("single click must not expand, got %q", m.taskExpanded)
 	}
 
-	m.panelClickAction(regionTasks, row)
+	m.panelClickAction(regionTasks, row, 0)
 	if m.taskExpanded != task.ID {
 		t.Errorf("double click should expand the task, got %q", m.taskExpanded)
 	}
@@ -335,7 +335,7 @@ func TestPanelClickCadence_Background_SingleDefers_DoubleAttaches(t *testing.T) 
 	spawnJobWithLiveContent(t, mgr, "cadence job", "cadence payload")
 
 	// backgroundPanelLayout: line 0 title, 1 blank, 2 section header, 3 job.
-	if cmd := m.panelClickAction(regionBackground, 3); cmd == nil {
+	if cmd := m.panelClickAction(regionBackground, 3, 0); cmd == nil {
 		t.Fatal("click1 must arm the focus timer")
 	}
 	if m.attached != nil {
@@ -345,7 +345,7 @@ func TestPanelClickCadence_Background_SingleDefers_DoubleAttaches(t *testing.T) 
 		t.Errorf("single click must defer focus, got %v", m.panelFocus)
 	}
 
-	if cmd := m.panelClickAction(regionBackground, 3); cmd == nil || m.attached == nil {
+	if cmd := m.panelClickAction(regionBackground, 3, 0); cmd == nil || m.attached == nil {
 		t.Fatalf("double click should attach the live buffer, got attached=%v", m.attached)
 	}
 	if m.attached.kind != attachBackground {
@@ -361,14 +361,14 @@ func TestPanelClickCadence_Workflow_SingleDefers_DoubleAttaches(t *testing.T) {
 	m.workflowState = &workflow.State{WorkflowName: "cadence", Role: "designer"}
 	m.workflowState.LiveBuffer().Append([]byte("stage output"))
 
-	if cmd := m.panelClickAction(regionWorkflow, 0); cmd == nil {
+	if cmd := m.panelClickAction(regionWorkflow, 0, 0); cmd == nil {
 		t.Fatal("click1 must arm the focus timer")
 	}
 	if m.attached != nil {
 		t.Errorf("single click must not attach, got %+v", m.attached)
 	}
 
-	if cmd := m.panelClickAction(regionWorkflow, 0); cmd == nil || m.attached == nil {
+	if cmd := m.panelClickAction(regionWorkflow, 0, 0); cmd == nil || m.attached == nil {
 		t.Fatalf("double click should attach the workflow buffer, got attached=%v", m.attached)
 	}
 	if m.attached.kind != attachWorkflow {

@@ -118,44 +118,61 @@ func (m *model) gitSectionViews() []gitSectionView {
 // count), the header doubling as that root's working-tree click target.
 // Roots outside a repo keep their one-line note under the heading; unfetched
 // roots show (loading…).
-func buildGitPanelLinesMulti(sections []gitSectionView, inner int) (lines, ids []string) {
+func buildGitPanelLinesMulti(sections []gitSectionView, inner int) (lines, idsL, idsR []string) {
 	lines = append(lines, panelTitleLine("git", regionGit, inner))
-	ids = append(ids, "")
+	idsL, idsR = append(idsL, ""), append(idsR, "")
 	lines = append(lines, "")
-	ids = append(ids, "")
-	for i, s := range sections {
-		if i > 0 {
-			lines = append(lines, "")
+	idsL, idsR = append(idsL, ""), append(idsR, "")
+	if len(sections) >= 2 {
+		// Side-by-side roots (review of the first cut): each repo is a
+		// column in the doubled panel — both graphs visible at once.
+		colW := (inner - 1) / 2
+		l, li := renderGitSection(sections[0], colW)
+		r, ri := renderGitSection(sections[1], inner-colW-1)
+		gl, gli, gri := gridZip(l, li, r, ri, colW, inner)
+		lines = append(lines, gl...)
+		idsL = append(idsL, gli...)
+		idsR = append(idsR, gri...)
+		return lines, idsL, idsR
+	}
+	if len(sections) == 1 {
+		l, li := renderGitSection(sections[0], inner)
+		lines = append(lines, l...)
+		idsL = append(idsL, li...)
+	}
+	return lines, idsL, idsR
+}
+
+// renderGitSection builds one repo's column: its error/loading/branch
+// heading and its graph rows at the given column width.
+func renderGitSection(s gitSectionView, inner int) (lines, ids []string) {
+	switch {
+	case s.err != "":
+		lines = append(lines, rootHeadingRow(s.label, inner))
+		ids = append(ids, "")
+		lines = append(lines, dim("  "+s.err))
+		ids = append(ids, "")
+	case s.rows == nil:
+		lines = append(lines, rootHeadingRow(s.label, inner))
+		ids = append(ids, "")
+		lines = append(lines, dim("  (loading…)"))
+		ids = append(ids, "")
+	default:
+		// Repo header: path + branch + dirty, clickable → this root's
+		// working tree (prefix + worktreeID routes through
+		// handleGitPanelClick to workingTreePreview(root)).
+		lines = append(lines, gitRootHeading(s.label, s.branch, s.dirty, inner))
+		ids = append(ids, s.prefix+worktreeID)
+		if len(s.rows) == 0 {
+			lines = append(lines, dim("  (no commits)"))
 			ids = append(ids, "")
+			return lines, ids
 		}
-		switch {
-		case s.err != "":
-			lines = append(lines, rootHeadingRow(s.label, inner))
-			ids = append(ids, "")
-			lines = append(lines, dim("  "+s.err))
-			ids = append(ids, "")
-		case s.rows == nil:
-			lines = append(lines, rootHeadingRow(s.label, inner))
-			ids = append(ids, "")
-			lines = append(lines, dim("  (loading…)"))
-			ids = append(ids, "")
-		default:
-			// Repo header: path + branch + dirty, clickable → this root's
-			// working tree (prefix + worktreeID routes through
-			// handleGitPanelClick to workingTreePreview(root)).
-			lines = append(lines, gitRootHeading(s.label, s.branch, s.dirty, inner))
-			ids = append(ids, s.prefix+worktreeID)
-			if len(s.rows) == 0 {
-				lines = append(lines, dim("  (no commits)"))
-				ids = append(ids, "")
-				continue
-			}
-			lines = append(lines, "")
-			ids = append(ids, "")
-			for _, r := range s.rows {
-				lines = append(lines, gitRowLine(r, inner))
-				ids = append(ids, s.prefix+r.Commit.Hash)
-			}
+		lines = append(lines, "")
+		ids = append(ids, "")
+		for _, r := range s.rows {
+			lines = append(lines, gitRowLine(r, inner))
+			ids = append(ids, s.prefix+r.Commit.Hash)
 		}
 	}
 	return lines, ids
@@ -186,25 +203,28 @@ func gitRootHeading(label, branch string, dirty int, inner int) string {
 // shared by the poll handler and /root mutations so both count as content
 // changes (a new root section IS a change in what the panel would draw).
 func (m *model) rebuildGitLines() {
-	var newLines, newIDs []string
+	inner := m.panelInnerOf(regionGit)
+	var newLines, newIDs, newIDsRight []string
 	if m.multiRoot() {
-		newLines, newIDs = buildGitPanelLinesMulti(m.gitSectionViews(), gitPanelInner)
+		newLines, newIDs, newIDsRight = buildGitPanelLinesMulti(m.gitSectionViews(), inner)
 	} else {
-		newLines, newIDs = buildGitPanelLines(m.gitRows, m.gitBranch, m.gitDirty, m.gitErr, gitPanelInner)
+		newLines, newIDs = buildGitPanelLines(m.gitRows, m.gitBranch, m.gitDirty, m.gitErr, inner)
 	}
 	if m.gitLines != nil && !slices.Equal(newLines, m.gitLines) {
 		m.stampPanelActivity(regionGit)
 	}
-	m.gitLines, m.gitIDs = newLines, newIDs
+	m.gitLines, m.gitIDs, m.gitIDsRight = newLines, newIDs, newIDsRight
 }
 
 // gitLoadingLines renders the pre-first-message frame for the git panel —
-// pure (the View path must not mutate state), multi-root aware.
+// pure (the View path must not mutate state), multi-root aware. Loading
+// rows carry no ids, so the grid's right column is discarded here.
 func (m *model) gitLoadingLines() ([]string, []string) {
 	if m.multiRoot() {
-		return buildGitPanelLinesMulti(m.gitSectionViews(), gitPanelInner)
+		lines, idsL, _ := buildGitPanelLinesMulti(m.gitSectionViews(), m.panelInnerOf(regionGit))
+		return lines, idsL
 	}
-	return buildGitPanelLines(nil, "", 0, "", gitPanelInner)
+	return buildGitPanelLines(nil, "", 0, "", m.panelInnerOf(regionGit))
 }
 
 // gitRowLine renders one graph row: the lane prefix, short hash, subject and
@@ -239,11 +259,8 @@ const worktreeID = "worktree"
 // handleGitPanelClick previews the clicked commit's summary and diff in the
 // main area (attach view). The branch/status header (worktreeID) previews
 // the working tree's complete local state instead.
-func (m *model) handleGitPanelClick(lineIdx int) tea.Cmd {
-	if lineIdx < 0 || lineIdx >= len(m.gitIDs) {
-		return nil
-	}
-	id := m.gitIDs[lineIdx]
+func (m *model) handleGitPanelClick(lineIdx, cell int) tea.Cmd {
+	id := m.gitCellID(lineIdx, cell)
 	if id == "" {
 		return nil
 	}

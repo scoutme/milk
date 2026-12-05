@@ -30,18 +30,15 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
-	// panelRootMax caps the total root count (session cwd included). It
-	// matches fileIndexMaxIndexed: every root owns one candidate-index slot
-	// (ADR-0057), and a fifth root would start evicting the cwd's index.
-	panelRootMax = 4
-
-	// addRootID is the "+ add root…" row's id — deliberately not a path
-	// (same rule as changesRowID), so it can never collide with a file row
-	// and never reaches the preview/diff handlers.
-	addRootID = "addroot:"
+	// panelRootMax caps the total root count (session cwd included). Two:
+	// the side-by-side layout (review of the first cut) renders roots as
+	// columns in one doubled-width panel — three would need either tabs
+	// (hidden roots are invisible roots) or unreadable column widths.
+	panelRootMax = 2
 )
 
 // projectRootFiles is one extra root's file listing as it arrived from the
@@ -171,11 +168,91 @@ func (m *model) projectMentionPath(id string) string {
 	return abs
 }
 
-// addRootRow is the "+ add root…" gesture at the bottom of the file tree —
-// the discoverable twin of the /root command. Its action (pre-fill
-// "/root add " into the main input) lives in handleProjectPanelClick.
-func addRootRow() string {
-	return dim("  ") + stylePanelSection.Render("+ add root…")
+// rootHintRow is the static discoverability line at the bottom of the file
+// tree while another root still fits (review of the first cut: the old
+// "+ add root…" click-to-prefill gesture is gone — a hint cannot be an
+// awkward half-action). Deliberately not a row: no id, no click behavior.
+func rootHintRow() string {
+	return dim("  · /root add <path> opens a second root")
+}
+
+// padCell pads s with spaces to exactly w display cells (ANSI-aware), for
+// the side-by-side root grid.
+func padCell(s string, w int) string {
+	if gap := w - ansi.StringWidth(ansi.Strip(s)); gap > 0 {
+		return s + strings.Repeat(" ", gap)
+	}
+	return s
+}
+
+// gridZip pairs two single-column renders side by side inside inner: left
+// occupies [0, colW), a │ gutter at colW, right the rest. Shorter columns
+// pad with blank cells; ids travel per column so a click resolves against
+// the cell it landed in (projectCellID/gitCellID). The section renders must
+// have been built at colW width.
+func gridZip(left, leftIDs, right, rightIDs []string, colW, inner int) (lines, idsL, idsR []string) {
+	n := max(len(left), len(right))
+	for i := 0; i < n; i++ {
+		l, r := "", ""
+		li, ri := "", ""
+		if i < len(left) {
+			l, li = left[i], leftIDs[i]
+		}
+		if i < len(right) {
+			r, ri = right[i], rightIDs[i]
+		}
+		lines = append(lines, padCell(l, colW)+"│"+padCell(r, inner-colW-1))
+		idsL = append(idsL, li)
+		idsR = append(idsR, ri)
+	}
+	return lines, idsL, idsR
+}
+
+// panelWidthOf is panelWidth for a live model: the project/git panels claim
+// double width in multi-root mode (roots render side by side, ADR-0110).
+func (m *model) panelWidthOf(region panelRegion) int {
+	w := panelWidth(region)
+	if m.multiRoot() && (region == regionProject || region == regionGit) {
+		return 2 * w
+	}
+	return w
+}
+
+// panelInnerOf is the content width sidePanelLines reports for a region:
+// doubled with the root grid in multi-root mode (2*32 cells + the gutter).
+func (m *model) panelInnerOf(region panelRegion) int {
+	inner := projectPanelInner
+	if region == regionGit {
+		inner = gitPanelInner
+	}
+	if m.multiRoot() && (region == regionProject || region == regionGit) {
+		return 2*inner + 1
+	}
+	return inner
+}
+
+// panelCellCol maps a clicked content column to the root grid cell (0 =
+// left, 1 = right); always 0 outside the multi-root grid.
+func (m *model) panelCellCol(region panelRegion, charCol int) int {
+	if !m.multiRoot() || (region != regionProject && region != regionGit) {
+		return 0
+	}
+	colW := (m.panelInnerOf(region) - 1) / 2
+	if charCol > colW {
+		return 1
+	}
+	return 0
+}
+
+// gridCellSpan returns a cell's [start, end) display span inside the grid
+// row — the cursor highlight tints one cell, not the whole row.
+func (m *model) gridCellSpan(region panelRegion, cell int) (int, int) {
+	inner := m.panelInnerOf(region)
+	colW := (inner - 1) / 2
+	if cell == 1 {
+		return colW + 1, inner
+	}
+	return 0, colW
 }
 
 // rootHeadingRow renders one root's heading in the panel (multi-root mode):

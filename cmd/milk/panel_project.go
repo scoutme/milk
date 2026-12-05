@@ -85,48 +85,61 @@ type projectSection struct {
 }
 
 // buildProjectTreeLines renders the single-root (cwd) files panel — the
-// pre-#501 shape plus the shared "+ add root…" gesture row. Multi-root
-// rendering goes through buildProjectTreeSections directly.
+// pre-#501 shape plus the static /root hint row. Multi-root rendering goes
+// through buildProjectTreeSections directly.
 func buildProjectTreeLines(files []string, truncated bool, expanded map[string]bool, inner int, changes map[string]session.ChangeKind) (lines, ids []string) {
-	return buildProjectTreeSections([]projectSection{
+	lines, ids, _ = buildProjectTreeSections([]projectSection{
 		{files: files, truncated: truncated, changes: changes},
 	}, expanded, inner)
+	return lines, ids
 }
 
 // buildProjectTreeSections renders the files panel for one or more root
-// sections: the title, then each root — a heading row first in multi-root
-// mode — and the shared "+ add root…" gesture row. A directory is expanded
-// when its (possibly qualified) path with trailing slash is explicitly set
-// in expanded, and otherwise when it is at depth 0 (top level starts open,
-// everything deeper starts collapsed). The changes summary (issue #331) is
-// cwd-scoped: only the session-cwd section receives a changes map. The line
-// budget (projectTreeMaxLines) spans all sections — a huge first root still
-// leaves later roots out, with a single truncation note.
-func buildProjectTreeSections(sections []projectSection, expanded map[string]bool, inner int) (lines, ids []string) {
+// sections. One section renders as the plain column (plus the static /root
+// hint while another root fits); two sections render side by side in the
+// doubled panel width (review of the first cut — a vertical stack hid the
+// lower root below the fold). idsL holds the left column's row ids and idsR
+// the right one ("", nil in single-root mode) — a click resolves against the
+// cell it landed in (panelCellCol). A directory is expanded when its
+// (possibly qualified) path with trailing slash is explicitly set in
+// expanded, and otherwise when it is at depth 0. The changes summary (issue
+// #331) is cwd-scoped: only the session-cwd section receives a changes map,
+// and the line budget (projectTreeMaxLines) is per column.
+func buildProjectTreeSections(sections []projectSection, expanded map[string]bool, inner int) (lines, idsL, idsR []string) {
 	lines = append(lines, panelTitleLine("files", regionProject, inner))
-	ids = append(ids, "")
+	idsL, idsR = append(idsL, ""), append(idsR, "")
 	lines = append(lines, "")
-	ids = append(ids, "")
-	for i, s := range sections {
-		if i > 0 {
-			if len(lines) >= projectTreeMaxLines {
-				if !strings.Contains(lines[len(lines)-1], "tree truncated") {
-					lines = append(lines, dim("  … (tree truncated)"))
-					ids = append(ids, "")
-				}
-				break
-			}
-			lines = append(lines, "")
-			ids = append(ids, "")
-		}
-		if s.label != "" {
-			lines = append(lines, rootHeadingRow(s.label, inner))
-			ids = append(ids, "")
-		}
-		appendTreeSection(&lines, &ids, s, expanded, inner)
+	idsL, idsR = append(idsL, ""), append(idsR, "")
+	if len(sections) >= 2 {
+		colW := (inner - 1) / 2
+		l, li := renderProjectSection(sections[0], expanded, colW)
+		r, ri := renderProjectSection(sections[1], expanded, inner-colW-1)
+		gl, gli, gri := gridZip(l, li, r, ri, colW, inner)
+		lines = append(lines, gl...)
+		idsL = append(idsL, gli...)
+		idsR = append(idsR, gri...)
+		return lines, idsL, idsR
 	}
-	lines = append(lines, addRootRow())
-	ids = append(ids, addRootID)
+	if len(sections) == 1 {
+		l, li := renderProjectSection(sections[0], expanded, inner)
+		lines = append(lines, l...)
+		idsL = append(idsL, li...)
+	}
+	if len(sections) < panelRootMax {
+		lines = append(lines, rootHintRow())
+		idsL, idsR = append(idsL, ""), append(idsR, "")
+	}
+	return lines, idsL, idsR
+}
+
+// renderProjectSection builds one root's column: its heading (multi-root
+// mode) and its tree body at the given column width.
+func renderProjectSection(s projectSection, expanded map[string]bool, inner int) (lines, ids []string) {
+	if s.label != "" {
+		lines = append(lines, rootHeadingRow(s.label, inner))
+		ids = append(ids, "")
+	}
+	appendTreeSection(&lines, &ids, s, expanded, inner)
 	return lines, ids
 }
 
@@ -322,11 +335,13 @@ func changeStyle(k session.ChangeKind) lipgloss.Style {
 // list and the session changeset. Called from Update (never from View, which
 // renders a value copy) so the derived state persists.
 func (m *model) rebuildProjectTree() {
+	inner := m.panelInnerOf(regionProject)
 	if m.multiRoot() {
-		m.projectLines, m.projectIDs = buildProjectTreeSections(m.projectSections(), m.projectExpanded, projectPanelInner)
+		m.projectLines, m.projectIDs, m.projectIDsRight = buildProjectTreeSections(m.projectSections(), m.projectExpanded, inner)
 		return
 	}
-	m.projectLines, m.projectIDs = buildProjectTreeLines(m.projectFiles, m.projectTruncated, m.projectExpanded, projectPanelInner, m.changesetFiles)
+	m.projectLines, m.projectIDs = buildProjectTreeLines(m.projectFiles, m.projectTruncated, m.projectExpanded, inner, m.changesetFiles)
+	m.projectIDsRight = nil
 }
 
 // projectSections assembles the render sections for the current roots: one
@@ -375,20 +390,9 @@ const changesRowID = "wt:"
 // otherwise. The click cadence around it lives in panelClickAction (single
 // = deferred focus, this preview on double, @-mention on triple) — a direct
 // call is one action, so every test of the action itself stays simple.
-func (m *model) handleProjectPanelClick(lineIdx int) tea.Cmd {
-	if lineIdx < 0 || lineIdx >= len(m.projectIDs) {
-		return nil
-	}
-	id := m.projectIDs[lineIdx]
+func (m *model) handleProjectPanelClick(lineIdx, cell int) tea.Cmd {
+	id := m.projectCellID(lineIdx, cell)
 	if id == "" {
-		return nil
-	}
-	if id == addRootID {
-		// The gesture's action: pre-fill the command in the main input —
-		// the same input the @-mention writes to, whose @-completion
-		// finishes the path (expandRootPath strips the sigil, like /open).
-		m.ta.InsertString("/root add ")
-		m.syncLayout()
 		return nil
 	}
 	idx, rest := m.splitRootID(id)

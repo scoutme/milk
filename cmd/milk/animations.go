@@ -77,6 +77,10 @@ type animState struct {
 	panelSpring  harmonica.Spring
 	scrollSpring harmonica.Spring
 	scroll       scrollAnim
+	// panelScrolls is the side panels' twin of scroll: one weighted
+	// (spring-glided) window scroll per region (issue #501 review — the
+	// panels get the transcript's wheel feel).
+	panelScrolls map[panelRegion]*scrollAnim
 	panels       map[panelRegion]*panelAnim
 	ticking      bool
 }
@@ -85,6 +89,7 @@ func newAnimState() *animState {
 	return &animState{
 		panelSpring:  harmonica.NewSpring(harmonica.FPS(animFPS), panelSpringFreq, springDamping),
 		scrollSpring: harmonica.NewSpring(harmonica.FPS(animFPS), scrollSpringFreq, springDamping),
+		panelScrolls: map[panelRegion]*scrollAnim{},
 		panels:       map[panelRegion]*panelAnim{},
 	}
 }
@@ -106,7 +111,15 @@ func (a *animState) startTick() tea.Cmd {
 }
 
 func (a *animState) busy() bool {
-	return a.scroll.active || len(a.panels) > 0
+	if a.scroll.active || len(a.panels) > 0 {
+		return true
+	}
+	for _, s := range a.panelScrolls {
+		if s.active {
+			return true
+		}
+	}
+	return false
 }
 
 // --- scroll inertia ---
@@ -155,6 +168,68 @@ func (m *model) stepScroll(a *animState) {
 	}
 	vp.SetYOffset(int(math.Round(s.pos)))
 	s.lastSet = vp.YOffset()
+}
+
+// smoothPanelScroll moves a side panel's window by delta lines (negative =
+// up) — the side panels' twin of smoothScroll, one weighted mechanism for
+// every scrollable surface (issue #501 review). With animations on it only
+// moves the target and lets the same critically damped spring glide the
+// offset there; the cursor clamp rides the frames (stepPanelScrolls).
+func (m *model) smoothPanelScroll(region panelRegion, delta int) tea.Cmd {
+	p := m.panelOffsetPtr(region)
+	if p == nil {
+		return nil
+	}
+	maxOff := m.panelMaxOffset(region, m.viewportHeight())
+	if !animationsEnabled {
+		*p = min(max(*p+delta, 0), maxOff)
+		m.clampPanelCursorToView(region)
+		return nil
+	}
+	a := m.animState()
+	s, ok := a.panelScrolls[region]
+	if !ok {
+		s = &scrollAnim{}
+		a.panelScrolls[region] = s
+	}
+	if !s.active || *p != s.lastSet {
+		// First tick of a burst — or something else (cursor follow, a
+		// page jump) moved the offset since the last frame: re-target
+		// from where the window actually is.
+		s.pos, s.vel = float64(*p), 0
+		s.target = s.pos
+		s.lastSet = *p
+	}
+	s.target = math.Min(math.Max(s.target+float64(delta), 0), float64(maxOff))
+	s.active = true
+	return a.startTick()
+}
+
+// stepPanelScrolls glides every running panel window one frame — the exact
+// stepScroll contract per region: spring toward the target, settle+snap at
+// the end, stand down the moment something else scrolls the window.
+func (m *model) stepPanelScrolls(a *animState) {
+	for region, s := range a.panelScrolls {
+		if !s.active {
+			continue
+		}
+		p := m.panelOffsetPtr(region)
+		if p == nil || *p != s.lastSet {
+			s.active = false // the panel closed or something else scrolled
+			continue
+		}
+		s.pos, s.vel = a.scrollSpring.Update(s.pos, s.vel, s.target)
+		if math.Abs(s.target-s.pos) < springSettleDist && math.Abs(s.vel) < scrollSnapVelocity {
+			*p = int(math.Round(s.target))
+			s.lastSet = *p
+			s.active = false
+			m.clampPanelCursorToView(region)
+			continue
+		}
+		*p = int(math.Round(s.pos))
+		s.lastSet = *p
+		m.clampPanelCursorToView(region)
+	}
 }
 
 // --- panel slide ---
@@ -243,6 +318,7 @@ func (m *model) stepPanels(a *animState) {
 func (m *model) stepAnimations() tea.Cmd {
 	a := m.animState()
 	m.stepScroll(a)
+	m.stepPanelScrolls(a)
 	m.stepPanels(a)
 	if !a.busy() {
 		a.ticking = false

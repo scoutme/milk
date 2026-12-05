@@ -40,10 +40,10 @@ func (m *model) regionAt(x int) (panelRegion, int) {
 		if !m.panelVisible(r) {
 			continue
 		}
-		if x < off+panelWidth(r) {
+		if x < off+m.panelWidthOf(r) {
 			return r, x - off
 		}
-		off += panelWidth(r)
+		off += m.panelWidthOf(r)
 	}
 	return regionNone, x
 }
@@ -176,7 +176,7 @@ func (m *model) handlePanelMouse(region panelRegion, regionX int, ev mouseEvent)
 				// the top of its group (stamp, never toggled closed); a click
 				// never closes anything (see handleBudgetTabClick).
 				if ev.Y == panelRowStart && lineIdx == 0 {
-					if tab := budgetTabAt(m.budgetTabGroupFor(region), panelWidth(region)-1, col); tab != regionNone {
+					if tab := budgetTabAt(m.budgetTabGroupFor(region), m.panelWidthOf(region)-1, col); tab != regionNone {
 						dragCmd = m.handleBudgetTabClick(tab)
 						break
 					}
@@ -185,7 +185,7 @@ func (m *model) handlePanelMouse(region panelRegion, regionX int, ev mouseEvent)
 				// (panelClickAction): single = deferred focus, double =
 				// the panel's action without ever moving focus, triple =
 				// @-mention (project file rows).
-				dragCmd = m.panelClickAction(region, lineIdx)
+				dragCmd = m.panelClickAction(region, lineIdx, m.panelCellCol(region, col))
 			}
 			break
 		}
