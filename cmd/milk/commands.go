@@ -2069,7 +2069,7 @@ func (m model) handlePanelCmdToggle(sub string) (tea.Model, tea.Cmd) {
 			m.notify("background panel: off", "/panel background")
 		}
 		return m, nil
-	case "project":
+	case "files", "project":
 		m.panelManualOverride[regionProject] = true
 		m.panelPrefs[regionProject] = true
 		m.panelProject = !m.panelProject
@@ -2079,7 +2079,7 @@ func (m model) handlePanelCmdToggle(sub string) (tea.Model, tea.Cmd) {
 		m.savePanelStateReport()
 		m.syncLayout()
 		if m.panelProject {
-			m.notify("project panel: on", "/panel project")
+			m.notify("files panel: on", "/panel files")
 			// First refresh immediately (the permanent 3s poll chain keeps
 			// it live-ish afterwards — issue #347). The explicit toggle
 			// also re-probes git status (the skip flag for "no repo here"
@@ -2088,7 +2088,7 @@ func (m model) handlePanelCmdToggle(sub string) (tea.Model, tea.Cmd) {
 			m.changesetNoGit = false
 			return m, tea.Batch(m.projectRefreshCmd(), m.changesetRefreshCmd())
 		}
-		m.notify("project panel: off", "/panel project")
+		m.notify("files panel: off", "/panel files")
 		return m, nil
 	case "git":
 		m.panelManualOverride[regionGit] = true
@@ -2108,7 +2108,7 @@ func (m model) handlePanelCmdToggle(sub string) (tea.Model, tea.Cmd) {
 		m.notify("git panel: off", "/panel git")
 		return m, nil
 	default:
-		m.appendTranscript(milkTag() + " usage: /panel memory|tasks|background|workflow|project|git|autoopen [on|off] (or F1-F6)\n")
+		m.appendTranscript(milkTag() + " usage: /panel memory|tasks|background|workflow|files|git|autoopen [on|off] (or F1-F6 — project is a legacy alias for files)\n")
 		return m, nil
 	}
 }

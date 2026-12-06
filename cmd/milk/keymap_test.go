@@ -9,7 +9,7 @@ import (
 )
 
 func TestKeyMap_PanelKeysMatchPanels(t *testing.T) {
-	want := map[string]string{"f1": "memory", "f2": "tasks", "f3": "background", "f4": "workflow", "f5": "project", "f6": "git"}
+	want := map[string]string{"f1": "memory", "f2": "tasks", "f3": "background", "f4": "workflow", "f5": "files", "f6": "git"}
 	for keyName, panel := range want {
 		code := rune(tea.KeyF1 + rune(keyName[1]-'1'))
 		if got := keys.panelFor(tea.KeyPressMsg{Code: code}); got != panel {

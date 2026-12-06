@@ -51,7 +51,7 @@ func newKeyMap() keyMap {
 			panel("f2", "tasks", "tasks panel"),
 			panel("f3", "background", "background jobs panel"),
 			panel("f4", "workflow", "workflow panel"),
-			panel("f5", "project", "project tree panel"),
+			panel("f5", "files", "files panel"),
 			panel("f6", "git", "git graph panel"),
 		},
 		focusPrev:     key.NewBinding(key.WithKeys("shift+pgup", "shift+tab"), key.WithHelp("shift+pgup", "focus previous panel")),

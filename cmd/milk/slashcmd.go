@@ -167,13 +167,14 @@ var commandRegistry = []cmdSpec{
   /history session       navigate session input history (default)
 
   bang-mode ("!") input always navigates/searches shell history`},
-	{name: cmdPanel, hosts: hostTUI, desc: "toggle a side panel (memory, tasks, background, workflow, project, git), or the content-driven auto-open", hint: "memory|tasks|background|workflow|project|git|autoopen [on|off]", help: `  /panel memory          toggle the memory panel (right side) — also F1
+	{name: cmdPanel, hosts: hostTUI, desc: "toggle a side panel (memory, tasks, background, workflow, files, git), or the content-driven auto-open", hint: "memory|tasks|background|workflow|files|git|autoopen [on|off]", help: `  /panel memory          toggle the memory panel (right side) — also F1
                          double-click an entry to expand/collapse its content
   /panel tasks           toggle the tasks panel (right side) — also F2
                          double-click a task to expand/collapse its title
   /panel background      toggle the background-agents panel (right side) — also F3
   /panel workflow        toggle the workflow panel (right side) — also F4
-  /panel project         toggle the project tree panel (right side) — also F5
+  /panel files           toggle the files panel (right side) — also F5
+                         ("project" is a legacy alias for "files")
                          double-click a dir to expand/collapse, a file to
                          preview it (as a diff when the file changed),
                          triple-click a file to insert an @-mention

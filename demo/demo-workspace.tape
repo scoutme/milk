@@ -3,8 +3,8 @@
 Output docs/assets/showcase-workspace.mp4
 
 Set Shell "bash"
-Set Width 1200
-Set Height 700
+Set Width 1900
+Set Height 1120
 Set FontSize 14
 Set Theme "Dracula"
 Set TypingSpeed 60ms
@@ -14,7 +14,7 @@ Set PlaybackSpeed 0.9
 Hide
 Type@0ms "rm -rf '/home/scoutme/altworkspace/milk-demo-ws-root' && cp -r '/home/scoutme/altworkspace/milk-demo-ws-seed' '/home/scoutme/altworkspace/milk-demo-ws-root' && cd '/home/scoutme/altworkspace/milk-demo-ws' && MILK_CONFIG_ROOT='/home/scoutme/altworkspace/milk-demo-ws-root' '/tmp/milk-showcase-bin' --new"
 Enter
-Sleep 22.1s
+Sleep 22.5s
 Show
 
 # ── launch: a fresh session over a two-project workspace ──
@@ -50,32 +50,34 @@ Down
 Enter
 # wait: working tree
 Sleep 0.4s
+Sleep 3.0s
 Escape
 Sleep 0.8s
 Escape
 # until gone: working tree
 Sleep 0.4s
-Sleep 0.7s
+Sleep 0.6s
 # pause between beats — room to read the result
 Sleep 1.5s
 
-# ── ask: a real cross-root question — the live model plans, uses tools, answers, and files its own follow-up task ──
-Type "Look at both roots of this workspace — the Go API here and the ../demo-web frontend. Answer in two lines: which root has more source files, and what does router.js export? Then create a task titled compare-roots report."
+# ── ask: a real cross-root question — the live model plans (files the task first), uses tools, answers ──
+Type "First create a task titled compare-roots report. Then work it: look at both roots of this workspace — the Go API here and the ../demo-web frontend. Answer in two lines: which root has more source files, and what does router.js export?"
 Enter
 # wait: role:PRIMARY
-Sleep 4.2s
+Sleep 7.3s
 # until gone: role:PRIMARY
-Sleep 31.1s
+Sleep 46.9s
 # wait: compare-roots report
 Sleep 0.6s
 # pause between beats — room to read the result
 Sleep 1.5s
 
-# ── learn: the takeaway is learned into memory — the session keeps its own bookkeeping ──
-Type "/learn the compare-roots workspace demo lives in demo/showcase-workspace.yaml"
+# ── learn: learning in natural language — the user just says 'remember this…', the agent files the percept itself (record_memory) and the memory panel opens as it lands ──
+Type "Remember this for the next project phase: the compare-roots workspace demo lives in demo/showcase-workspace.yaml."
 Enter
-# wait: [milk] learned:
-Sleep 0.4s
+# wait: record_memory
+Sleep 6.5s
+Sleep 2.3s
 Sleep 0.6s
 # pause between beats — room to read the result
 Sleep 1.5s
@@ -84,7 +86,7 @@ Sleep 1.5s
 Type "/panel git"
 Enter
 # wait: ⎇
-Sleep 0.4s
+Sleep 0.8s
 Sleep 0.6s
 
 # hold the final view — the last screen stays a few seconds before the loop

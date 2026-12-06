@@ -9,6 +9,15 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Changed
+
+- **`/panel files` is the canonical name of the files panel** — the panel has
+  rendered the title "files" since it shipped while the command stayed
+  `/panel project` (the region's birth name). The command, tab completion,
+  `/keys`, toasts and the panel tip now say `files`; `project` stays accepted
+  as a legacy alias everywhere, and pre-rename panel-state files keep
+  restoring (their `"project"` key is mapped on load).
+
 ### Added
 
 - **Multi-root files and git panels** (issue #501): `/root add <path>`,

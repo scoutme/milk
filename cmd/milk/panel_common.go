@@ -285,7 +285,7 @@ func panelSubName(region panelRegion) string {
 	case regionWorkflow:
 		return "workflow"
 	case regionProject:
-		return "project"
+		return "files"
 	case regionGit:
 		return "git"
 	}
@@ -293,6 +293,8 @@ func panelSubName(region panelRegion) string {
 }
 
 // regionForPanelSub is the inverse of panelSubName (unknown → regionNone).
+// "project" is the pre-#501 name of the files panel and stays accepted as a
+// legacy alias.
 // The /panel <name> toggle uses it to record the recency stamp of the panel
 // it is about to open (ADR-0089) in one place instead of per case.
 func regionForPanelSub(sub string) panelRegion {
@@ -305,7 +307,7 @@ func regionForPanelSub(sub string) panelRegion {
 		return regionBackground
 	case "workflow":
 		return regionWorkflow
-	case "project":
+	case "files", "project":
 		return regionProject
 	case "git":
 		return regionGit

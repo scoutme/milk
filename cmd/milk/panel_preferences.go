@@ -260,6 +260,9 @@ func (m *model) savePanelStateReport() {
 // panelRegionForSubName maps a persisted panelSubName back to its region
 // (regionNone for unknown names — old/corrupt files are skipped, not fatal).
 func panelRegionForSubName(name string) panelRegion {
+	if name == "project" {
+		name = "files" // pre-#501 state files key the files panel "project"
+	}
 	for _, region := range panelRenderOrder {
 		if panelSubName(region) == name {
 			return region
