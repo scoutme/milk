@@ -201,6 +201,9 @@ func driveBeats(ctx context.Context, m *Manifest, opts *Options, res *Result) (f
 
 // runStep executes one manifest step against the live pane.
 func runStep(ctx context.Context, opts *Options, beat *Beat, step *Step, vars map[string]string) error {
+	if step.SleepMS > 0 {
+		time.Sleep(time.Duration(step.SleepMS) * time.Millisecond)
+	}
 	if step.Clear {
 		// One tmux call, N backspaces — the textarea is empty already
 		// (BSpace on an empty input is a no-op), so N is just an upper

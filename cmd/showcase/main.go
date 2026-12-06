@@ -252,6 +252,13 @@ func run(o runOpts) error {
 	if fi, serr := os.Stat(raw); serr != nil || fi.Size() == 0 {
 		return fmt.Errorf("vhs produced no recording at %s (empty or missing — its ffmpeg may have been killed, e.g. out of memory; check `dmesg | grep -i oom`)", raw)
 	}
+	if raw == manifest.Output {
+		// An .mp4 output IS the recording — the two-pass derive targets the
+		// .gif family (raw mp4 -> derived gif) and would rewrite its own
+		// input in place (ffmpeg refuses; so would any sane encoder).
+		fmt.Fprintf(os.Stderr, "showcase: recorded %s (mp4 output — no gif derive)\n", raw)
+		return nil
+	}
 	ff, ferr := exec.LookPath("ffmpeg")
 	if ferr != nil {
 		return fmt.Errorf("ffmpeg not found — needed to derive %s from %s", manifest.Output, raw)

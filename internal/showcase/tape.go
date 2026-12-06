@@ -158,7 +158,10 @@ func writeStep(b *strings.Builder, step Step, vars map[string]string) {
 		fmt.Fprintf(b, "Type %s\n", vhsQuote(Interpolate(step.Type, vars)))
 	}
 	if step.Key != "" {
-		b.WriteString(step.Key)
+		// Names vhs cannot spell are rejected at Load (Step.validate calls
+		// the same vhsKeyName); anything reaching here transcribes.
+		name, _ := vhsKeyName(step.Key)
+		b.WriteString(name)
 		b.WriteString("\n")
 	}
 	if step.Wait != "" {
@@ -170,6 +173,21 @@ func writeStep(b *strings.Builder, step Step, vars map[string]string) {
 	if step.Extract != nil {
 		fmt.Fprintf(b, "# extracted {{%s}}\n", step.Extract.Name)
 	}
+}
+
+// vhsKeyName maps a manifest (tmux) key name to vhs's vocabulary — the two
+// diverge on modifier spelling ("BTab" vs "Shift+Tab"); identical names pass
+// through. vhs has no spelling for shift+pageup/down at all, so those fail
+// here with the replacement named — rejected at Load (Step.validate), so a
+// manifest fails loudly at parse instead of "Invalid command" mid-recording.
+func vhsKeyName(tmux string) (string, error) {
+	switch tmux {
+	case "BTab", "S-Tab":
+		return "Shift+Tab", nil
+	case "S-PPage", "S-Next", "S-PgUp", "S-PgDn":
+		return "", fmt.Errorf("key %s is not recordable by vhs (no Shift+PageUp spelling) — use BTab to rotate panel focus", tmux)
+	}
+	return tmux, nil
 }
 
 // sleepDuration is the recording's rest after a measured stretch.

@@ -1,0 +1,132 @@
+# Milk workspace showcase — a real afternoon with milk (community demo).
+#
+# Unlike showcase.yaml (the feature tour — deliberately didactic beats), this
+# manifest films how milk is actually used: two real projects side by side,
+# the workspace roots grid, a real cross-root question answered by the live
+# model (real output — nothing is scripted to say "done"), and the session
+# keeping its own bookkeeping (task + memory). Every wait rides milk's own
+# chrome (role markers, panel titles, toast lines, attach labels) — never
+# model wording — so the recording shows genuinely whatever the model does
+# that run.
+#
+# Runners (same trio as the tour):
+#   task showcase:record MANIFEST=demo/showcase-workspace.yaml
+#   task showcase:run    MANIFEST=demo/showcase-workspace.yaml   (assert)
+#   task showcase:tape   MANIFEST=demo/showcase-workspace.yaml   (tape only)
+#
+# The recorded binary must carry the multi-root panels (issue #501): pass it
+# with MILK_BIN=/path/to/milk (or -milk).
+
+name: milk-workspace
+output: docs/assets/showcase-workspace.mp4
+tape: demo-workspace.tape
+launch: "--new"
+# The demo runs in a SEEDED workspace (not the repo): every row of the panels
+# is deterministic — the tree's shape, the changes row, the git graphs — which
+# is what lets the beats navigate by position. Seeds rebuild it before every
+# pass (calibration mutates it; the record pass replays the pre-edit state).
+workdir: "../milk-demo-ws"
+margin: 1.5
+base: 0.4
+between: 1.5s
+timeout: 120s           # headroom for the live model turn (beat ask)
+allow_tools: true        # the ask beat's tools run for real, without prompts
+
+strip_config_keys:
+  - remote_oversight
+
+# Seeds: the workspace is two small real projects — the Go API in the session
+# cwd (root 0) and the JS frontend in ../demo-web (the added root). Both are
+# git repos with one committed base plus a working-tree change: the changes
+# row and both git graphs are on screen by construction.
+seed:
+  - |
+    rm -rf "$WORKDIR/../demo-web" && mkdir -p "$WORKDIR" "$WORKDIR/../demo-web"
+  - |
+    cd "$WORKDIR" && rm -rf .git notes.md
+    printf 'package main\n\nfunc main() { println(Handle("hi")) }\n' > main.go
+    printf 'package main\n\n// Handle answers one greeting.\nfunc Handle(s string) string { return "hello " + s }\n' > handler.go
+    printf 'module example.com/api\n\ngo 1.22\n' > go.mod
+    printf '# api\n\nTiny greeting service.\n' > README.md
+    git init -q . && git add . && git -c user.name=demo -c user.email=demo@x commit -qm base
+    printf 'package main\n\n// Handle answers one greeting.\n// TODO: support more languages.\nfunc Handle(s string) string { return "hello " + s }\n' > handler.go
+    printf 'notes for the compare-roots task\n' > notes.md
+  - |
+    cd "$WORKDIR/../demo-web" && rm -rf .git
+    printf 'import { route } from "./router.js"\nconsole.log(route("/"))\n' > index.js
+    printf 'const routes = { "/": "home" }\nexport const route = (p) => routes[p] ?? "404"\nexport const formatTitle = (s) => s.toUpperCase()\n' > router.js
+    printf '# demo-web\n\nTiny frontend.\n' > README.md
+    git init -q . && git add . && git -c user.name=demo -c user.email=demo@x commit -qm base
+    printf 'const routes = { "/": "home", "/about": "about" }\nexport const route = (p) => routes[p] ?? "404"\nexport const formatTitle = (s) => s.toUpperCase()\n' > router.js
+
+terminal:
+  width: 1200
+  height: 700
+  cols: 120
+  rows: 40
+  font_size: 14
+  theme: Dracula
+  typing_speed: 60ms
+  playback_speed: 0.9
+
+beats:
+  - id: launch
+    note: "a fresh session over a two-project workspace"
+    steps:
+      - wait_absent: "loading"
+
+  - id: files
+    note: "the files panel opens on the session's project"
+    steps:
+      - type: "/panel project"
+      - key: Enter
+        wait: "files"
+
+  - id: second-root
+    note: "adding the sibling project as a second root — both trees render side by side"
+    steps:
+      - type: "/root add ../demo-web"
+      - key: Enter
+        wait: "demo-web"
+
+  - id: preview
+    note: "the keyboard cursor walks the panel; Enter opens the workspace's working-tree diff — the project-wide view belongs to the changes row"
+    steps:
+      - key: "BTab"          # shift+tab: rotates focus when nothing completes (the recordable twin of shift+pgup — vhs has no Shift+PageUp)
+        wait: "files"
+      - key: Down            # composed rows: 0=title, 1=blank, 2=root headings…
+      - key: Down            # …3=the changes row (the seeded dirty workspace has one)
+      - key: Down
+      - key: Enter
+        wait: "working tree"
+      # Esc peels in layers (attach.go): with the panel still focused it
+      # returns the focus first and keeps the preview — a second Esc detaches.
+      # The pause is required: two key steps back-to-back land in one pty
+      # read and the parser coalesces ESC-ESC into one no-op.
+      - key: Escape
+      - sleep_ms: 500
+      - key: Escape
+        wait_absent: "working tree"
+
+  - id: ask
+    note: "a real cross-root question — the live model plans, uses tools, answers, and files its own follow-up task"
+    steps:
+      - type: "Look at both roots of this workspace — the Go API here and the ../demo-web frontend. Answer in two lines: which root has more source files, and what does router.js export? Then create a task titled compare-roots report."
+      - key: Enter
+        wait: "role:PRIMARY"
+      - wait_absent: "role:PRIMARY"
+      - wait: "compare-roots report"   # the tasks panel auto-opened with the new task
+
+  - id: learn
+    note: "the takeaway is learned into memory — the session keeps its own bookkeeping"
+    steps:
+      - type: "/learn the compare-roots workspace demo lives in demo/showcase-workspace.yaml"
+      - key: Enter
+        wait: "[milk] learned:"
+
+  - id: git-grid
+    note: "both repositories' graphs side by side"
+    steps:
+      - type: "/panel git"
+      - key: Enter
+        wait: "⎇"

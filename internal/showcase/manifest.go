@@ -137,6 +137,11 @@ type Step struct {
 	// Extract captures a regex group from the pane into a variable usable
 	// by later {{name}} placeholders (a generated task id, etc.).
 	Extract *Extract `yaml:"extract,omitempty"`
+	// SleepMS pauses before the step's actions and waits. Back-to-back key
+	// steps land in one pty read and the key parser coalesces them (two
+	// Escapes arrive as one no-op) — a pause step is the gap. Calibration
+	// measures it like any step, so tapes replay the pause too.
+	SleepMS int `yaml:"sleep_ms,omitempty"`
 }
 
 // Extract stores one regex capture for template interpolation.
@@ -258,13 +263,16 @@ func (s *Step) validate(beat string, idx int) error {
 			actions++
 		}
 	}
+	if s.SleepMS > 0 {
+		actions++ // a pause is a step of its own (the gap between coalescing keys)
+	}
 	if s.Extract != nil {
 		actions++
 	}
 	if actions == 0 {
 		return fmt.Errorf("beat %q step %d: empty step", beat, idx)
 	}
-	hasAction := s.Type != "" || s.Key != "" || s.Clear
+	hasAction := s.Type != "" || s.Key != "" || s.Clear || s.SleepMS > 0
 	hasWait := s.Wait != "" || s.WaitAbsent != "" || s.Extract != nil
 	if !hasAction && !hasWait {
 		return fmt.Errorf("beat %q step %d: needs an action or a wait", beat, idx)
@@ -277,6 +285,11 @@ func (s *Step) validate(beat string, idx int) error {
 	}
 	if s.Extract != nil && (s.Extract.Pattern == "" || s.Extract.Name == "") {
 		return fmt.Errorf("beat %q step %d: extract needs pattern and name", beat, idx)
+	}
+	if s.Key != "" {
+		if _, err := vhsKeyName(s.Key); err != nil {
+			return fmt.Errorf("beat %q step %d: %w", beat, idx, err)
+		}
 	}
 	return nil
 }
