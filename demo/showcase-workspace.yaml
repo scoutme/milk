@@ -60,10 +60,10 @@ seed:
     printf 'const routes = { "/": "home", "/about": "about" }\nexport const route = (p) => routes[p] ?? "404"\nexport const formatTitle = (s) => s.toUpperCase()\n' > router.js
 
 terminal:
-  width: 1200
-  height: 700
-  cols: 120
-  rows: 40
+  width: 1900                # vhs px — the previous recording's density box
+  height: 1120
+  cols: 226                  # tmux cells = window at font 14 (8.4x16.8 px cell)
+  rows: 66
   font_size: 14
   theme: Dracula
   typing_speed: 60ms
@@ -109,9 +109,9 @@ beats:
         wait_absent: "working tree"
 
   - id: ask
-    note: "a real cross-root question — the live model plans, uses tools, answers, and files its own follow-up task"
+    note: "a real cross-root question — the live model plans (files the task first), uses tools, answers"
     steps:
-      - type: "Look at both roots of this workspace — the Go API here and the ../demo-web frontend. Answer in two lines: which root has more source files, and what does router.js export? Then create a task titled compare-roots report."
+      - type: "First create a task titled compare-roots report. Then work it: look at both roots of this workspace — the Go API here and the ../demo-web frontend. Answer in two lines: which root has more source files, and what does router.js export?"
       - key: Enter
         wait: "role:PRIMARY"
       - wait_absent: "role:PRIMARY"
