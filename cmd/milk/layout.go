@@ -132,7 +132,7 @@ func (m *model) mainWidth() int {
 	w := m.width
 	for _, r := range panelRenderOrder {
 		if m.panelVisible(r) {
-			w -= panelWidth(r)
+			w -= m.panelWidthOf(r)
 		}
 	}
 	if w < 20 {
@@ -191,7 +191,7 @@ func (m *model) panelFits(region panelRegion) bool {
 	if idx < 0 {
 		return false // not open
 	}
-	slots := budgetSlotCount(open, no, m.width, m.maxShownPanels())
+	slots := m.budgetSlotCount(open, no, m.width, m.maxShownPanels())
 	if slots < 1 {
 		return false // below the one-panel floor: nothing shows
 	}
@@ -213,13 +213,13 @@ func (m *model) panelFits(region panelRegion) bool {
 // max_shown_panels capping the count below the width-derived one — the
 // one-column experience is maxShown=1 (everything grouped behind the strip);
 // 0 or negative means the width decides alone.
-func budgetSlotCount(open [regionGit + 1]panelRegion, n, width, maxShown int) int {
+func (m *model) budgetSlotCount(open [regionGit + 1]panelRegion, n, width, maxShown int) int {
 	used, slots := 0, 0
 	for i := 0; i < n; i++ {
-		if used+panelWidth(open[i])+panelMinMainWidth > width {
+		if used+m.panelWidthOf(open[i])+panelMinMainWidth > width {
 			break
 		}
-		used += panelWidth(open[i])
+		used += m.panelWidthOf(open[i])
 		slots++
 	}
 	if maxShown > 0 && slots > maxShown {

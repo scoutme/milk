@@ -88,6 +88,7 @@ var freeTextParams = map[string]bool{
 	"ref":              true, // /plugins add <ref> — owner/repo | URL | npm:pkg (pins carry --ref/--sha)
 	"dir":              true, // /plugins shim <dir> — a path to a package tree
 	"mkt":              true, // /plugins install …@<mkt> — marketplace id (attributed to the <name>@<mkt> token)
+	"path|#n":          true, // /root remove <path|#n> — a root path or its /root list index
 }
 
 // namespaceForParam returns the name space a <placeholder> refers to for the

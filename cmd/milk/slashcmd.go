@@ -167,13 +167,14 @@ var commandRegistry = []cmdSpec{
   /history session       navigate session input history (default)
 
   bang-mode ("!") input always navigates/searches shell history`},
-	{name: cmdPanel, hosts: hostTUI, desc: "toggle a side panel (memory, tasks, background, workflow, project, git), or the content-driven auto-open", hint: "memory|tasks|background|workflow|project|git|autoopen [on|off]", help: `  /panel memory          toggle the memory panel (right side) — also F1
+	{name: cmdPanel, hosts: hostTUI, desc: "toggle a side panel (memory, tasks, background, workflow, files, git), or the content-driven auto-open", hint: "memory|tasks|background|workflow|files|git|autoopen [on|off]", help: `  /panel memory          toggle the memory panel (right side) — also F1
                          double-click an entry to expand/collapse its content
   /panel tasks           toggle the tasks panel (right side) — also F2
                          double-click a task to expand/collapse its title
   /panel background      toggle the background-agents panel (right side) — also F3
   /panel workflow        toggle the workflow panel (right side) — also F4
-  /panel project         toggle the project tree panel (right side) — also F5
+  /panel files           toggle the files panel (right side) — also F5
+                         ("project" is a legacy alias for "files")
                          double-click a dir to expand/collapse, a file to
                          preview it (as a diff when the file changed),
                          triple-click a file to insert an @-mention
@@ -190,6 +191,9 @@ var commandRegistry = []cmdSpec{
                          panels open themselves when new content appears
                          (config key panel_auto_open; off = open only on an
                          explicit toggle)`},
+	{name: cmdRoot, hosts: hostTUI, desc: "manage the roots shown by the files/git panels", hint: "list|add <path>|remove <path|#n>", help: `  /root                  list the open roots (session cwd is root 0)
+  /root add <path>       open another root in the files/git panels (max 4)
+  /root remove <path|#n>  close an extra root (the session cwd stays)`},
 	{name: cmdForget, hosts: hostTUI, desc: "delete a percept (asks for confirmation)", hint: "<pat|#id>", help: `  /forget <pat|#id>      delete a percept (asks for confirmation)`},
 	{name: cmdSkipPerms, hosts: hostBoth, desc: "approve every tool call without asking, or go back to asking", hint: "[on|off]", help: `  /skip-permissions      show current skip-permissions state
   /skip-permissions on   all agents auto-approve tool uses (no prompts)
@@ -400,7 +404,7 @@ var helpBlocks = []helpBlock{
 	{header: "── Sessions ─────────────────────────────────────────────────────────────", names: []string{cmdSessions, cmdResume, cmdNew, cmdClear, cmdDrop, cmdExport}},
 	{header: "── Agents ───────────────────────────────────────────────────────────────", names: []string{cmdAgent, cmdSkipPerms}},
 	{header: "── Permissions ──────────────────────────────────────────────────────────", names: []string{cmdPermissions}},
-	{header: "── Memory ───────────────────────────────────────────────────────────────", names: []string{cmdLearn, cmdMemory, cmdForget, cmdPanel, cmdTasks, cmdTask}},
+	{header: "── Memory ───────────────────────────────────────────────────────────────", names: []string{cmdLearn, cmdMemory, cmdForget, cmdPanel, cmdRoot, cmdTasks, cmdTask}},
 	{header: "── Background agents ───────────────────────────────────────────────────", names: []string{cmdBg, cmdQueue}},
 	{header: "── Display ──────────────────────────────────────────────────────────────", names: []string{cmdColorize, cmdTheme, cmdThink, cmdTools, cmdTips, cmdHistory, cmdNotifications, cmdKeys}},
 	{header: "── Observability ────────────────────────────────────────────────────────", names: []string{cmdUsage, cmdMetrics, cmdOtel}},

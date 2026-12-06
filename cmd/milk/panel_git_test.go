@@ -379,7 +379,7 @@ func TestHandleGitPanelClick_WorktreeHeader(t *testing.T) {
 	}
 
 	// Clean tree: the click still answers, with the clean verdict.
-	if cmd := m.handleGitPanelClick(idx); cmd == nil || m.attached == nil {
+	if cmd := m.handleGitPanelClick(idx, 0); cmd == nil || m.attached == nil {
 		t.Fatalf("clean-tree header click should attach, got cmd=%v attached=%v", cmd != nil, m.attached)
 	}
 	if m.attached.label != "working tree" {
@@ -397,7 +397,7 @@ func TestHandleGitPanelClick_WorktreeHeader(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("fresh\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if cmd := m.handleGitPanelClick(idx); cmd == nil || m.attached == nil {
+	if cmd := m.handleGitPanelClick(idx, 0); cmd == nil || m.attached == nil {
 		t.Fatalf("dirty header click should attach")
 	}
 	snap := m.attached.buf.Snapshot()

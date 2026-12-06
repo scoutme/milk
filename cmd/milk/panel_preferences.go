@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/scoutme/milk/internal/session"
@@ -46,6 +47,11 @@ type panelStateFile struct {
 	Panels  map[string]bool `json:"panels"`
 	Active  string          `json:"active,omitempty"`
 	Folder  string          `json:"folder,omitempty"`
+	// Roots are the extra roots beyond the session cwd (root 0, always
+	// derived from the session cwd — never stored), relative to the folder
+	// when they live under it and absolute otherwise, so a moved checkout
+	// degrades gracefully instead of stranding dead entries (issue #501).
+	Roots []string `json:"roots,omitempty"`
 }
 
 const panelStateFileVersion = 1
@@ -152,6 +158,27 @@ func (m *model) loadPanelState(path string) {
 		}
 		m.panelPrefs[region] = true
 	}
+	// Extra roots (issue #501): resolve relative entries against the cwd —
+	// the same anchor they were written with — and drop duplicates. A root
+	// whose directory has since vanished is kept: /root list shows it and
+	// /root remove can still clear it (remove does not stat).
+	m.panelExtraRoots = nil
+	if cwd := m.sessionCwd(); cwd != "" {
+		for _, r := range f.Roots {
+			p := r
+			if !filepath.IsAbs(p) {
+				p = filepath.Join(cwd, p)
+			}
+			p = filepath.Clean(p)
+			if p == filepath.Clean(cwd) || slices.Contains(m.panelExtraRoots, p) {
+				continue
+			}
+			if len(m.panelExtraRoots) >= panelRootMax-1 {
+				break
+			}
+			m.panelExtraRoots = append(m.panelExtraRoots, p)
+		}
+	}
 	if f.Active != "" {
 		if region := panelRegionForSubName(f.Active); region != regionNone {
 			m.activatePanelTab(region)
@@ -170,6 +197,18 @@ func (m *model) savePanelState() error {
 		return nil
 	}
 	f := panelStateFile{Version: panelStateFileVersion, Panels: map[string]bool{}, Folder: m.panelStateFolder}
+	// Extra roots (issue #501): encode relative to the cwd they were
+	// resolved against — a moved checkout keeps resolving instead of
+	// stranding an absolute path into a dead tree.
+	if cwd := m.sessionCwd(); cwd != "" {
+		for _, r := range m.panelExtraRoots {
+			if rel, err := filepath.Rel(cwd, r); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				f.Roots = append(f.Roots, rel)
+				continue
+			}
+			f.Roots = append(f.Roots, r)
+		}
+	}
 	for _, region := range panelRenderOrder {
 		if !m.panelPrefs[region] && !m.panelManualOverride[region] {
 			continue
@@ -221,6 +260,9 @@ func (m *model) savePanelStateReport() {
 // panelRegionForSubName maps a persisted panelSubName back to its region
 // (regionNone for unknown names — old/corrupt files are skipped, not fatal).
 func panelRegionForSubName(name string) panelRegion {
+	if name == "project" {
+		name = "files" // pre-#501 state files key the files panel "project"
+	}
 	for _, region := range panelRenderOrder {
 		if panelSubName(region) == name {
 			return region

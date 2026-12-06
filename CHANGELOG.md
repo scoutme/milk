@@ -9,8 +9,30 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Changed
+
+- **`/panel files` is the canonical name of the files panel** — the panel has
+  rendered the title "files" since it shipped while the command stayed
+  `/panel project` (the region's birth name). The command, tab completion,
+  `/keys`, toasts and the panel tip now say `files`; `project` stays accepted
+  as a legacy alias everywhere, and pre-rename panel-state files keep
+  restoring (their `"project"` key is mapped on load).
+
 ### Added
 
+- **Multi-root files and git panels** (issue #501): `/root add <path>`,
+  `/root remove <path|#n>` and `/root list` open a second workspace root next
+  to the session cwd — the two render **side by side as columns in a
+  doubled-width panel**, with a static `/root add` hint at the bottom of the
+  file tree while another root fits. Row ids and expansion state are
+  root-qualified (`r1:src/main.go`) so two roots can hold the same path;
+  clicks resolve against the cell's owning root (previews, diffs, git
+  commands), the keyboard cursor walks the grid cells with ↑↓, and the
+  triple-click @-mention emits a path the input resolves (cwd-relative when
+  inside the cwd, absolute otherwise). The wheel scrolls panels *weighted*
+  like the transcript (spring-glided). Roots persist folder-bound in the
+  panel-state file behind the same `remember_panel_state` gate; single-root
+  rendering stays byte-identical to before (ADR-0110).
 - **`pip install milkai` — the PyPI distribution channel**: one wheel per
   release platform ships the official release binary (no install-time
   download), built from `packaging/pypi/` with build-time checksum

@@ -61,8 +61,9 @@ cmd/milk/
   notify.go         notification toasts: queue/history, expiry tick, overlay render, /notifications (ADR-0048)
   panel_memory.go   right-side memory panel (/panel memory)
   panel_workflow.go workflow progress panel (/panel workflow)
-  panel_project.go  project tree panel (/panel project)
+  panel_project.go  files panel (/panel files; "project" is a legacy alias)
   panel_git.go      git graph panel (/panel git)
+  panel_roots.go    multi-root workspace roots shared by both panels (/root, issue #501)
   panel_events.go   panel content events: per-event toasts + edge-based auto-open/veto release (#347, ADR-0095)
   changeset.go      session changeset (trace + `git status --porcelain -b`) and the always-on status probe
   gitgraph.go       git data fetch + code-laid commit-graph lanes
@@ -181,7 +182,7 @@ and, for ACP integration specifically, [docs/reference/acp-integration.md](acp-i
 
 **Memory commands:** `/learn <statement>`, `/memory [global|session|<pattern>]`, `/memory show <pattern or #id>`, `/forget <pattern or #id>`, `/export [--no-reasoning] [session <id|prefix>] [json|<path>]` — reasoning (`<reasoning>…</reasoning>` fences / JSON `thinking` fields) is included by default and stripped by the flag (deterministic either way — fold state never enters an export); see [docs/guides/operations.md — Memory](../guides/operations.md#memory).
 
-**Panel commands:** `/panel memory`, `/panel tasks`, `/panel background`, `/panel workflow`, `/panel project`, `/panel git` (also F1-F6) — see [docs/guides/operations.md — Keyboard shortcuts](../guides/operations.md#keyboard-shortcuts) and [docs/guides/workflows.md](../guides/workflows.md#the-native-workflow-engine). Panel open/closed choices are durable preferences by default (`remember_panel_state`, ADR-0078): saved to the folder's `~/.milk/panel-state/<name>-<hash>.json` on every manual toggle, restored at startup, and never overturned by content-driven auto-open. The memory panel is closed by default and opens when the percept store has content.
+**Panel commands:** `/panel memory`, `/panel tasks`, `/panel background`, `/panel workflow`, `/panel files`, `/panel git` (also F1-F6) — see [docs/guides/operations.md — Keyboard shortcuts](../guides/operations.md#keyboard-shortcuts) and [docs/guides/workflows.md](../guides/workflows.md#the-native-workflow-engine). Panel open/closed choices are durable preferences by default (`remember_panel_state`, ADR-0078): saved to the folder's `~/.milk/panel-state/<name>-<hash>.json` on every manual toggle, restored at startup, and never overturned by content-driven auto-open. The memory panel is closed by default and opens when the percept store has content.
 
 #### Tab completion and multi-value parameters
 

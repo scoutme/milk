@@ -39,6 +39,10 @@ const cmdMemory = "/memory"
 const cmdExport = "/export"
 const cmdHistory = "/history"
 const cmdPanel = "/panel"
+
+// cmdRoot manages the multi-root workspace (issue #501): the roots the
+// files/git panels render beyond the session cwd.
+const cmdRoot = "/root"
 const cmdForget = "/forget"
 const cmdSkipPerms = "/skip-permissions"
 const cmdPermissions = "/permissions"
@@ -432,6 +436,8 @@ var busySafeCommands = map[string]bool{
 	// running turn is exactly who needs them.
 	cmdPermissions: true,
 	cmdSkipPerms:   true,
+	// /root mutates panel/workspace state only — no agent turn is carried.
+	cmdRoot: true,
 }
 
 // handleSlashCommand processes a slash command with optional surrounding prompt text.

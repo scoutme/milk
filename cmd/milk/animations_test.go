@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -100,6 +101,82 @@ func TestSmoothScroll_InstantWhenAnimationsAreOff(t *testing.T) {
 	}
 	if m.vp.YOffset() != start-3 {
 		t.Errorf("offset = %d, want %d", m.vp.YOffset(), start-3)
+	}
+}
+
+// --- panel window scroll (weighted like the transcript, #501 review) ---
+
+func tallPanelModel(t *testing.T) model {
+	t.Helper()
+	m := layoutTestModel(t, 140, 40)
+	m.panelProject = true
+	for i := 0; i < 100; i++ {
+		m.projectFiles = append(m.projectFiles, fmt.Sprintf("f%03d.go", i))
+	}
+	m.rebuildProjectTree()
+	m.projectOffset = 40
+	return m
+}
+
+func TestPanelSmoothScroll_GlidesToTargetWithoutOvershoot(t *testing.T) {
+	withAnimations(t)
+	m := tallPanelModel(t)
+	start := *m.panelOffsetPtr(regionProject)
+	cmd := m.smoothPanelScroll(regionProject, -9)
+	if cmd == nil {
+		t.Fatal("a wheel step must arm the animation tick")
+	}
+	if *m.panelOffsetPtr(regionProject) != start {
+		t.Fatal("the offset must not jump: the spring moves it frame by frame")
+	}
+	last := start
+	for i := 0; i < 600; i++ {
+		next, c := m.Update(animTickMsg{})
+		m = next.(model)
+		y := *m.panelOffsetPtr(regionProject)
+		if y > last || y < start-9 {
+			t.Fatalf("offset %d left the path %d -> %d", y, start, start-9)
+		}
+		last = y
+		if c == nil {
+			break
+		}
+	}
+	if got := *m.panelOffsetPtr(regionProject); got != start-9 {
+		t.Errorf("settled at %d, want %d", got, start-9)
+	}
+}
+
+func TestPanelSmoothScroll_ClampsAtTheEdges(t *testing.T) {
+	withAnimations(t)
+	m := tallPanelModel(t)
+	*m.panelOffsetPtr(regionProject) = 2
+	m.smoothPanelScroll(regionProject, -30)
+	m = runTicks(t, m)
+	if got := *m.panelOffsetPtr(regionProject); got != 0 {
+		t.Errorf("scrolling past the top must stop at 0, got %d", got)
+	}
+}
+
+func TestPanelSmoothScroll_StandsDownWhenSomethingElseScrolls(t *testing.T) {
+	withAnimations(t)
+	m := tallPanelModel(t)
+	m.smoothPanelScroll(regionProject, -30)
+	*m.panelOffsetPtr(regionProject) = 50 // e.g. cursor follow / paging
+	m = runTicks(t, m)
+	if got := *m.panelOffsetPtr(regionProject); got != 50 {
+		t.Errorf("the animation must not fight an outside scroll, got %d", got)
+	}
+}
+
+func TestPanelSmoothScroll_InstantWhenAnimationsAreOff(t *testing.T) {
+	m := tallPanelModel(t)
+	start := *m.panelOffsetPtr(regionProject)
+	if cmd := m.smoothPanelScroll(regionProject, -3); cmd != nil {
+		t.Error("no tick when animations are off")
+	}
+	if got := *m.panelOffsetPtr(regionProject); got != start-3 {
+		t.Errorf("offset = %d, want %d", got, start-3)
 	}
 }
 

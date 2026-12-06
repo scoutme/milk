@@ -37,23 +37,27 @@ func (m *model) sidePanelLines(region panelRegion) (lines []string, inner int) {
 	case regionWorkflow:
 		return buildWorkflowPanelLines(m.workflowState, workflowPanelInner), workflowPanelInner
 	case regionProject:
+		inner := m.panelInnerOf(regionProject)
 		if m.projectLines == nil {
 			// No data msg yet (restore-at-startup or the first frames after
 			// toggle-open): render the builder's loading row — title included —
 			// instead of an empty box. Empty panel space is unacceptable.
-			lines, _ := buildProjectTreeLines(nil, false, m.projectExpanded, projectPanelInner, m.changesetFiles)
-			return lines, projectPanelInner
+			// Multi-root aware: per-root headings + loading before the first
+			// fetch (issue #501).
+			lines, _, _ := buildProjectTreeSections(m.projectSections(), m.projectExpanded, inner)
+			return lines, inner
 		}
-		return m.projectLines, projectPanelInner
+		return m.projectLines, inner
 	case regionGit:
+		inner := m.panelInnerOf(regionGit)
 		if m.gitLines == nil {
 			// Same gap for git: population only rides the /panel toggle or a
 			// focus-cycle refresh (sidePanelLines has no cwd to fetch with),
 			// so pre-first-msg frames must show "(loading…)", not blank rows.
-			lines, _ := buildGitPanelLines(nil, "", 0, "", gitPanelInner)
-			return lines, gitPanelInner
+			lines, _ := m.gitLoadingLines()
+			return lines, inner
 		}
-		return m.gitLines, gitPanelInner
+		return m.gitLines, inner
 	}
 	return nil, 0
 }
@@ -281,7 +285,7 @@ func panelSubName(region panelRegion) string {
 	case regionWorkflow:
 		return "workflow"
 	case regionProject:
-		return "project"
+		return "files"
 	case regionGit:
 		return "git"
 	}
@@ -289,6 +293,8 @@ func panelSubName(region panelRegion) string {
 }
 
 // regionForPanelSub is the inverse of panelSubName (unknown → regionNone).
+// "project" is the pre-#501 name of the files panel and stays accepted as a
+// legacy alias.
 // The /panel <name> toggle uses it to record the recency stamp of the panel
 // it is about to open (ADR-0089) in one place instead of per case.
 func regionForPanelSub(sub string) panelRegion {
@@ -301,7 +307,7 @@ func regionForPanelSub(sub string) panelRegion {
 		return regionBackground
 	case "workflow":
 		return regionWorkflow
-	case "project":
+	case "files", "project":
 		return regionProject
 	case "git":
 		return regionGit
@@ -502,7 +508,14 @@ func (m *model) renderSidePanel(region panelRegion, h int) string {
 			line += strings.Repeat(" ", inner-lineW)
 		}
 		if i == cursorRow {
-			rows = append(rows, sgr.Highlight(line, 0, inner, selectionOn, selectionOff))
+			// The cursor tints one grid cell in the multi-root panels (a
+			// whole-row tint would light up both roots) and the whole row
+			// elsewhere.
+			from, to := 0, inner
+			if m.multiRoot() && (region == regionProject || region == regionGit) {
+				from, to = m.gridCellSpan(region, m.panelCursorCell)
+			}
+			rows = append(rows, sgr.Highlight(line, from, to, selectionOn, selectionOff))
 			continue
 		}
 		rows = append(rows, sgr.WithBackground(line, bg))

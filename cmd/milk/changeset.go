@@ -305,9 +305,9 @@ func (m *model) syncChangeset() tea.Cmd {
 // panelContentFinalized).
 func (m *model) changesetEvent(prev, next map[string]session.ChangeKind) tea.Cmd {
 	if len(next) == 0 {
-		m.notify("project: session changeset clean", "/panel project")
+		m.notify("files: session changeset clean", "/panel files")
 	} else {
-		m.notify("project: "+changesetEventSummary(next)+" changed this session", "/panel project")
+		m.notify("files: "+changesetEventSummary(next)+" changed this session", "/panel files")
 	}
 	var cmd tea.Cmd
 	if len(prev) == 0 && len(next) > 0 {
@@ -315,7 +315,7 @@ func (m *model) changesetEvent(prev, next map[string]session.ChangeKind) tea.Cmd
 		wasOpen := m.panelProject
 		m.autoOpenPanel(regionProject)
 		if !wasOpen && m.panelProject && m.st != nil {
-			cmd = refreshProjectCmd(m.st.cwd)
+			cmd = m.projectRefreshCmd()
 		}
 	}
 	// Auto-open first, then the veto release (ADR-0059's ordering).
