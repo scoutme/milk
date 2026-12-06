@@ -99,6 +99,7 @@ beats:
       - key: Down
       - key: Enter
         wait: "working tree"
+      - sleep_ms: 2000   # linger: the working-tree diff gets a moment on camera
       # Esc peels in layers (attach.go): with the panel still focused it
       # returns the focus first and keeps the preview — a second Esc detaches.
       # The pause is required: two key steps back-to-back land in one pty
@@ -118,11 +119,12 @@ beats:
       - wait: "compare-roots report"   # the tasks panel auto-opened with the new task
 
   - id: learn
-    note: "the takeaway is learned into memory — the session keeps its own bookkeeping"
+    note: "learning in natural language — the user just says 'remember this…', the agent files the percept itself (record_memory) and the memory panel opens as it lands"
     steps:
-      - type: "/learn the compare-roots workspace demo lives in demo/showcase-workspace.yaml"
+      - type: "Remember this for the next project phase: the compare-roots workspace demo lives in demo/showcase-workspace.yaml."
       - key: Enter
-        wait: "[milk] learned:"
+        wait: "record_memory"
+      - sleep_ms: 1500     # let the memory panel's content-driven open land on camera
 
   - id: git-grid
     note: "both repositories' graphs side by side"
