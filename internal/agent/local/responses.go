@@ -25,6 +25,9 @@ type responsesRequest struct {
 	Tools       []map[string]any `json:"tools,omitempty"`
 	Stream      bool             `json:"stream"`
 	Temperature float64          `json:"temperature"`
+	// PromptCacheKey is the session-keyed prompt-caching field (issue #509);
+	// same spelling on the Responses API. Omitted when empty.
+	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
 }
 
 // responsesInput is a single item in the Responses API input array.
@@ -174,11 +177,12 @@ func convertToolsToResponsesFormat(tools []map[string]any) []map[string]any {
 // responsesStreamCompletion sends a streaming request to the OpenAI Responses API.
 func (a *Agent) responsesStreamCompletion(ctx context.Context, msgs []Message, tools []map[string]any, out io.Writer) (string, string, []toolCall, bool, string, error) {
 	req := responsesRequest{
-		Model:       a.model,
-		Input:       messagesToResponses(msgs),
-		Tools:       convertToolsToResponsesFormat(tools),
-		Stream:      true,
-		Temperature: 0.2,
+		Model:          a.model,
+		Input:          messagesToResponses(msgs),
+		Tools:          convertToolsToResponsesFormat(tools),
+		Stream:         true,
+		Temperature:    0.2,
+		PromptCacheKey: a.promptCacheKeyFor(ctx),
 	}
 
 	body, err := json.Marshal(req)
@@ -421,10 +425,11 @@ func (a *Agent) responsesClassify(ctx context.Context, prompt string) (bool, err
 	classifyPromptText := classifyPrompt(prompt)
 
 	req := responsesRequest{
-		Model:       a.model,
-		Input:       []responsesInput{{Role: "user", Content: classifyPromptText}},
-		Stream:      false,
-		Temperature: 0,
+		Model:          a.model,
+		Input:          []responsesInput{{Role: "user", Content: classifyPromptText}},
+		Stream:         false,
+		Temperature:    0,
+		PromptCacheKey: a.promptCacheKeyFor(ctx),
 	}
 
 	body, err := json.Marshal(req)

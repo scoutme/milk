@@ -254,6 +254,12 @@ type chatRequest struct {
 	// marshal byte-for-byte as before. Set to 1 by the cache re-prime
 	// (issue #471).
 	MaxTokens int `json:"max_tokens,omitempty"`
+	// PromptCacheKey opts into the provider's session-keyed prompt caching
+	// (issue #509 — OpenAI's field, adopted by Mistral and compatible
+	// gateways). Omitted when empty so requests marshal byte-for-byte as
+	// before; set only when the agent's cache_affinity is "session" and a
+	// session ID is bound to the turn.
+	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
 }
 
 type streamChunk struct {
@@ -700,6 +706,9 @@ type Agent struct {
 	// "lean" compact + parameter descriptions dropped. Stable config
 	// (AgentConfig.ToolDescriptionTier).
 	toolDescTier string
+	// cacheAffinity stamps the provider cache key (issue #509): "session"
+	// sends prompt_cache_key = session ID on the OpenAI-compat paths.
+	cacheAffinity string
 	// toolSearchMode/toolSearchPin/toolSearchStubCap are the deferred-tool
 	// config (issue #480, AgentConfig.ToolSearch*): "auto" turns the wire
 	// into pinned full schemas + tool_search + stubs, pin lists extra
@@ -1196,6 +1205,7 @@ func NewFromConfig(ac config.AgentConfig) *Agent {
 			limits:                     ac.Limits,
 			systemPromptTier:           ac.SystemPromptTier,
 			toolDescTier:               ac.ToolDescriptionTier,
+			cacheAffinity:              ac.CacheAffinity,
 			toolSearchMode:             ac.ToolSearch,
 			toolSearchPin:              ac.ToolSearchPin,
 			toolSearchStubCap:          ac.ToolSearchStubCap,
@@ -1235,6 +1245,7 @@ func NewFromConfig(ac config.AgentConfig) *Agent {
 		limits:                     ac.Limits,
 		systemPromptTier:           ac.SystemPromptTier,
 		toolDescTier:               ac.ToolDescriptionTier,
+		cacheAffinity:              ac.CacheAffinity,
 		toolSearchMode:             ac.ToolSearch,
 		toolSearchPin:              ac.ToolSearchPin,
 		toolSearchStubCap:          ac.ToolSearchStubCap,
@@ -4925,6 +4936,18 @@ func (a *Agent) recordUsage(ctx context.Context, u usageReport) {
 	}
 }
 
+// promptCacheKeyFor returns the cache-affinity key for an outgoing request:
+// the session ID when this agent opts into session-keyed prompt caching
+// (cache_affinity "session", issue #509) and one is bound to the turn — the
+// same rule as the memory metrics: never invent a label. "" means "send no
+// key" (the field is omitempty, so requests stay byte-identical).
+func (a *Agent) promptCacheKeyFor(ctx context.Context) string {
+	if !strings.EqualFold(strings.TrimSpace(a.cacheAffinity), "session") {
+		return ""
+	}
+	return obs.SessionIDFromContext(ctx)
+}
+
 // streamCompletionOnce is the actual single-attempt request/stream/parse
 // implementation streamCompletion loops over. imageTokens is
 // usage.prompt_tokens_details.image_tokens from the final usage chunk (-1
@@ -4941,8 +4964,9 @@ func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools 
 		StreamOptions: &struct {
 			IncludeUsage bool `json:"include_usage"`
 		}{IncludeUsage: true},
-		Temperature: 1.0,
-		Seed:        seed,
+		Temperature:    1.0,
+		Seed:           seed,
+		PromptCacheKey: a.promptCacheKeyFor(ctx),
 	}
 
 	body, err := json.Marshal(req)

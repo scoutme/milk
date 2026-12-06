@@ -254,12 +254,13 @@ func (a *Agent) ReshapeCacheWarm(ctx context.Context, sess *session.Session, his
 	// when a caller reshapes before arming): approximate the replay body the
 	// same way sendCacheWarm builds it.
 	body, err := json.Marshal(chatRequest{
-		Model:       st.model,
-		Messages:    msgs,
-		Tools:       st.tools,
-		Stream:      false,
-		MaxTokens:   1,
-		Temperature: 0,
+		Model:          st.model,
+		Messages:       msgs,
+		Tools:          st.tools,
+		Stream:         false,
+		MaxTokens:      1,
+		Temperature:    0,
+		PromptCacheKey: a.promptCacheKeyFor(ctx),
 	})
 	if err != nil {
 		return // keep the old snapshot; the replay would fail to marshal too
@@ -371,12 +372,13 @@ func (a *Agent) sendCacheWarm() {
 // request with stream=false, max_tokens=1.
 func (a *Agent) sendChatCacheWarm(ctx context.Context, model string, msgs []Message, tools []map[string]any, bodyLen int) bool {
 	body, err := json.Marshal(chatRequest{
-		Model:       model,
-		Messages:    msgs,
-		Tools:       tools,
-		Stream:      false,
-		MaxTokens:   1,
-		Temperature: 0,
+		Model:          model,
+		Messages:       msgs,
+		Tools:          tools,
+		Stream:         false,
+		MaxTokens:      1,
+		Temperature:    0,
+		PromptCacheKey: a.promptCacheKeyFor(ctx),
 	})
 	if err != nil {
 		return false
