@@ -9,6 +9,23 @@ the next release's entry.
 
 ## [Unreleased]
 
+## [1.1.0] "Snow White" — 2026-12-06
+
+Everything merged since `v1.0.0` (2026-11-29).
+
+### Upgrade notes (1.0.0 → 1.1.0)
+
+- **The files panel answers to `/panel files`** — the title it has always
+  rendered. `/panel project` stays a working alias and pre-rename panel-state
+  files keep restoring.
+- **New opt-in**: `cache_warming: "auto"` on the Bedrock native path (requires
+  `prompt_caching: true`). The default stays `off`.
+- **New install channel**: `pip install milkai` ships the release binary per
+  platform (the npm channel follows separately).
+- **Workspace**: the files/git panels can open a second root beside the
+  session cwd (`/root add <path>`, ADR-0110) — pure addition; single-root
+  rendering is unchanged.
+
 ### Changed
 
 - **`/panel files` is the canonical name of the files panel** — the panel has
@@ -51,6 +68,29 @@ the next release's entry.
   memory feature, which previously existed on no stream (recall and
   consolidation were already instrumented; the channel that ships facts into
   every request was not).
+- **Showcase recording tooling**: `sleep_ms` pause steps (recordable
+  deliberate gaps between keystrokes), manifest key validation against the
+  tape vocabulary (with `BTab`→`Shift+Tab` transcription), a fix for mp4
+  recording output (the derive pass no longer rewrites its own input), and
+  the new `demo/showcase-workspace.yaml` two-root workspace demo.
+
+### Fixed
+
+- **Transcript colorize raw tails**: two transient render paths (the post-turn
+  fast suffix and the open-block clip) appended text without the colorizer —
+  a reply could show literal `**bold**`/raw markdown until a resize. Both now
+  colorize exactly like the full pass.
+- **Bedrock native usage accounting**: ConverseStream delivers the metadata
+  frame (usage + cache metrics) *after* `messageStop`, and the stream reader
+  stopped at `messageStop` — every Bedrock-native turn recorded zero tokens.
+  The stream now drains to EOF.
+- **SigV4 credential-refresh retry resent an empty body**: the retry shared
+  the first attempt's drained request body (with its original
+  Content-Length), breaking every `aws_refresh_cmd` bootstrap behind an
+  opaque HTTP error. The body is now buffered once and re-sent per attempt.
+- **Files/git grid separator**: an over-wide repo-header row pushed the grid's
+  `│` gutter because row fitting only padded. Row fitting clamps before
+  padding, and git root headings budget by display width.
 
 ## [1.0.0] "Milky Way" — 2026-11-29
 
