@@ -605,6 +605,15 @@ const DefaultEscalateAfterRecoveries = 4
 // many deferred tools get a wire stub when tool_search is "auto" (issue #480).
 const DefaultToolSearchStubCap = 60
 
+// DefaultToolSearchMinSavings is the default AgentConfig.ToolSearchMinSavings:
+// the estimated net payload saving, in bytes, below which tool_search "auto"
+// leaves the wire untouched (about 2k tokens). Measured: with only milk's own
+// built-ins deferred the saving is ~2.8 KB at the full description tier and
+// negative at lean, and tool_search cost the same as off (full) or slightly
+// more (lean); at MCP scale (150 tools) it is ~39 KB and the payload shrinks
+// by half. The value between those is a judgement, not a measurement.
+const DefaultToolSearchMinSavings = 8192
+
 // OtelConfig controls OpenTelemetry signal collection and file management.
 type OtelConfig struct {
 	Enabled             bool   `json:"enabled"`
@@ -804,6 +813,17 @@ type AgentConfig struct {
 	// ignored by the wire assembly (they may belong to a backing store this
 	// session doesn't have).
 	ToolSearchPin []string `json:"tool_search_pin,omitempty"`
+
+	// ToolSearchMinSavings is the engagement threshold for tool_search
+	// "auto": the mode only rewrites the wire when deferring the non-pinned
+	// tools is estimated to save at least this many bytes of tools array
+	// (full schemas minus their stubs minus the tool_search tool itself).
+	// Below it the wire stays byte-identical to "off", so a session with no
+	// MCP servers does not pay discovery round trips for nothing. 0 means
+	// DefaultToolSearchMinSavings (8192); a negative value always engages.
+	// The decision is made once per session and kept, so the wire never
+	// flips mid-session and breaks the prompt cache.
+	ToolSearchMinSavings int `json:"tool_search_min_savings,omitempty"`
 
 	// ToolSearchStubCap bounds how many deferred tools get a wire stub
 	// (name + first description sentence) when tool_search is "auto"; past

@@ -154,6 +154,27 @@ type toolSearchStore struct {
 	// (tool name + raw args / search query) so a repeated identical call
 	// gets escalating, varied wording instead of byte-identical results.
 	corrections map[string]int
+	// engage is the session's engagement decision (threshold, see
+	// decideEngage): made on first use and kept so the wire never flips.
+	engageDecided bool
+	engaged       bool
+	engageSaving  int
+}
+
+// decideEngage returns whether tool_search engages for this session. The
+// first call computes the estimated net saving and compares it with min; every
+// later call returns the same answer, so the wire is byte-constant within a
+// session. first reports whether this call made the decision (for logging).
+func (s *toolSearchStore) decideEngage(min int, saving func() int) (engaged bool, est int, first bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.engageDecided {
+		s.engageSaving = saving()
+		s.engaged = min < 0 || s.engageSaving >= min
+		s.engageDecided = true
+		first = true
+	}
+	return s.engaged, s.engageSaving, first
 }
 
 func newToolSearchStore() *toolSearchStore {
@@ -331,6 +352,37 @@ func effectiveToolSearchStubCap(configured int) int {
 	}
 }
 
+// effectiveToolSearchMinSavings resolves the configured engagement threshold:
+// 0 → config.DefaultToolSearchMinSavings, negative → -1 (always engage).
+func effectiveToolSearchMinSavings(configured int) int {
+	switch {
+	case configured < 0:
+		return -1
+	case configured == 0:
+		return config.DefaultToolSearchMinSavings
+	default:
+		return configured
+	}
+}
+
+// toolSearchNetSavings estimates how many bytes of tools array deferring would
+// save: the deferred tools' wire entries (post-diet) minus the stubs that would
+// replace them (those within the stub cap; beyond-cap tools vanish entirely)
+// minus the tool_search tool. Negative when stubs are no smaller than the
+// schemas they replace, as at the lean tier.
+func toolSearchNetSavings(byName map[string]map[string]any, deferred, stubbed []string, preDietByName map[string]map[string]any) int {
+	size := func(v any) int { b, _ := json.Marshal(v); return len(b) }
+	full := 0
+	for _, n := range deferred {
+		full += size(byName[n])
+	}
+	stubs := 0
+	for _, n := range stubbed {
+		stubs += size(toolSearchStubEntry(n, preDietByName[n]))
+	}
+	return full - stubs - size(toolSearchSchema())
+}
+
 // applyToolSearch is the wire assembly (design §3.1): run after the tool-
 // description diet, it replaces every non-pinned tool with its stub (up to
 // the stub cap), inserts the tool_search schema, and returns the dispatch
@@ -381,6 +433,29 @@ func (a *Agent) applyToolSearch(wire, preDiet []map[string]any, history []Messag
 	if len(stubbed) > stubCap {
 		beyondCap = len(stubbed) - stubCap
 		stubbed = stubbed[:stubCap]
+	}
+
+	// Engagement threshold: "auto" only rewrites the wire when it is estimated
+	// to pay. Decided once per session and kept (see decideEngage).
+	if a.toolSearch == nil {
+		a.toolSearch = newToolSearchStore()
+	}
+	minSavings := effectiveToolSearchMinSavings(a.toolSearchMinSavings)
+	engaged, saving, first := a.toolSearch.decideEngage(minSavings, func() int {
+		byName := make(map[string]map[string]any, len(wire))
+		for _, e := range wire {
+			byName[toolName(e)] = e
+		}
+		return toolSearchNetSavings(byName, deferredNames, stubbed, preDietByName)
+	})
+	if first {
+		a.logInfo("tool_search engagement decided",
+			"model", a.model, "agent", a.logRole(), "engaged", engaged,
+			"estimated_saving_bytes", saving, "min_saving_bytes", minSavings, "deferred", len(deferredNames))
+	}
+	if !engaged {
+		a.toolSearch.setWireInfo("", 0)
+		return wire, nil
 	}
 
 	out := make([]map[string]any, 0, len(pinnedEntries)+1+len(stubbed))
