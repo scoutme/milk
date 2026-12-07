@@ -1074,11 +1074,7 @@ func checkAgentAvailability(ctx context.Context, cfg config.Config, localAgent *
 	// ctx-capped, the CLI ping is a local exec — a blocked host costs one
 	// bounded wait at startup, never its own dial timeout.
 	up := boundedPings(
-		func() error {
-			pingCtx, cancel := context.WithTimeout(ctx, availPingTimeout)
-			defer cancel()
-			return localAgent.Ping(pingCtx)
-		},
+		func() error { return pingLocalAgent(ctx, localAgent) },
 		func() error { return cliAgent.Ping() },
 	)
 	localAvail, escalationAvail := up[0], up[1]
