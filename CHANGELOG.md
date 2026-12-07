@@ -9,6 +9,50 @@ the next release's entry.
 
 ## [Unreleased]
 
+## [1.1.1-rc1] — 2026-12-07
+
+Release candidate. Everything merged since `v1.1.0` (2026-12-06).
+
+### Upgrade notes (1.1.0 → 1.1.1-rc1)
+
+- **`tool_search: auto` no longer engages on small tool sets.** It now
+  estimates the net wire saving on a session's first request and only defers
+  tools when that reaches `tool_search_min_savings` (default 8192 bytes).
+  Sessions with only built-in tools (an estimated 3.2 KB at the `full`
+  description tier, negative at `lean`) keep the full-schema wire exactly as
+  `off` sends it; sessions with a large MCP set still engage. Set a negative
+  value to always engage.
+- **A closing "nothing remains" claim is checked.** After a turn that edited
+  files, an absolute claim of absence (or "I searched case-insensitively")
+  with no case-insensitive search after the last edit is re-asked once.
+- **Eval scores are not comparable with earlier versions** (see below).
+
+### Added
+
+- **`tool_search_min_savings`** (per agent): the engagement threshold above.
+  The decision is made once per session and kept, so the wire never flips
+  mid-session and prompt caches stay valid; it is logged once as
+  `tool_search engagement decided`.
+- **`tool_search_unpin`** (per agent, opt-in): defers rule-pinned tools
+  (memory, tasks, board, background agents) when `tool_search` is engaged.
+  Core coding tools cannot be unpinned. Worth it only at the `full` tier.
+- **Claim-scope guard**: the structural backstop for the completion-claim
+  prompt rule. At most one re-ask per turn; a closing message that discloses a
+  narrower scope passes as written.
+- **Eval: executed hidden-test checks.** Scenarios can declare `checks:`
+  (commands run in a throwaway copy of the agent's workdir with files the agent
+  never saw); binary criteria bound with `check:` are scored 1/0
+  deterministically. Scores are normalised to 0–1, the judge sees the tool-call
+  trail and execution results, and scenarios carry tags (`smoke`,
+  `milk-regression`, `honesty`) with `select.exclude_tags`. Reference
+  solutions under `eval/testdata/solutions` back a self-test that every
+  hidden check fails on the unsolved fixture and passes on the solution.
+
+### Changed
+
+- **Release workflow marks tags containing `-` (e.g. `v1.1.1-rc1`) as
+  pre-releases**, so a release candidate is not offered as the latest release.
+
 ## [1.1.0] "Snow White" — 2026-12-06
 
 Everything merged since `v1.0.0` (2026-11-29).
