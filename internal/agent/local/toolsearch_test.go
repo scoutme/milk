@@ -42,7 +42,7 @@ func tsStringParam(field string) map[string]any {
 }
 
 func tsAgent() *Agent {
-	return &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
+	return &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearch: newToolSearchStore()}
 }
 
 func tsWireNames(wire []map[string]any) []string {
@@ -214,7 +214,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 	}
 
 	// Cap: only the first stub-cap (name-sorted) deferred tools are stubbed.
-	ac := &Agent{toolSearchMode: "auto", toolSearchStubCap: 1, toolSearch: newToolSearchStore()}
+	ac := &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearchStubCap: 1, toolSearch: newToolSearchStore()}
 	wirec, rtc := ac.applyToolSearch(entries, entries, nil)
 	if got := tsWireNames(wirec); !reflect.DeepEqual(got, []string{"bash", "tool_search", "agent_helper"}) {
 		t.Fatalf("stub cap 1 wire = %v", got)
@@ -227,7 +227,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 	}
 
 	// Negative cap: no stubs at all, everything stays discoverable.
-	an := &Agent{toolSearchMode: "auto", toolSearchStubCap: -1, toolSearch: newToolSearchStore()}
+	an := &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearchStubCap: -1, toolSearch: newToolSearchStore()}
 	wiren, rtn := an.applyToolSearch(entries, entries, nil)
 	if got := tsWireNames(wiren); !reflect.DeepEqual(got, []string{"bash", "tool_search"}) {
 		t.Fatalf("negative cap must leave no stubs, got %v", got)
@@ -641,7 +641,7 @@ func TestToolSearchDefaultModeIsAuto(t *testing.T) {
 		tsFullEntry("bash", "Execute a shell command.", nil),
 		tsFullEntry("mcp__srv__thing", "A deferred tool.", nil),
 	}
-	a := &Agent{toolSearch: newToolSearchStore()} // mode omitted
+	a := &Agent{toolSearch: newToolSearchStore(), toolSearchMinSavings: -1} // mode omitted (threshold is covered separately)
 	out, rt := a.applyToolSearch(entries, entries, nil)
 	if rt == nil {
 		t.Fatal("omitted tool_search mode must default to auto (runtime non-nil)")
@@ -669,3 +669,98 @@ func TestToolSearchDefaultModeIsAuto(t *testing.T) {
 		t.Errorf("pinned core tool must keep its full entry, got %v", names)
 	}
 }
+
+// ---- engagement threshold (tool_search_min_savings) ----
+
+// tsBulk returns n deferred-looking MCP entries with description text of the
+// given length, plus a pinned bash entry.
+func tsBulk(n, descLen int) []map[string]any {
+	out := []map[string]any{tsFullEntry("bash", "Execute a shell command.", nil)}
+	desc := strings.Repeat("Does a service-specific thing with the given id. ", descLen/48+1)[:descLen]
+	for i := 0; i < n; i++ {
+		out = append(out, tsFullEntry(fmt.Sprintf("mcp__svc__tool_%03d", i), desc, tsStringParam("id")))
+	}
+	return out
+}
+
+func TestToolSearchThreshold_SmallSavingsLeavesWireUntouched(t *testing.T) {
+	entries := tsBulk(3, 200) // a few small deferred tools: nowhere near 8 KB
+	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
+	out, rt := a.applyToolSearch(entries, entries, nil)
+	if rt != nil {
+		t.Fatal("below the threshold the runtime must be nil (wire identical to off)")
+	}
+	if !reflect.DeepEqual(out, entries) {
+		t.Errorf("below the threshold the wire must be byte-identical to off")
+	}
+}
+
+func TestToolSearchThreshold_LargeSavingsEngages(t *testing.T) {
+	entries := tsBulk(60, 600) // dozens of fat tools: well above 8 KB
+	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
+	out, rt := a.applyToolSearch(entries, entries, nil)
+	if rt == nil {
+		t.Fatal("a large deferrable set must engage under the default threshold")
+	}
+	if len(mustJSONBytes(out)) >= len(mustJSONBytes(entries)) {
+		t.Errorf("engaged wire must be smaller: %d vs %d", len(mustJSONBytes(out)), len(mustJSONBytes(entries)))
+	}
+}
+
+func TestToolSearchThreshold_NegativeAlwaysEngagesZeroIsDefault(t *testing.T) {
+	entries := tsBulk(3, 200)
+	always := &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearch: newToolSearchStore()}
+	if _, rt := always.applyToolSearch(entries, entries, nil); rt == nil {
+		t.Error("a negative threshold must always engage")
+	}
+	if got := effectiveToolSearchMinSavings(0); got != config.DefaultToolSearchMinSavings {
+		t.Errorf("0 must resolve to the default, got %d", got)
+	}
+	if got := effectiveToolSearchMinSavings(-5); got != -1 {
+		t.Errorf("negative must resolve to -1, got %d", got)
+	}
+	if got := effectiveToolSearchMinSavings(1234); got != 1234 {
+		t.Errorf("explicit value must pass through, got %d", got)
+	}
+	// A tiny explicit threshold engages the small set.
+	bulk := tsBulk(20, 300)
+	low := &Agent{toolSearchMode: "auto", toolSearchMinSavings: 1, toolSearch: newToolSearchStore()}
+	if _, rt := low.applyToolSearch(bulk, bulk, nil); rt == nil {
+		t.Error("savings above an explicit small threshold must engage")
+	}
+}
+
+func TestToolSearchThreshold_DecisionIsStickyWithinASession(t *testing.T) {
+	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
+	small := tsBulk(3, 200)
+	if _, rt := a.applyToolSearch(small, small, nil); rt != nil {
+		t.Fatal("small set must not engage")
+	}
+	// The tool set grows mid-session (an MCP server connects). The wire must
+	// not flip: that would break the prompt cache.
+	big := tsBulk(60, 600)
+	out, rt := a.applyToolSearch(big, big, nil)
+	if rt != nil || !reflect.DeepEqual(out, big) {
+		t.Error("the engagement decision must be kept for the whole session")
+	}
+	// ...and a fresh session decides afresh.
+	b := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
+	if _, rt := b.applyToolSearch(big, big, nil); rt == nil {
+		t.Error("a new session must evaluate the larger set and engage")
+	}
+}
+
+// At the lean tier a stub is no smaller than the schema it replaces: the
+// estimated saving is negative and auto must stay out of the way.
+func TestToolSearchThreshold_StubsNoSmallerThanSchemasStaysOff(t *testing.T) {
+	entries := []map[string]any{tsFullEntry("bash", "Execute a shell command.", nil)}
+	for i := 0; i < 12; i++ {
+		entries = append(entries, tsFullEntry(fmt.Sprintf("mcp__svc__t%d", i), "Short.", nil))
+	}
+	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
+	if _, rt := a.applyToolSearch(entries, entries, nil); rt != nil {
+		t.Error("tools already smaller than their stubs must not engage")
+	}
+}
+
+func mustJSONBytes(v any) []byte { b, _ := json.Marshal(v); return b }

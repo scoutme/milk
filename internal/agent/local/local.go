@@ -720,6 +720,10 @@ type Agent struct {
 	toolSearchMode    string
 	toolSearchPin     []string
 	toolSearchStubCap int
+	// toolSearchMinSavings is the raw AgentConfig.ToolSearchMinSavings: 0
+	// resolves to config.DefaultToolSearchMinSavings, negative always engages
+	// (see effectiveToolSearchMinSavings).
+	toolSearchMinSavings int
 	// toolSearch is the session-wide tool_search state (loaded set + wire
 	// info), a pointer field shared across With*/cloneForBackground shallow
 	// copies — the toolUseTracker pattern (see toolsearch.go).
@@ -1208,6 +1212,7 @@ func NewFromConfig(ac config.AgentConfig) *Agent {
 			cacheAffinity:              ac.CacheAffinity,
 			toolSearchMode:             ac.ToolSearch,
 			toolSearchPin:              ac.ToolSearchPin,
+			toolSearchMinSavings:       ac.ToolSearchMinSavings,
 			toolSearchStubCap:          ac.ToolSearchStubCap,
 			toolSearch:                 newToolSearchStore(),
 			promptLayoutClassic:        !ac.StablePromptLayout(),
@@ -1248,6 +1253,7 @@ func NewFromConfig(ac config.AgentConfig) *Agent {
 		cacheAffinity:              ac.CacheAffinity,
 		toolSearchMode:             ac.ToolSearch,
 		toolSearchPin:              ac.ToolSearchPin,
+		toolSearchMinSavings:       ac.ToolSearchMinSavings,
 		toolSearchStubCap:          ac.ToolSearchStubCap,
 		toolSearch:                 newToolSearchStore(),
 		promptLayoutClassic:        !ac.StablePromptLayout(),

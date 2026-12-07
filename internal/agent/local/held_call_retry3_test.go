@@ -52,6 +52,7 @@ func TestHeldCallRetryThirdRepeatDoesNotDoom(t *testing.T) {
 
 	agent := New(srv.URL, "test-model").WithMemConfig(MemConfig{MaxToolIterations: 15})
 	agent.toolSearchMode = "auto"
+	agent.toolSearchMinSavings = -1 // these tests are about tool_search behaviour, not the engagement threshold
 	agent.toolSearch = newToolSearchStore()
 	agent.skipPerms = true
 	sess := &session.Session{}

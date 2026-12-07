@@ -127,7 +127,7 @@ func TestToolSearchWireE2E(t *testing.T) {
 	ts := httptest.NewServer(srv.handler())
 	defer ts.Close()
 
-	ac := config.AgentConfig{Name: "primary", URL: ts.URL, Model: "m", ToolSearch: "auto", ContextWindowTokens: 1 << 26}
+	ac := config.AgentConfig{Name: "primary", URL: ts.URL, Model: "m", ToolSearch: "auto", ToolSearchMinSavings: -1, ContextWindowTokens: 1 << 26}
 	cfg := config.Config{Agent: "primary", Agents: []config.AgentConfig{ac}}
 	mcp := &fakeSearchMCP{}
 	agent := local.NewFromConfig(ac).WithSkipPermissions(true).WithMCPToolSet(mcp)
