@@ -795,6 +795,9 @@ type Agent struct {
 	// malformedToolCallNudge is the nudge Run() sends for the pending retry;
 	// a stream cut off mid-reasoning gets one carrying the lost reasoning.
 	malformedToolCallNudge string
+	// claimGuardFired is set once the completion-claim guard (claim_guard.go)
+	// has re-asked in the current turn; it fires at most once per Run.
+	claimGuardFired bool
 	// jobID tags this instance as a background-job clone (set by
 	// RunBackgroundTask): every obs log line and metric label it emits
 	// carries the job ID and a ":subagent" role tag (see logRole/jobAttrs),
@@ -2331,6 +2334,7 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 	a.reasoningNgramTriggered = false
 	a.malformedToolCallTriggered = false
 	a.malformedToolCallRetries = 0
+	a.claimGuardFired = false
 
 	tokenCompactRetryAt := 0 // iteration index before which a failed token compaction is not retried
 	wrapUpDone := false      // turn-deadline wrap-up (deadlineWrapUpReminder) fires at most once per turn
@@ -2532,6 +2536,18 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 				a.onResponseSegment(resp)
 			}
 			msgs = append(msgs, Message{Role: "assistant", Content: resp, ReasoningContent: reasoningText})
+			// Structural backstop for the completion-claim prompt rule: an
+			// absolute "nothing remains" (or "case-insensitive") claim with no
+			// case-insensitive search after the last edit is re-asked once —
+			// see claim_guard.go. Costs one iteration; past the budget the
+			// turn ends as before.
+			if !a.claimGuardFired && (maxIter < 0 || i+1 < maxIter) && unverifiedClaim(msgs[:len(msgs)-1], userMsgIdx, resp) {
+				a.claimGuardFired = true
+				a.logWarnCtx(ctx, "completion claim not backed by a case-insensitive search, re-asking",
+					"model", a.model, "agent", a.logRole(), "session_id", sess.ID)
+				msgs = append(msgs, Message{Role: "user", Content: claimGuardNudge})
+				continue
+			}
 			// Mid-turn steering (issue #441): the model finished without tool
 			// calls while the host's queue holds input typed during this very
 			// response — keep the same turn alive: drain the queue and go
