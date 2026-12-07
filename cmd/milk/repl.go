@@ -5671,11 +5671,7 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	// and the CLI/subprocess pings were bare execs), and the two-ping branches
 	// probe concurrently. The healthy path is unchanged — milliseconds.
 	httpPing := func(a *local.Agent) func() error {
-		return func() error {
-			pingCtx, cancel := context.WithTimeout(ctx, availPingTimeout)
-			defer cancel()
-			return a.Ping(pingCtx)
-		}
+		return func() error { return pingLocalAgent(ctx, a) }
 	}
 	var localAvail, escalationAvail bool
 	if tuiPrimaryCLIAgent != nil {

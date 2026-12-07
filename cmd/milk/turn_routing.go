@@ -8,6 +8,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/scoutme/milk/internal/agent/local"
 	"github.com/scoutme/milk/internal/obs"
 	"github.com/scoutme/milk/internal/router"
 )
@@ -63,6 +64,20 @@ var (
 	availPingTimeout = 3 * time.Second
 	availPingGrace   = 7 * time.Second
 )
+
+// pingLocalAgent pings a local HTTP agent with a context deadline equal to
+// the whole availability window (availPingTimeout+availPingGrace). The ping's
+// context used to be capped at availPingTimeout alone, which cancelled every
+// probe at the fast bound — so the grace window boundedPings grants a slow
+// probe was dead code for HTTP agents, and a link where DNS alone takes more
+// than 3s (a stale first nameserver in resolv.conf costs 5s per lookup) read
+// as "agent not available" for a perfectly healthy endpoint. boundedPings
+// still enforces the overall ceiling; this deadline only has to outlive it.
+func pingLocalAgent(ctx context.Context, a *local.Agent) error {
+	pingCtx, cancel := context.WithTimeout(ctx, availPingTimeout+availPingGrace)
+	defer cancel()
+	return a.Ping(pingCtx)
+}
 
 // boundedPings runs every probe concurrently and returns their results in
 // order, each capped at availPingTimeout+availPingGrace: an unreachable
@@ -137,9 +152,7 @@ func refreshTurnAvailability(ctx context.Context, rtr *router.Router, agents *di
 func pingTurnTarget(ctx context.Context, r TurnRunner) bool {
 	switch t := r.(type) {
 	case *localRunner:
-		pingCtx, cancel := context.WithTimeout(ctx, availPingTimeout)
-		defer cancel()
-		return t.agent.Ping(pingCtx) == nil
+		return pingLocalAgent(ctx, t.agent) == nil
 	case *cliRunner:
 		return t.agent.Ping() == nil
 	case *subprocessRunner:

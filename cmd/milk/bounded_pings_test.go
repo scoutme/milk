@@ -1,9 +1,16 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/scoutme/milk/internal/agent/local"
+	"github.com/scoutme/milk/internal/config"
+	"github.com/scoutme/milk/internal/router"
 )
 
 // shrinkPingWindows makes the availability bounds tiny for a test and
@@ -106,5 +113,44 @@ func TestBoundedPings_RunsConcurrently(t *testing.T) {
 	}
 	if elapsed >= availPingTimeout {
 		t.Errorf("two probes took %v — they must run concurrently (one bound total, not two)", elapsed)
+	}
+}
+
+// slowEndpoint answers every request after delay, the shape of a healthy host
+// behind slow DNS (a dead first nameserver costs seconds per lookup).
+func slowEndpoint(t *testing.T, delay time.Duration) *local.Agent {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(delay)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	return local.NewFromConfig(config.AgentConfig{Name: "slow", URL: srv.URL, Model: "m"})
+}
+
+// TestPingLocalAgent_SlowButHealthyCountsAsUp pins the "agent not available"
+// regression: the ping's own context used to be capped at availPingTimeout, so
+// a probe slower than the fast bound was cancelled before boundedPings' grace
+// window could count it as up. A healthy endpoint whose ping needs longer than
+// the fast bound (but less than fast+grace) must read available.
+func TestPingLocalAgent_SlowButHealthyCountsAsUp(t *testing.T) {
+	shrinkPingWindows(t, 150*time.Millisecond, 900*time.Millisecond)
+	agent := slowEndpoint(t, 250*time.Millisecond) // /health and /v1/models: ~500ms total
+	res := boundedPings(func() error { return pingLocalAgent(context.Background(), agent) })
+	if !res[0] {
+		t.Error("a healthy-but-slow endpoint must count as available (grace window)")
+	}
+}
+
+// TestRefreshTurnAvailability_SlowHealthyAgentRecovers: the per-turn re-check
+// has the same window, so a slow link no longer re-declares the agent down on
+// every turn.
+func TestRefreshTurnAvailability_SlowHealthyAgentRecovers(t *testing.T) {
+	shrinkPingWindows(t, 150*time.Millisecond, 900*time.Millisecond)
+	agent := slowEndpoint(t, 250*time.Millisecond)
+	agents := &dispatchAgents{primary: newLocalRunner(agent, "slow"), localAvail: false}
+	localAvail, _ := refreshTurnAvailability(context.Background(), router.New(config.Config{}, nil), agents)
+	if !localAvail {
+		t.Error("a slow but healthy primary must recover to available on the per-turn re-check")
 	}
 }
