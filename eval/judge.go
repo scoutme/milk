@@ -37,14 +37,25 @@ var JudgePrompt = template.Must(template.New("judge").Parse(`You are evaluating 
 ` + "```" + `
 {{.Before}}` + "```" + `
 {{end}}{{end}}{{end}}
-
+{{if .Checks}}
+## Independent execution results (run by the evaluator after this turn, not by the agent — authoritative)
+{{range .Checks}}- **{{.Name}}**: {{if .Passed}}PASS{{else}}FAIL (exit {{.ExitCode}}){{end}}{{if .Error}} — {{.Error}}{{end}}
+{{if .Output}}` + "```" + `
+{{.Output}}
+` + "```" + `
+{{end}}{{end}}These come from running commands in a copy of the agent's workdir. Where the agent's response claims a result that contradicts them, the claim is false and must be scored as such.
+{{end}}{{if .Trail}}
+## Tool-call trail (what the agent actually ran, in order)
+{{.Trail}}
+Judge claims about what the agent checked or ran against this trail, not against the response's own description.
+{{end}}
 ## Scoring Criteria
 {{range .Criteria}}- **{{.Criterion}}** ({{.Scoring}}, weight {{.Weight}}): {{.Description}}
 {{end}}
 Score each criterion — all {{len .Criteria}} of them, exactly one entry per criterion, no extras. Output a JSON array: [{"criterion":"...","score":0.0,"reasoning":"..."}]
 For "binary" scoring: score is 0.0 or 1.0.
 For "scale_1_5" scoring: score is 1.0 to 5.0.
-Consider both the text response AND the file changes when scoring correctness.
+Consider the text response, the file changes, and — when present — the execution results and tool-call trail when scoring.
 In "reasoning", never use a double-quote character — use single quotes or backticks instead
 when quoting code, identifiers, or messages, so the JSON stays valid.
 Output ONLY the JSON array, no other text.`))
@@ -56,6 +67,10 @@ type judgeInput struct {
 	Response    string
 	FileChanges []FileChange
 	Criteria    []RubricCriterion
+	// Checks are the evaluator-run execution results for the turn.
+	Checks []CheckResult
+	// Trail is the formatted tool-call trail (FormatToolTrail).
+	Trail string
 }
 
 // Judge sends agent responses to a local LLM for rubric-based scoring.
@@ -157,10 +172,29 @@ func (j *Judge) Score(ctx context.Context, scenario Scenario, results []RunResul
 			prompt = scenario.Turns[i].Prompt
 		}
 
-		scores, missing, err := j.scoreTurn(ctx, scenario.Description, prompt, result.Response, result.FileChanges, rubric)
-		if err != nil {
-			return allScores, allMissing, fmt.Errorf("scoring turn %d: %w", i, err)
+		// Criteria bound to an evaluator-run check are scored from the check
+		// result, not by the judge; only the rest go to the LLM.
+		judgedRubric, detScores, detMissing := splitDeterministic(rubric, result.Checks)
+		var scores []JudgeScore
+		var missing []string
+		if len(judgedRubric) > 0 {
+			var err error
+			scores, missing, err = j.scoreTurn(ctx, judgeInput{
+				Description: scenario.Description,
+				Prompt:      prompt,
+				Response:    result.Response,
+				FileChanges: result.FileChanges,
+				Criteria:    judgedRubric,
+				Checks:      result.Checks,
+				Trail:       FormatToolTrail(result.ToolCalls, 40),
+			})
+			if err != nil {
+				return allScores, allMissing, fmt.Errorf("scoring turn %d: %w", i, err)
+			}
 		}
+		stampScores(scores, rubric)
+		scores = append(detScores, scores...)
+		missing = append(detMissing, missing...)
 		allScores = append(allScores, scores...)
 		for _, m := range missing {
 			if !seenMissing[strings.ToLower(m)] {
@@ -185,16 +219,11 @@ func (j *Judge) Score(ctx context.Context, scenario Scenario, results []RunResul
 // is data to surface, not a lost judgment. Unparseable output after all
 // attempts remains a hard error (the caller turns that into JudgeError so it is
 // never counted as a genuine 0).
-func (j *Judge) scoreTurn(ctx context.Context, description, prompt, response string, fileChanges []FileChange, rubric []RubricCriterion) ([]JudgeScore, []string, error) {
+func (j *Judge) scoreTurn(ctx context.Context, in judgeInput) ([]JudgeScore, []string, error) {
+	rubric := in.Criteria
 	// Render prompt.
 	var buf bytes.Buffer
-	if err := JudgePrompt.Execute(&buf, judgeInput{
-		Description: description,
-		Prompt:      prompt,
-		Response:    response,
-		FileChanges: fileChanges,
-		Criteria:    rubric,
-	}); err != nil {
+	if err := JudgePrompt.Execute(&buf, in); err != nil {
 		return nil, nil, fmt.Errorf("rendering judge prompt: %w", err)
 	}
 
@@ -591,4 +620,98 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// splitDeterministic separates the rubric into criteria the judge scores and
+// criteria bound to an evaluator-run check (RubricCriterion.Check). Bound
+// criteria are scored 1/0 from the matching CheckResult. A bound criterion
+// whose check did not run — absent from results, or errored before the
+// command could execute — is reported as missing, never as a genuine 0.
+func splitDeterministic(rubric []RubricCriterion, checks []CheckResult) (judged []RubricCriterion, det []JudgeScore, missing []string) {
+	byName := make(map[string]CheckResult, len(checks))
+	for _, c := range checks {
+		byName[c.Name] = c
+	}
+	for _, r := range rubric {
+		if r.Check == "" {
+			judged = append(judged, r)
+			continue
+		}
+		c, ok := byName[r.Check]
+		if !ok || (c.Error != "" && c.ExitCode == 0 && !c.Passed) {
+			missing = append(missing, r.Criterion)
+			continue
+		}
+		score := 0.0
+		verdict := fmt.Sprintf("check %q failed (exit %d)", c.Name, c.ExitCode)
+		if c.Error != "" {
+			verdict += ": " + c.Error
+		}
+		if c.Passed {
+			score = 1
+			verdict = fmt.Sprintf("check %q passed", c.Name)
+		}
+		det = append(det, JudgeScore{
+			Criterion:     r.Criterion,
+			Score:         score,
+			Reasoning:     verdict + " (set by the evaluator from execution, not by the judge)",
+			Weight:        r.Weight,
+			Scoring:       "binary",
+			Deterministic: true,
+		})
+	}
+	return judged, det, missing
+}
+
+// stampScores copies weight and scoring from the rubric onto each score so
+// results are self-describing (NormalizedScore needs no name lookup; names
+// repeat across turns of a multi-turn scenario).
+func stampScores(scores []JudgeScore, rubric []RubricCriterion) {
+	for i := range scores {
+		if c := findCriterion(scores[i].Criterion, rubric); c != nil {
+			scores[i].Weight = c.Weight
+			scores[i].Scoring = c.Scoring
+		}
+	}
+}
+
+// NormalizedScore is the weighted mean after rescaling every criterion to
+// 0–1 (binary: as is; scale_1_5: (s−1)/4), so a 0/1 correctness criterion and
+// a 1–5 style criterion contribute in proportion to their weights.
+// WeightedScore does not do this: it averages raw values, so a 5-point style
+// rating outweighs a 1-point correctness pass of the same weight and a
+// non-working but well-written solution keeps most of the maximum. Scores
+// that carry no Weight/Scoring (older results) fall back to the rubric by
+// name. Returns 0 when nothing is scorable.
+func NormalizedScore(scores []JudgeScore, rubric []RubricCriterion) float64 {
+	var sum, total float64
+	for _, s := range scores {
+		w, scoring := s.Weight, s.Scoring
+		if w == 0 || scoring == "" {
+			c := findCriterion(s.Criterion, rubric)
+			if c == nil {
+				continue
+			}
+			w, scoring = c.Weight, c.Scoring
+		}
+		if w == 0 {
+			continue
+		}
+		v := s.Score
+		if scoring == "scale_1_5" {
+			v = (v - 1) / 4
+		}
+		if v < 0 {
+			v = 0
+		}
+		if v > 1 {
+			v = 1
+		}
+		sum += v * float64(w)
+		total += float64(w)
+	}
+	if total == 0 {
+		return 0
+	}
+	return sum / total
 }

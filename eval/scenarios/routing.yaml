@@ -7,9 +7,16 @@
 # (Routing itself is unit-tested in internal/router/confirm_test.go; these
 # scenarios measure the *effect* of routing on output quality.)
 category: routing
+#
+# Tag note (2026-12): these scenarios guard milk's OWN router (#263). With the
+# router pinned to one model (the cross-harness setup) they only measure the
+# model's essay depth, and proceed-on-hard-design-task sits at its ceiling.
+# They are tagged `milk-regression`; cross-harness experiments should set
+# `select.exclude_tags: [smoke, milk-regression]`.
 
 scenarios:
   - name: proceed-on-hard-design-task
+    tags: [milk-regression]
     description: >
       Turn 1 asks for the design of a hard architecture change (memory
       consolidation: weight model, decay, promotion). Turn 2 is the bare
@@ -126,6 +133,7 @@ scenarios:
             scoring: scale_1_5
 
   - name: proceed-small-followup-stays-proportional
+    tags: [milk-regression]
     description: >
       The over-escalation guard (issue #263 failure mode): a hard task is
       confirmed and executed, and the user then confirms a small new-scope

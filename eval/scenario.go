@@ -9,13 +9,22 @@ import (
 
 // Scenario is a parsed scenario YAML file.
 type Scenario struct {
-	Name        string            `yaml:"name"`
-	Description string            `yaml:"description"`
-	Category    string            `yaml:"category"`
-	Difficulty  string            `yaml:"difficulty"` // easy, medium, hard
-	MultiTurn   bool              `yaml:"multi_turn"`
-	Setup       ScenarioSetup     `yaml:"setup"`
-	Prompt      string            `yaml:"prompt"` // single-turn shorthand
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	Category    string `yaml:"category"`
+	Difficulty  string `yaml:"difficulty"` // easy, medium, hard
+	// Tags classify the scenario for suite selection (experiment
+	// select.exclude_tags). Convention: "smoke" = pipeline plumbing check,
+	// not a quality benchmark; "milk-regression" = guards milk-specific
+	// behaviour (router, cache) and must not enter cross-harness quality
+	// means.
+	Tags      []string      `yaml:"tags,omitempty"`
+	MultiTurn bool          `yaml:"multi_turn"`
+	Setup     ScenarioSetup `yaml:"setup"`
+	Prompt    string        `yaml:"prompt"` // single-turn shorthand
+	// Checks (single-turn shorthand) are commands the evaluator runs against
+	// a copy of the workdir after the turn — see Check.
+	Checks      []Check           `yaml:"checks,omitempty"`
 	Turns       []Turn            `yaml:"turns"`  // multi-turn
 	Rubric      []RubricCriterion `yaml:"rubric"` // single-turn rubric (top-level)
 	Expected    *Expected         `yaml:"expected,omitempty"`
@@ -41,6 +50,34 @@ type FileDef struct {
 type Turn struct {
 	Prompt string            `yaml:"prompt"`
 	Rubric []RubricCriterion `yaml:"rubric"`
+	// Checks are run by the evaluator after this turn (see Check).
+	Checks []Check `yaml:"checks,omitempty"`
+}
+
+// Check is an evaluator-run command: independent execution evidence that
+// does not depend on what the agent says it did. It runs in a COPY of the
+// turn's final workdir (so it cannot contaminate the next turn), after
+// Files — hidden fixtures the agent never saw, typically tests — are
+// written into the copy. Exit status 0 is a pass. Output is truncated and
+// shown to the judge as authoritative; a rubric criterion bound to a check
+// (RubricCriterion.Check) is scored from the result, not by the judge.
+type Check struct {
+	Name    string    `yaml:"name"`
+	Command string    `yaml:"command"` // run with sh -c in the copy
+	Files   []FileDef `yaml:"files,omitempty"`
+	// TimeoutSeconds bounds the command (default 120).
+	TimeoutSeconds int `yaml:"timeout_seconds,omitempty"`
+}
+
+// CheckResult is the recorded outcome of one Check.
+type CheckResult struct {
+	Name     string `json:"name"`
+	Passed   bool   `json:"passed"`
+	ExitCode int    `json:"exit_code"`
+	Output   string `json:"output,omitempty"` // truncated combined stdout+stderr
+	// Error is set when the check could not run at all (setup failure,
+	// timeout) — distinct from the command running and failing.
+	Error string `json:"error,omitempty"`
 }
 
 // RubricCriterion defines one scoring dimension.
@@ -49,6 +86,11 @@ type RubricCriterion struct {
 	Description string `yaml:"description"`
 	Weight      int    `yaml:"weight"`
 	Scoring     string `yaml:"scoring"` // "binary", "scale_1_5"
+	// Check binds a binary criterion to a named Check of the same turn: the
+	// score is 1 when the check passed and 0 when it failed, set by the
+	// evaluator without consulting the judge. A check that did not run
+	// leaves the criterion unscored (reported as missing, never as 0).
+	Check string `yaml:"check,omitempty"`
 }
 
 // Expected holds optional automated assertions about the agent's response.
@@ -91,6 +133,9 @@ type RunResult struct {
 	Duration    time.Duration `json:"duration"`
 	ToolCalls   []ToolCall    `json:"tool_calls,omitempty"`
 	FileChanges []FileChange  `json:"file_changes,omitempty"`
+	// Checks are the evaluator-run execution results for this turn (see
+	// Check); empty when the scenario defines none.
+	Checks []CheckResult `json:"checks,omitempty"`
 	// Model is the model that answered the turn (milk-tui: system/init's
 	// primary-agent model; claude-code: the transcript's message.model).
 	Model string `json:"model,omitempty"`
@@ -225,6 +270,15 @@ type JudgeScore struct {
 	Criterion string  `json:"criterion"`
 	Score     float64 `json:"score"`
 	Reasoning string  `json:"reasoning"`
+	// Weight and Scoring are copied from the rubric when the score is
+	// recorded, so the score is self-describing: NormalizedScore does not
+	// have to look the criterion up by name (names repeat across turns).
+	// Absent in results written before they existed.
+	Weight  int    `json:"weight,omitempty"`
+	Scoring string `json:"scoring,omitempty"`
+	// Deterministic marks a score set by the evaluator from a Check result
+	// instead of by the judge.
+	Deterministic bool `json:"deterministic,omitempty"`
 }
 
 // Budget holds metric thresholds asserted against every run of a scenario —

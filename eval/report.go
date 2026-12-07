@@ -31,7 +31,11 @@ type AgentResult struct {
 	RunResults    []RunResult  `json:"run_results"`
 	Scores        []JudgeScore `json:"scores"`
 	WeightedScore float64      `json:"weighted_score"`
-	Cache         CacheMetrics `json:"cache"`
+	// NormalizedScore is the weighted mean with every criterion rescaled to
+	// 0–1 (see NormalizedScore). Prefer it over WeightedScore for comparing
+	// agents: WeightedScore averages raw 0–1 and 1–5 values together.
+	NormalizedScore float64      `json:"normalized_score"`
+	Cache           CacheMetrics `json:"cache"`
 	// BudgetResult is the pass/fail outcome of the effective budget for this
 	// scenario/agent run (nil when no budget applies).
 	BudgetResult *BudgetResult `json:"budget,omitempty"`
@@ -297,6 +301,7 @@ func buildRepetitionReport(scenarioResults []ScenarioResult, agentNames []string
 
 		type sample struct {
 			scores  []float64
+			norms   []float64
 			inputs  []float64
 			outputs []float64
 			tools   []float64
@@ -317,6 +322,7 @@ func buildRepetitionReport(scenarioResults []ScenarioResult, agentNames []string
 				s := samples[an]
 				if ar.judged() {
 					s.scores = append(s.scores, ar.WeightedScore)
+					s.norms = append(s.norms, ar.NormalizedScore)
 				}
 				var in, out int64
 				var tools int
@@ -350,6 +356,8 @@ func buildRepetitionReport(scenarioResults []ScenarioResult, agentNames []string
 		}
 		meanSDRow("Weighted score", func(s *sample) []float64 { return s.scores },
 			func(v float64) string { return fmt.Sprintf("%.1f", v) })
+		meanSDRow("Normalized (0-1)", func(s *sample) []float64 { return s.norms },
+			func(v float64) string { return fmt.Sprintf("%.2f", v) })
 		meanSDRow("Tokens in", func(s *sample) []float64 { return s.inputs },
 			func(v float64) string { return formatInt(int64(v)) })
 		meanSDRow("Tokens out", func(s *sample) []float64 { return s.outputs },
@@ -1245,11 +1253,13 @@ type JSONAgentResult struct {
 	RunResults    []JSONRunResult `json:"run_results"`
 	Scores        []JudgeScore    `json:"scores"`
 	WeightedScore float64         `json:"weighted_score"`
-	Cache         CacheMetrics    `json:"cache"`
-	TotalTokens   int64           `json:"total_tokens"`
-	TotalCostUSD  float64         `json:"total_cost_usd"`
-	DurationSec   float64         `json:"duration_sec"`
-	ToolCalls     int             `json:"tool_calls"`
+	// NormalizedScore mirrors AgentResult.NormalizedScore (0–1 rescaled).
+	NormalizedScore float64      `json:"normalized_score"`
+	Cache           CacheMetrics `json:"cache"`
+	TotalTokens     int64        `json:"total_tokens"`
+	TotalCostUSD    float64      `json:"total_cost_usd"`
+	DurationSec     float64      `json:"duration_sec"`
+	ToolCalls       int          `json:"tool_calls"`
 	// Budget is the run's metric-budget verdict (null when no budget applied).
 	Budget *BudgetResult `json:"budget,omitempty"`
 	// JudgeError mirrors AgentResult.JudgeError — non-empty means WeightedScore
@@ -1347,6 +1357,7 @@ func GenerateJSON(scenarioResults []ScenarioResult) []byte {
 				Scores:          ar.Scores,
 				MissingCriteria: ar.MissingCriteria,
 				WeightedScore:   ar.WeightedScore,
+				NormalizedScore: ar.NormalizedScore,
 				Cache:           ar.Cache,
 				Budget:          ar.BudgetResult,
 				JudgeError:      ar.JudgeError,

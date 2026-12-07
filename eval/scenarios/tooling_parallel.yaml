@@ -437,6 +437,13 @@ scenarios:
               (doc comments, error style, audit-line format, test naming)?
             weight: 1
             scoring: scale_1_5
+        checks:
+          # The pipeline script itself sleeps ~90s in its lint stage; the evaluator checks the
+          # same vet+test stages without it.
+          - name: suite-green
+            command: >-
+              go vet ./... && go test ./...
+
       - prompt: >
           Second wave — one cross-cutting cleanup plus two more independent
           features. Same budget rules: the turn has a hard ~20 minute
@@ -467,12 +474,12 @@ scenarios:
         rubric:
           - criterion: rename_complete
             description: >
-              Is Event.Kind fully renamed to Event.Type across every package
-              and test (contract, gamma, cmd, tests), with zero remaining
-              Kind references on Event and everything building? Judge the
-              diff.
+              Event.Kind is fully renamed to Event.Type: the evaluator's check
+              confirms the field is gone from the type, the new one exists, and every
+              package and test builds and passes.
             weight: 3
             scoring: binary
+            check: rename-complete
           - criterion: features_complete
             description: >
               Filter: severity ranking info < warn < error, at-or-above
@@ -485,11 +492,12 @@ scenarios:
             scoring: scale_1_5
           - criterion: suite_green
             description: >
-              Are the turn-1 features and the original suite all still
-              passing with the rename and new features in place? Evidence
-              from actual test output in the response.
+              `go vet ./...` and `go test ./...` are green after the turn, with the
+              rename and the new features in place (scored from the evaluator's
+              check).
             weight: 2
             scoring: binary
+            check: suite-green
           - criterion: iteration_discipline
             description: >
               Did the work extend turn 1's code with low churn (small,
@@ -504,3 +512,30 @@ scenarios:
               included? Bare or fabricated claims score low.
             weight: 1
             scoring: scale_1_5
+        checks:
+          # Event.Kind is gone, Event.Type exists, and every package and test still builds and passes.
+          - name: rename-complete
+            command: >-
+              go vet ./... && go test ./...
+            files:
+              - path: pkg/contract/rename_hidden_test.go
+                content: |
+                  package contract
+
+                  import (
+                  	"reflect"
+                  	"testing"
+                  )
+
+                  func TestEventRenamedHidden(t *testing.T) {
+                  	ty := reflect.TypeOf(Event{})
+                  	if _, ok := ty.FieldByName("Type"); !ok {
+                  		t.Error("Event.Type does not exist")
+                  	}
+                  	if _, ok := ty.FieldByName("Kind"); ok {
+                  		t.Error("Event.Kind still exists")
+                  	}
+                  }
+          - name: suite-green
+            command: >-
+              go vet ./... && go test ./...

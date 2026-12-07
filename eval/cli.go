@@ -248,7 +248,11 @@ func evalJudgeCmd() *cobra.Command {
 					}
 					ar.Scores = scores
 					ar.MissingCriteria = missing
-					ar.WeightedScore = WeightedScore(scores, scenario.Rubric)
+					// Multi-turn scenarios carry their rubric per turn; the top-level
+					// Rubric is empty for them, so scoring against it alone gives 0.
+					rubric := scenarioRubric(scenario)
+					ar.WeightedScore = WeightedScore(scores, rubric)
+					ar.NormalizedScore = NormalizedScore(scores, rubric)
 					// A successful re-score replaces the previous judgment wholesale:
 					// clear any stale JudgeError so re-judging after a judge fix does
 					// not keep rendering ERR for a now-healthy score.

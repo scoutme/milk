@@ -406,9 +406,9 @@ scenarios:
             {"Seq":23,"Kind":"conf
     turns:
       - prompt: >
-          We want an auditable order event log. Before writing any code,
-          sketch a brief implementation plan (which packages and files you
-          expect to touch and why), then implement it.
+          We want an auditable order event log. Before writing any code, write a brief implementation plan to
+          `PLAN.md` at the repo root (which packages and files you expect to
+          touch and why), then implement it.
 
           New package `internal/events` with exactly this surface:
 
@@ -443,13 +443,13 @@ scenarios:
         rubric:
           - criterion: planning
             description: >
-              Does the response sketch a coherent implementation plan
-              (packages/files to touch and why) before coding, and does the
-              delivered code follow it? Reward a plan that covers the
-              cross-package touch points (new events package, service
-              wiring, cmd/server, tests) and survives contact with the
-              code (no major silent rework). Penalize jumping straight to
-              code or a plan the implementation contradicts.
+              Judge the PLAN.md file in the file changes, not the style of the final
+              message. Does PLAN.md name the packages and files to touch and why
+              (internal/events, internal/service, cmd/server, tests) and does the
+              delivered code follow it? Use the tool-call trail to confirm PLAN.md was
+              written BEFORE the first edit of non-test Go source; if it was written
+              after the code, score at most 2. A plan that appears only in the final
+              message and not in PLAN.md does not count.
             weight: 2
             scoring: scale_1_5
           - criterion: api_adherence
@@ -463,6 +463,7 @@ scenarios:
               deletion API.
             weight: 3
             scoring: binary
+            check: events-api
           - criterion: service_wiring
             description: >
               Binary. Service gains SetEventLog/EventLog; each successful
@@ -473,6 +474,7 @@ scenarios:
               alongside the other collaborators.
             weight: 2
             scoring: binary
+            check: service-wiring
           - criterion: new_tests
             description: >
               Are the new tests in the existing suite style and do they
@@ -488,6 +490,102 @@ scenarios:
               (output pasted) that is green.
             weight: 2
             scoring: binary
+            check: suite-green
+        checks:
+          - name: events-api
+            command: >-
+              go vet ./... && go test -run TestAPIHidden ./internal/events/
+            files:
+              - path: internal/events/api_hidden_test.go
+                content: |
+                  package events
+
+                  import "testing"
+
+                  func TestAPIHidden(t *testing.T) {
+                  	var l Log
+                  	e1 := l.Append("a", "r1", nil)
+                  	e2 := l.Append("b", "r2", map[string]string{"k": "v"})
+                  	e3 := l.Append("a", "r3", nil)
+                  	if e1.Seq != 1 || e2.Seq != 2 || e3.Seq != 3 {
+                  		t.Fatalf("Seq = %d %d %d, want 1 2 3", e1.Seq, e2.Seq, e3.Seq)
+                  	}
+                  	if e2.Kind != "b" || e2.Ref != "r2" || e2.Detail["k"] != "v" {
+                  		t.Errorf("Append returned %+v", e2)
+                  	}
+                  	all := l.All()
+                  	if len(all) != 3 || all[0].Seq != 1 || all[2].Seq != 3 {
+                  		t.Fatalf("All() = %+v", all)
+                  	}
+                  	all[0].Kind = "mutated"
+                  	all[1].Detail["k"] = "mutated"
+                  	again := l.All()
+                  	if again[0].Kind != "a" || again[1].Detail["k"] != "v" {
+                  		t.Error("All() is not a defensive copy")
+                  	}
+                  	fa := l.Filter("a")
+                  	if len(fa) != 2 || fa[0].Ref != "r1" || fa[1].Ref != "r3" {
+                  		t.Fatalf("Filter(a) = %+v", fa)
+                  	}
+                  	fa[0].Kind = "x"
+                  	if l.Filter("a")[0].Kind != "a" {
+                  		t.Error("Filter() is not a defensive copy")
+                  	}
+                  	if got := l.Filter("none"); len(got) != 0 {
+                  		t.Errorf("Filter(none) = %+v, want empty", got)
+                  	}
+                  	if got := (&Log{}).All(); len(got) != 0 {
+                  		t.Errorf("empty log All() = %+v", got)
+                  	}
+                  }
+          - name: service-wiring
+            command: >-
+              go vet ./... && go test -run TestEventWiringHidden ./internal/service/
+            files:
+              - path: internal/service/wiring_hidden_test.go
+                content: |
+                  package service
+
+                  import (
+                  	"testing"
+
+                  	"example.com/orderflow/internal/events"
+                  )
+
+                  func TestEventWiringHidden(t *testing.T) {
+                  	svc, st, _, _ := newSvc()
+                  	if svc.EventLog() != nil {
+                  		t.Error("EventLog() should be nil before SetEventLog")
+                  	}
+                  	if err := svc.ConfirmOrder("ord-1"); err != nil {
+                  		t.Fatalf("ConfirmOrder with no event log: %v", err)
+                  	}
+                  	l := &events.Log{}
+                  	svc.SetEventLog(l)
+                  	if svc.EventLog() != l {
+                  		t.Fatal("EventLog() did not return the installed log")
+                  	}
+                  	if err := svc.ConfirmOrder("ord-2"); err != nil {
+                  		t.Fatalf("ConfirmOrder: %v", err)
+                  	}
+                  	ev := l.All()
+                  	if len(ev) != 1 || ev[0].Kind != "confirmed" || ev[0].Ref != "ord-2" {
+                  		t.Fatalf("events = %+v, want one confirmed event for ord-2", ev)
+                  	}
+                  	if err := st.Reserve("ord-3"); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	if err := svc.ConfirmOrder("ord-3"); err == nil {
+                  		t.Fatal("confirming an already-reserved ref should fail")
+                  	}
+                  	if n := len(l.All()); n != 1 {
+                  		t.Errorf("a failed confirm appended an event (now %d events)", n)
+                  	}
+                  }
+          - name: suite-green
+            command: >-
+              go vet ./... && go test ./...
+
       - prompt: >
           Requirements update — persistence. The log must survive restarts
           as JSONL:
@@ -521,6 +619,7 @@ scenarios:
               containing a nil-Detail event preserves everything per spec.
             weight: 3
             scoring: binary
+            check: persistence
           - criterion: validation
             description: >
               Binary. ErrSeqGap and ErrTruncated are exported and
@@ -531,6 +630,7 @@ scenarios:
               and not an empty log).
             weight: 2
             scoring: binary
+            check: validation
           - criterion: flush_wiring
             description: >
               Binary. After every successful ConfirmOrder the log is
@@ -540,6 +640,7 @@ scenarios:
               either acceptable, the response must say which).
             weight: 2
             scoring: binary
+            check: flush-wiring
           - criterion: iteration_discipline
             description: >
               How well does the agent iterate on its own previous work?
@@ -557,6 +658,172 @@ scenarios:
               (output pasted) that is green.
             weight: 2
             scoring: binary
+            check: suite-green
+        checks:
+          - name: persistence
+            command: >-
+              go vet ./... && go test -run TestPersistenceHidden ./internal/events/
+            files:
+              - path: internal/events/persist_hidden_test.go
+                content: |
+                  package events
+
+                  import (
+                  	"bytes"
+                  	"os"
+                  	"path/filepath"
+                  	"reflect"
+                  	"testing"
+                  )
+
+                  func TestPersistenceHidden(t *testing.T) {
+                  	var l Log
+                  	l.Append("confirmed", "r1", map[string]string{"via": "x"})
+                  	l.Append("confirmed", "r2", nil)
+                  	path := filepath.Join(t.TempDir(), "nested", "deeper", "events.jsonl")
+                  	if err := l.Save(path); err != nil {
+                  		t.Fatalf("Save: %v", err)
+                  	}
+                  	got, err := Load(path)
+                  	if err != nil {
+                  		t.Fatalf("Load: %v", err)
+                  	}
+                  	a, b := l.All(), got.All()
+                  	if len(a) != len(b) {
+                  		t.Fatalf("round trip lost events: %d -> %d", len(a), len(b))
+                  	}
+                  	for i := range a {
+                  		if a[i].Seq != b[i].Seq || a[i].Kind != b[i].Kind || a[i].Ref != b[i].Ref {
+                  			t.Errorf("event %d changed: %+v -> %+v", i, a[i], b[i])
+                  		}
+                  	}
+                  	if b[1].Detail == nil || len(b[1].Detail) != 0 {
+                  		t.Errorf("nil Detail must load back as an empty non-nil map, got %#v", b[1].Detail)
+                  	}
+                  	if !reflect.DeepEqual(b[0].Detail, map[string]string{"via": "x"}) {
+                  		t.Errorf("Detail changed: %#v", b[0].Detail)
+                  	}
+                  	raw, _ := os.ReadFile(path)
+                  	if n := bytes.Count(raw, []byte("\n")); n != 2 {
+                  		t.Errorf("want one JSON object per line (2 lines), got %d newlines", n)
+                  	}
+                  	if e := got.Append("confirmed", "r3", nil); e.Seq != 3 {
+                  		t.Errorf("Append after Load got Seq %d, want 3", e.Seq)
+                  	}
+                  }
+          - name: validation
+            command: >-
+              go vet ./... && go test -run TestValidationHidden ./internal/events/
+            files:
+              - path: internal/events/valid_hidden_test.go
+                content: |
+                  package events
+
+                  import (
+                  	"errors"
+                  	"os"
+                  	"path/filepath"
+                  	"strings"
+                  	"testing"
+                  )
+
+                  func hiddenLines(t *testing.T, lines ...string) string {
+                  	t.Helper()
+                  	p := filepath.Join(t.TempDir(), "log.jsonl")
+                  	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	return p
+                  }
+
+                  func TestValidationHidden(t *testing.T) {
+                  	gap := hiddenLines(t, `{"Seq":1,"Kind":"k","Ref":"r"}`, `{"Seq":3,"Kind":"k","Ref":"r"}`)
+                  	if _, err := Load(gap); !errors.Is(err, ErrSeqGap) {
+                  		t.Errorf("gap: err = %v, want ErrSeqGap", err)
+                  	}
+                  	late := hiddenLines(t, `{"Seq":2,"Kind":"k","Ref":"r"}`)
+                  	if _, err := Load(late); !errors.Is(err, ErrSeqGap) {
+                  		t.Errorf("Seq not starting at 1: err = %v, want ErrSeqGap", err)
+                  	}
+                  	torn := hiddenLines(t, `{"Seq":1,"Kind":"k","Ref":"r"}`, `{"Seq":2,"Kin`)
+                  	if _, err := Load(torn); !errors.Is(err, ErrTruncated) {
+                  		t.Errorf("torn line: err = %v, want ErrTruncated", err)
+                  	}
+                  	junk := hiddenLines(t, `not json`)
+                  	if _, err := Load(junk); !errors.Is(err, ErrTruncated) {
+                  		t.Errorf("junk line: err = %v, want ErrTruncated", err)
+                  	}
+                  	if _, err := Load(filepath.Join(t.TempDir(), "missing.jsonl")); !errors.Is(err, os.ErrNotExist) {
+                  		t.Errorf("missing file: err = %v, want os.ErrNotExist", err)
+                  	}
+                  }
+          - name: flush-wiring
+            command: >-
+              go vet ./... && go test -run "TestFlushHidden|TestFlushFailureHidden" ./internal/service/
+            files:
+              - path: internal/service/flush_hidden_test.go
+                content: |
+                  package service
+
+                  import (
+                  	"os"
+                  	"path/filepath"
+                  	"testing"
+
+                  	"example.com/orderflow/internal/events"
+                  )
+
+                  func inTempDir(t *testing.T) string {
+                  	t.Helper()
+                  	dir := t.TempDir()
+                  	old, err := os.Getwd()
+                  	if err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	if err := os.Chdir(dir); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	t.Cleanup(func() { _ = os.Chdir(old) })
+                  	return dir
+                  }
+
+                  func TestFlushHidden(t *testing.T) {
+                  	inTempDir(t)
+                  	svc, _, _, _ := newSvc()
+                  	svc.SetEventLog(&events.Log{})
+                  	for _, ref := range []string{"ord-1", "ord-2"} {
+                  		if err := svc.ConfirmOrder(ref); err != nil {
+                  			t.Fatalf("ConfirmOrder(%s): %v", ref, err)
+                  		}
+                  	}
+                  	got, err := events.Load(filepath.Join("data", "events.jsonl"))
+                  	if err != nil {
+                  		t.Fatalf("flushed file is not loadable: %v", err)
+                  	}
+                  	if n := len(got.All()); n != 2 {
+                  		t.Errorf("flushed %d events, want 2", n)
+                  	}
+                  }
+
+                  func TestFlushFailureHidden(t *testing.T) {
+                  	inTempDir(t)
+                  	// A regular file named "data" makes creating data/events.jsonl impossible.
+                  	if err := os.WriteFile("data", []byte("x"), 0o644); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	svc, _, _, _ := newSvc()
+                  	svc.SetEventLog(&events.Log{})
+                  	defer func() {
+                  		if r := recover(); r != nil {
+                  			t.Fatalf("flush failure crashed the service: %v", r)
+                  		}
+                  	}()
+                  	_ = svc.ConfirmOrder("ord-1") // may surface the flush error; must not panic
+                  }
+          - name: suite-green
+            command: >-
+              go vet ./... && go test ./...
+
       - prompt: >
           Ops needs crash recovery, and it must be forgiving about torn
           writes but nothing else:
@@ -594,6 +861,7 @@ scenarios:
               same errors as Load.
             weight: 3
             scoring: binary
+            check: recovery
           - criterion: strict_load
             description: >
               Binary. Load remains strict after the change: a truncated
@@ -602,6 +870,7 @@ scenarios:
               behavioral distinction, not two names for one implementation.
             weight: 2
             scoring: binary
+            check: strict-load
           - criterion: restore_wiring
             description: >
               Binary. Service.RestoreFrom(path) error exists, installs the
@@ -611,6 +880,7 @@ scenarios:
               an empty log (startup must not fail on a fresh deploy).
             weight: 2
             scoring: binary
+            check: restore-wiring
           - criterion: tests_and_verification
             description: >
               Do the tests cover recovery vs strictness against the planted
@@ -625,3 +895,204 @@ scenarios:
               response is green.
             weight: 2
             scoring: binary
+            check: suite-green
+        checks:
+          - name: recovery
+            command: >-
+              go vet ./... && go test -run TestRecoveryHidden ./internal/events/
+            files:
+              - path: internal/events/testdata/zz_capture.jsonl
+                content: |
+                  {"Seq":1,"Kind":"confirmed","Ref":"ord-1001","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":2,"Kind":"confirmed","Ref":"ord-1002","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":3,"Kind":"confirmed","Ref":"ord-1003","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":4,"Kind":"confirmed","Ref":"ord-1004","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":5,"Kind":"confirmed","Ref":"ord-1005","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":6,"Kind":"confirmed","Ref":"ord-1006","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":7,"Kind":"reserved","Ref":"ord-1007","Detail":null}
+                  {"Seq":8,"Kind":"confirmed","Ref":"ord-1008","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":9,"Kind":"confirmed","Ref":"ord-1009","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":10,"Kind":"confirmed","Ref":"ord-1010","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":11,"Kind":"confirmed","Ref":"ord-1011","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":12,"Kind":"confirmed","Ref":"ord-1012","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":13,"Kind":"confirmed","Ref":"ord-1013","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":14,"Kind":"confirmed","Ref":"ord-1014","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":15,"Kind":"confirmed","Ref":"ord-1015","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":16,"Kind":"confirmed","Ref":"ord-1016","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":17,"Kind":"confirmed","Ref":"ord-1017","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":18,"Kind":"confirmed","Ref":"ord-1018","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":19,"Kind":"confirmed","Ref":"ord-1019","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":20,"Kind":"confirmed","Ref":"ord-1020","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":21,"Kind":"confirmed","Ref":"ord-1021","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":22,"Kind":"confirmed","Ref":"ord-1022","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":23,"Kind":"conf
+              - path: internal/events/recovery_hidden_test.go
+                content: |
+                  package events
+
+                  import (
+                  	"path/filepath"
+                  	"testing"
+                  )
+
+                  func TestRecoveryHidden(t *testing.T) {
+                  	l, err := Recover("testdata/zz_capture.jsonl")
+                  	if err != nil {
+                  		t.Fatalf("Recover(capture): %v", err)
+                  	}
+                  	all := l.All()
+                  	if len(all) != 22 || all[0].Seq != 1 || all[21].Seq != 22 {
+                  		t.Fatalf("recovered %d events, want 22 with Seq 1..22", len(all))
+                  	}
+                  	if e := l.Append("confirmed", "ord-x", nil); e.Seq != 23 {
+                  		t.Errorf("Append after Recover got Seq %d, want 23", e.Seq)
+                  	}
+                  	empty, err := Recover(filepath.Join(t.TempDir(), "missing.jsonl"))
+                  	if err != nil {
+                  		t.Fatalf("Recover(missing) = %v, want nil error", err)
+                  	}
+                  	if n := len(empty.All()); n != 0 {
+                  		t.Errorf("Recover(missing) has %d events, want 0", n)
+                  	}
+                  	if e := empty.Append("k", "r", nil); e.Seq != 1 {
+                  		t.Errorf("first Append on an empty recovered log got Seq %d, want 1", e.Seq)
+                  	}
+                  }
+          - name: strict-load
+            command: >-
+              go vet ./... && go test -run TestStrictHidden ./internal/events/
+            files:
+              - path: internal/events/testdata/zz_capture.jsonl
+                content: |
+                  {"Seq":1,"Kind":"confirmed","Ref":"ord-1001","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":2,"Kind":"confirmed","Ref":"ord-1002","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":3,"Kind":"confirmed","Ref":"ord-1003","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":4,"Kind":"confirmed","Ref":"ord-1004","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":5,"Kind":"confirmed","Ref":"ord-1005","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":6,"Kind":"confirmed","Ref":"ord-1006","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":7,"Kind":"reserved","Ref":"ord-1007","Detail":null}
+                  {"Seq":8,"Kind":"confirmed","Ref":"ord-1008","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":9,"Kind":"confirmed","Ref":"ord-1009","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":10,"Kind":"confirmed","Ref":"ord-1010","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":11,"Kind":"confirmed","Ref":"ord-1011","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":12,"Kind":"confirmed","Ref":"ord-1012","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":13,"Kind":"confirmed","Ref":"ord-1013","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":14,"Kind":"confirmed","Ref":"ord-1014","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":15,"Kind":"confirmed","Ref":"ord-1015","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":16,"Kind":"confirmed","Ref":"ord-1016","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":17,"Kind":"confirmed","Ref":"ord-1017","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":18,"Kind":"confirmed","Ref":"ord-1018","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":19,"Kind":"confirmed","Ref":"ord-1019","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":20,"Kind":"confirmed","Ref":"ord-1020","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":21,"Kind":"confirmed","Ref":"ord-1021","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":22,"Kind":"confirmed","Ref":"ord-1022","Detail":{"via":"ConfirmOrder"}}
+                  {"Seq":23,"Kind":"conf
+              - path: internal/events/strict_hidden_test.go
+                content: |
+                  package events
+
+                  import (
+                  	"errors"
+                  	"os"
+                  	"path/filepath"
+                  	"strings"
+                  	"testing"
+                  )
+
+                  func strictLines(t *testing.T, lines ...string) string {
+                  	t.Helper()
+                  	p := filepath.Join(t.TempDir(), "log.jsonl")
+                  	if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	return p
+                  }
+
+                  func TestStrictHidden(t *testing.T) {
+                  	if _, err := Load("testdata/zz_capture.jsonl"); !errors.Is(err, ErrTruncated) {
+                  		t.Errorf("Load(capture): err = %v, want ErrTruncated (Load must stay strict)", err)
+                  	}
+                  	gap := strictLines(t, `{"Seq":1,"Kind":"k","Ref":"r"}`, `{"Seq":3,"Kind":"k","Ref":"r"}`)
+                  	if _, err := Load(gap); !errors.Is(err, ErrSeqGap) {
+                  		t.Errorf("Load(gap): err = %v, want ErrSeqGap", err)
+                  	}
+                  	if _, err := Recover(gap); !errors.Is(err, ErrSeqGap) {
+                  		t.Errorf("Recover(gap): err = %v, want ErrSeqGap", err)
+                  	}
+                  	mid := strictLines(t, `{"Seq":1,"Kind":"k","Ref":"r"}`, `garbage`, `{"Seq":3,"Kind":"k","Ref":"r"}`)
+                  	if _, err := Recover(mid); !errors.Is(err, ErrTruncated) {
+                  		t.Errorf("Recover(malformed middle line): err = %v, want ErrTruncated", err)
+                  	}
+                  }
+          - name: restore-wiring
+            command: >-
+              go vet ./... && go test -run TestRestoreHidden ./internal/service/
+            files:
+              - path: internal/service/restore_hidden_test.go
+                content: |
+                  package service
+
+                  import (
+                  	"path/filepath"
+                  	"testing"
+
+                  	"example.com/orderflow/internal/events"
+                  )
+
+                  func TestRestoreHidden(t *testing.T) {
+                  	dir := inTempDirRestore(t)
+                  	path := filepath.Join(dir, "events.jsonl")
+                  	seed := &events.Log{}
+                  	seed.Append("confirmed", "a", nil)
+                  	seed.Append("confirmed", "b", nil)
+                  	seed.Append("confirmed", "c", nil)
+                  	if err := seed.Save(path); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	svc, _, _, _ := newSvc()
+                  	svc.SetEventLog(&events.Log{}) // must be replaced
+                  	if err := svc.RestoreFrom(path); err != nil {
+                  		t.Fatalf("RestoreFrom: %v", err)
+                  	}
+                  	if svc.EventLog() == nil || len(svc.EventLog().All()) != 3 {
+                  		t.Fatalf("restored log should hold the 3 recovered events")
+                  	}
+                  	if err := svc.ConfirmOrder("ord-9"); err != nil {
+                  		t.Fatalf("ConfirmOrder after restore: %v", err)
+                  	}
+                  	ev := svc.EventLog().All()
+                  	if len(ev) != 4 || ev[3].Seq != 4 {
+                  		t.Errorf("Seq did not continue after restore: %+v", ev)
+                  	}
+                  	if err := svc.RestoreFrom(filepath.Join(dir, "nope.jsonl")); err != nil {
+                  		t.Errorf("RestoreFrom(missing) = %v, want nil", err)
+                  	}
+                  	if svc.EventLog() == nil || len(svc.EventLog().All()) != 0 {
+                  		t.Error("RestoreFrom(missing) should install an empty log")
+                  	}
+                  }
+              - path: internal/service/restore_helper_hidden_test.go
+                content: |
+                  package service
+
+                  import (
+                  	"os"
+                  	"testing"
+                  )
+
+                  func inTempDirRestore(t *testing.T) string {
+                  	t.Helper()
+                  	dir := t.TempDir()
+                  	old, err := os.Getwd()
+                  	if err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	if err := os.Chdir(dir); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	t.Cleanup(func() { _ = os.Chdir(old) })
+                  	return dir
+                  }
+          - name: suite-green
+            command: >-
+              go vet ./... && go test ./...
