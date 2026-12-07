@@ -719,6 +719,7 @@ type Agent struct {
 	// cloneForBackground.
 	toolSearchMode    string
 	toolSearchPin     []string
+	toolSearchUnpin   []string
 	toolSearchStubCap int
 	// toolSearchMinSavings is the raw AgentConfig.ToolSearchMinSavings: 0
 	// resolves to config.DefaultToolSearchMinSavings, negative always engages
@@ -1216,6 +1217,7 @@ func NewFromConfig(ac config.AgentConfig) *Agent {
 			toolSearchMode:             ac.ToolSearch,
 			toolSearchPin:              ac.ToolSearchPin,
 			toolSearchMinSavings:       ac.ToolSearchMinSavings,
+			toolSearchUnpin:            ac.ToolSearchUnpin,
 			toolSearchStubCap:          ac.ToolSearchStubCap,
 			toolSearch:                 newToolSearchStore(),
 			promptLayoutClassic:        !ac.StablePromptLayout(),
@@ -1257,6 +1259,7 @@ func NewFromConfig(ac config.AgentConfig) *Agent {
 		toolSearchMode:             ac.ToolSearch,
 		toolSearchPin:              ac.ToolSearchPin,
 		toolSearchMinSavings:       ac.ToolSearchMinSavings,
+		toolSearchUnpin:            ac.ToolSearchUnpin,
 		toolSearchStubCap:          ac.ToolSearchStubCap,
 		toolSearch:                 newToolSearchStore(),
 		promptLayoutClassic:        !ac.StablePromptLayout(),

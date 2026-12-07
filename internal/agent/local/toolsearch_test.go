@@ -764,3 +764,59 @@ func TestToolSearchThreshold_StubsNoSmallerThanSchemasStaysOff(t *testing.T) {
 }
 
 func mustJSONBytes(v any) []byte { b, _ := json.Marshal(v); return b }
+
+func TestToolSearchPinSet_Unpin(t *testing.T) {
+	base := toolSearchPinSet(nil)
+	if !base["record_memory"] || !base["bash"] {
+		t.Fatalf("implicit pins missing: record_memory=%v bash=%v", base["record_memory"], base["bash"])
+	}
+	got := toolSearchPinSetWith(nil, []string{"record_memory", " spawn_background_agent ", "bash", "grep", ""})
+	if got["record_memory"] || got["spawn_background_agent"] {
+		t.Errorf("unpinned rule tools must be deferred: %v", got)
+	}
+	if !got["bash"] || !got["grep"] {
+		t.Errorf("core coding tools can never be unpinned")
+	}
+	if got["forget_memory"] != base["forget_memory"] {
+		t.Errorf("unrelated pins must be untouched")
+	}
+	// An explicit pin wins over an unpin of the same name.
+	both := toolSearchPinSetWith([]string{"record_memory"}, []string{"record_memory"})
+	if !both["record_memory"] {
+		t.Errorf("explicit pin must win over unpin")
+	}
+}
+
+func TestApplyToolSearch_UnpinnedToolBecomesStub(t *testing.T) {
+	full := func(n string) map[string]any { return tsFullEntry(n, "Does a thing for "+n+".", tsStringParam("q")) }
+	wire := []map[string]any{full("bash"), full("record_memory"), full("forget_memory"), full("web_fetch")}
+	run := func(unpin []string) (pinned, stubbed map[string]bool) {
+		a := &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearchUnpin: unpin}
+		out, rt := a.applyToolSearch(wire, wire, nil)
+		if rt == nil {
+			t.Fatal("nothing deferred")
+		}
+		pinned, stubbed = map[string]bool{}, map[string]bool{}
+		for _, e := range out {
+			n := toolName(e)
+			fn := e["function"].(map[string]any)
+			if d, _ := fn["description"].(string); strings.Contains(d, "deferred: run tool_search") {
+				stubbed[n] = true
+			} else {
+				pinned[n] = true
+			}
+		}
+		return
+	}
+	pinned, stubbed := run(nil)
+	if !pinned["record_memory"] || stubbed["record_memory"] {
+		t.Errorf("default: record_memory must be pinned, pinned=%v stubbed=%v", pinned, stubbed)
+	}
+	pinned, stubbed = run([]string{"record_memory", "forget_memory", "bash"})
+	if !stubbed["record_memory"] || !stubbed["forget_memory"] {
+		t.Errorf("unpinned tools must be stubs, stubbed=%v", stubbed)
+	}
+	if !pinned["bash"] {
+		t.Errorf("bash must stay pinned, pinned=%v", pinned)
+	}
+}

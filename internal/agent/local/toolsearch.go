@@ -102,12 +102,29 @@ var rulePinnedTools = []string{
 // toolSearchPinSet is the implicit pin set (core + rule-mandated) plus the
 // agent's config extras (AgentConfig.ToolSearchPin).
 func toolSearchPinSet(extra []string) map[string]bool {
+	return toolSearchPinSetWith(extra, nil)
+}
+
+// toolSearchPinSetWith additionally removes the config's unpin entries
+// (AgentConfig.ToolSearchUnpin) — except the core coding tools, which stay
+// pinned whatever the config says. An explicit pin entry wins over an unpin
+// entry for the same name.
+func toolSearchPinSetWith(extra, unpin []string) map[string]bool {
 	pin := make(map[string]bool, len(corePinnedTools)+len(rulePinnedTools)+len(extra))
 	for _, n := range corePinnedTools {
 		pin[n] = true
 	}
 	for _, n := range rulePinnedTools {
 		pin[n] = true
+	}
+	core := make(map[string]bool, len(corePinnedTools))
+	for _, n := range corePinnedTools {
+		core[n] = true
+	}
+	for _, n := range unpin {
+		if n = strings.TrimSpace(n); n != "" && !core[n] {
+			delete(pin, n)
+		}
 	}
 	for _, n := range extra {
 		if n = strings.TrimSpace(n); n != "" {
@@ -405,7 +422,7 @@ func (a *Agent) applyToolSearch(wire, preDiet []map[string]any, history []Messag
 	for _, e := range preDiet {
 		preDietByName[toolName(e)] = e
 	}
-	pin := toolSearchPinSet(a.toolSearchPin)
+	pin := toolSearchPinSetWith(a.toolSearchPin, a.toolSearchUnpin)
 	var pinnedEntries []map[string]any
 	var deferredNames []string
 	for _, e := range wire {

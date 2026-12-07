@@ -560,6 +560,7 @@ The default was flipped from `off` to `auto` on evidence across model classes (i
 { "name": "mimo-local", "provider": "local", "model": "…",
   "tool_search": "auto",
   "tool_search_pin": ["http_request", "start_workflow"],
+  "tool_search_unpin": ["forget_memory", "cancel_background_agent"],
   "tool_search_stub_cap": 60 }
 ```
 
@@ -887,6 +888,7 @@ Common to all inference-server providers (everything except `claude-cli`):
 | `tool_description_tier` | string | See [Tool description diet](#tool-description-diet-tool_description_tier) |
 | `tool_search` | string | `"auto"` (default) or `"off"` — deferred tool schemas with on-demand loading, see [Deferred tools](#deferred-tools-tool_search) |
 | `tool_search_pin` | array of string | Extra tool names to keep pinned (full schemas) on top of the implicit pin set — see [Deferred tools](#deferred-tools-tool_search) |
+| `tool_search_unpin` | array of string | Rule-mandated tool names to defer instead of pinning (the core coding tools can't be unpinned) — worth it only at the `full` description tier, see [Deferred tools](#deferred-tools-tool_search) |
 | `tool_search_stub_cap` | int | Max deferred tools listed as wire stubs (`0` = default 60, negative = no stubs) — see [Deferred tools](#deferred-tools-tool_search) |
 | `tool_search_min_savings` | int | Minimum estimated net wire saving in bytes for `auto` to engage (`0` = default 8192, negative = always engage) — see [Deferred tools](#deferred-tools-tool_search) |
 | `prompt_layout` | string | `"stable"` (default) or `"classic"` — see [Cache-friendly prompt layout](#cache-friendly-prompt-layout-prompt_layout) |
