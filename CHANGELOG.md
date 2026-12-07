@@ -9,11 +9,9 @@ the next release's entry.
 
 ## [Unreleased]
 
-## [1.1.1-rc1] — 2026-12-07
+Everything merged since `v1.1.0` (2026-12-06).
 
-Release candidate. Everything merged since `v1.1.0` (2026-12-06).
-
-### Upgrade notes (1.1.0 → 1.1.1-rc1)
+### Upgrade notes (1.1.0 → next)
 
 - **`tool_search: auto` no longer engages on small tool sets.** It now
   estimates the net wire saving on a session's first request and only defers
@@ -47,6 +45,14 @@ Release candidate. Everything merged since `v1.1.0` (2026-12-06).
   `milk-regression`, `honesty`) with `select.exclude_tags`. Reference
   solutions under `eval/testdata/solutions` back a self-test that every
   hidden check fails on the unsolved fixture and passes on the solution.
+
+### Fixed
+
+- **A slow-DNS endpoint is no longer "agent not available".** The HTTP
+  availability probes cancelled themselves at the 3s fast bound, so the 7s grace
+  window for slow links never applied: a host whose DNS lookup alone takes
+  longer than 3s (e.g. a dead first nameserver in `resolv.conf`) read as down at
+  TUI startup and on every per-turn re-check, for primary and escalation alike.
 
 ### Changed
 
