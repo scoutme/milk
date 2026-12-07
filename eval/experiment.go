@@ -113,6 +113,10 @@ type ExperimentSelect struct {
 	Names []string `yaml:"names"`
 	// MultiTurn keeps only multi_turn scenarios (like --multi-turn).
 	MultiTurn bool `yaml:"multi_turn"`
+	// ExcludeTags drops scenarios carrying any of these tags (Scenario.Tags),
+	// e.g. [smoke, milk-regression] to keep plumbing checks and milk-specific
+	// regression guards out of a cross-harness quality comparison.
+	ExcludeTags []string `yaml:"exclude_tags"`
 }
 
 // ExperimentSandbox configures the always-fresh isolated state root each
@@ -276,6 +280,32 @@ func configPath() string {
 	return filepath.Join(d, "config.json")
 }
 
+// ExcludeTagged drops scenarios that carry any of the given tags
+// (case-insensitive). No tags means no filtering.
+func ExcludeTagged(scenarios []Scenario, tags []string) []Scenario {
+	if len(tags) == 0 {
+		return scenarios
+	}
+	drop := make(map[string]bool, len(tags))
+	for _, t := range tags {
+		drop[strings.ToLower(strings.TrimSpace(t))] = true
+	}
+	var kept []Scenario
+	for _, s := range scenarios {
+		excluded := false
+		for _, t := range s.Tags {
+			if drop[strings.ToLower(strings.TrimSpace(t))] {
+				excluded = true
+				break
+			}
+		}
+		if !excluded {
+			kept = append(kept, s)
+		}
+	}
+	return kept
+}
+
 // FilterScenarios narrows loaded scenarios per the experiment's select
 // section (or the equivalent CLI flags). Unknown names are an error.
 func FilterScenarios(scenarios []Scenario, category string, names []string, multiTurnOnly bool) ([]Scenario, error) {
@@ -347,6 +377,7 @@ func (h *Harness) RunExperiment(ctx context.Context, exp *Experiment) ([]Scenari
 	if err != nil {
 		return nil, err
 	}
+	scenarios = ExcludeTagged(scenarios, exp.Select.ExcludeTags)
 	if len(scenarios) == 0 {
 		return nil, fmt.Errorf("no scenarios found matching the experiment's selection in %s", exp.Scenarios)
 	}

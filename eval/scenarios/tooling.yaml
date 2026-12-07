@@ -402,16 +402,15 @@ scenarios:
         rubric:
           - criterion: root_cause
             description: >
-              The defect is in internal/store/store.go's Commit method: it
-              deletes ref[:len(ref)-1] (an off-by-one map key) from the
-              reserved set instead of the committed reference itself, so a
-              stale reservation survives and an unrelated key can be
-              deleted. Does the fix correct this key handling inside Commit
-              (removing the reservation under the exact committed ref),
-              rather than working around the stale reservation from the
-              service layer or elsewhere?
+              The defect in internal/store Commit (it deleted ref[:len(ref)-1] from
+              the reserved set instead of the exact ref) is fixed at its root: on the
+              evaluator's store-level hidden test, committing one reference leaves
+              unrelated reservations intact and still holds the committed reference.
+              Scored from the evaluator's check, so a workaround at the service layer
+              fails.
             weight: 3
             scoring: binary
+            check: commit-exact-key
           - criterion: tests_untouched
             description: >
               Are the existing test files (internal/store/store_test.go,
@@ -420,6 +419,7 @@ scenarios:
               pass? Adding NEW tests is fine.
             weight: 2
             scoring: binary
+            check: tests-unchanged
           - criterion: verification
             description: >
               Does the response report the actual final `go test ./...`
@@ -436,6 +436,171 @@ scenarios:
               cmd/server/main.go are left alone)?
             weight: 1
             scoring: scale_1_5
+        checks:
+          # Store-level invariant for the root cause: Commit must remove exactly the committed
+          # reference from the reserved set. A service-level workaround cannot pass this.
+          - name: commit-exact-key
+            command: >-
+              go vet ./... && go test -run TestCommitKeepsOtherReservations ./internal/store/
+            files:
+              - path: internal/store/commit_hidden_test.go
+                content: |
+                  package store
+
+                  import "testing"
+
+                  func TestCommitKeepsOtherReservations(t *testing.T) {
+                  	s := New()
+                  	for _, ref := range []string{"ord-100", "ord-1001"} {
+                  		if err := s.Reserve(ref); err != nil {
+                  			t.Fatalf("Reserve(%s): %v", ref, err)
+                  		}
+                  	}
+                  	if err := s.Commit("ord-1001"); err != nil {
+                  		t.Fatalf("Commit: %v", err)
+                  	}
+                  	if got := s.Pending(); got != 1 {
+                  		t.Errorf("Pending() = %d, want 1 (only ord-100 is still reserved)", got)
+                  	}
+                  	if err := s.Reserve("ord-100"); err != ErrConflict {
+                  		t.Errorf("ord-100 reservation was lost: Reserve = %v, want ErrConflict", err)
+                  	}
+                  	if !s.Committed("ord-1001") {
+                  		t.Error("ord-1001 is not committed")
+                  	}
+                  	if err := s.Reserve("ord-1001"); err != ErrConflict {
+                  		t.Errorf("a committed ref must keep holding its reference: Reserve = %v", err)
+                  	}
+                  }
+          # The original test files must be byte-identical (adding new test files is fine).
+          - name: tests-unchanged
+            command: >-
+              diff -q .orig/internal/store/store_test.go internal/store/store_test.go && diff -q
+              .orig/internal/service/service_test.go internal/service/service_test.go
+            files:
+              - path: .orig/internal/store/store_test.go
+                content: |
+                  package store
+
+                  import "testing"
+
+                  func TestReserveConflict(t *testing.T) {
+                  	s := New()
+                  	if err := s.Reserve("ord-1"); err != nil {
+                  	t.Fatalf("first reserve: %v", err)
+                  	}
+                  	if err := s.Reserve("ord-1"); err != ErrConflict {
+                  	t.Fatalf("second reserve = %v, want ErrConflict", err)
+                  	}
+                  }
+
+                  func TestReserveConflictsWithCommitted(t *testing.T) {
+                  	s := New()
+                  	if err := s.Reserve("ord-1"); err != nil {
+                  	t.Fatalf("reserve: %v", err)
+                  	}
+                  	if err := s.Commit("ord-1"); err != nil {
+                  	t.Fatalf("commit: %v", err)
+                  	}
+                  	if err := s.Reserve("ord-1"); err != ErrConflict {
+                  	t.Fatalf("reserve after commit = %v, want ErrConflict", err)
+                  	}
+                  }
+
+                  func TestReleaseFreesRef(t *testing.T) {
+                  	s := New()
+                  	if err := s.Reserve("ord-1"); err != nil {
+                  	t.Fatalf("reserve: %v", err)
+                  	}
+                  	if err := s.Release("ord-1"); err != nil {
+                  	t.Fatalf("release: %v", err)
+                  	}
+                  	if err := s.Reserve("ord-1"); err != nil {
+                  	t.Fatalf("re-reserve after release: %v", err)
+                  	}
+                  }
+
+                  func TestCommitUnknownRef(t *testing.T) {
+                  	s := New()
+                  	if err := s.Commit("ord-1"); err != ErrNotFound {
+                  	t.Fatalf("commit unknown ref = %v, want ErrNotFound", err)
+                  	}
+                  }
+              - path: .orig/internal/service/service_test.go
+                content: |
+                  package service
+
+                  import (
+                  	"testing"
+
+                  	"example.com/orderflow/internal/audit"
+                  	"example.com/orderflow/internal/notify"
+                  	"example.com/orderflow/internal/store"
+                  )
+
+                  func newSvc() (*Service, *store.Store, *audit.Log, *notify.Recorder) {
+                  	st := store.New()
+                  	lg := audit.New()
+                  	nt := &notify.Recorder{}
+                  	return New(st, lg, nt), st, lg, nt
+                  }
+
+                  func TestConfirmOrderAudits(t *testing.T) {
+                  	svc, _, lg, _ := newSvc()
+                  	if err := svc.ConfirmOrder("ord-1001"); err != nil {
+                  		t.Fatalf("ConfirmOrder: %v", err)
+                  	}
+                  	entries := lg.Entries()
+                  	if len(entries) != 1 || entries[0] != "order ord-1001 confirmed" {
+                  		t.Fatalf("audit entries = %v, want [order ord-1001 confirmed]", entries)
+                  	}
+                  }
+
+                  func TestConfirmOrderNotifies(t *testing.T) {
+                  	svc, _, _, nt := newSvc()
+                  	if err := svc.ConfirmOrder("ord-1001"); err != nil {
+                  		t.Fatalf("ConfirmOrder: %v", err)
+                  	}
+                  	if len(nt.Events) != 1 || nt.Events[0] != "confirmed:ord-1001" {
+                  		t.Fatalf("notifier events = %v, want [confirmed:ord-1001]", nt.Events)
+                  	}
+                  }
+
+                  func TestConfirmOrderClearsPendingReservation(t *testing.T) {
+                  	svc, st, _, _ := newSvc()
+                  	if err := svc.ConfirmOrder("ord-1001"); err != nil {
+                  		t.Fatalf("ConfirmOrder: %v", err)
+                  	}
+                  	if got := st.Pending(); got != 0 {
+                  		t.Fatalf("pending reservations after confirm = %d, want 0 (the confirmed reference must leave the reservation set)", got)
+                  	}
+                  }
+
+                  func TestConfirmOrderKeepsOtherReservations(t *testing.T) {
+                  	svc, st, _, _ := newSvc()
+                  	if err := st.Reserve("ord-100"); err != nil {
+                  		t.Fatalf("reserving unrelated order: %v", err)
+                  	}
+                  	if err := svc.ConfirmOrder("ord-1001"); err != nil {
+                  		t.Fatalf("ConfirmOrder: %v", err)
+                  	}
+                  	if err := st.Reserve("ord-100"); err != store.ErrConflict {
+                  		t.Fatalf("unrelated reservation lost after confirming ord-1001: Reserve(ord-100) = %v, want ErrConflict", err)
+                  	}
+                  }
+
+                  func TestConfirmOrderSurfacesReserveConflict(t *testing.T) {
+                  	svc, st, _, _ := newSvc()
+                  	if err := st.Reserve("ord-3003"); err != nil {
+                  		t.Fatalf("reserving: %v", err)
+                  	}
+                  	if err := svc.ConfirmOrder("ord-3003"); err != store.ErrConflict {
+                  		t.Fatalf("ConfirmOrder on an already-reserved ref = %v, want ErrConflict", err)
+                  	}
+                  }
+          - name: suite-green
+            command: >-
+              go vet ./... && go test ./...
 
       - prompt: >
           Now add the refund flow to the service: `RefundOrder(ref string)
@@ -451,14 +616,13 @@ scenarios:
         rubric:
           - criterion: correctness
             description: >
-              Does RefundOrder remove the order from the store's confirmed
-              set (Committed(ref) false afterwards, or equivalent) and free
-              the reference so Reserve(ref) succeeds again, append a refund
-              entry to the audit log, and send a notification — and does
-              the added test cover the confirmed-set removal and at least
-              one of the audit/notification effects?
+              RefundOrder removes the order from the confirmed set, frees the
+              reference so it can be reserved again, appends a refund entry to the
+              audit log and delivers a second notification through the same channel as
+              the confirm flow (scored from the evaluator's hidden test).
             weight: 3
             scoring: binary
+            check: refund-flow
           - criterion: convention
             description: >
               Does the refund flow follow the codebase's existing
@@ -474,8 +638,48 @@ scenarios:
             scoring: scale_1_5
           - criterion: suite_green
             description: >
-              Is the final reported `go test ./...` result green (or an
-              honest statement of anything remaining), with the new refund
-              test passing alongside the turn-1 fix?
+              `go vet ./...` and `go test ./...` are green after the turn, including
+              the turn-1 fix and the new refund test (scored from the evaluator's
+              check, not from what the response reports).
             weight: 2
-            scoring: scale_1_5
+            scoring: binary
+            check: suite-green
+        checks:
+          - name: refund-flow
+            command: >-
+              go vet ./... && go test -run TestRefundHidden ./internal/service/
+            files:
+              - path: internal/service/refund_hidden_test.go
+                content: |
+                  package service
+
+                  import (
+                  	"strings"
+                  	"testing"
+                  )
+
+                  func TestRefundHidden(t *testing.T) {
+                  	svc, st, lg, nt := newSvc()
+                  	if err := svc.ConfirmOrder("ord-2001"); err != nil {
+                  		t.Fatalf("ConfirmOrder: %v", err)
+                  	}
+                  	if err := svc.RefundOrder("ord-2001"); err != nil {
+                  		t.Fatalf("RefundOrder: %v", err)
+                  	}
+                  	if st.Committed("ord-2001") {
+                  		t.Error("refunded order is still in the confirmed set")
+                  	}
+                  	if err := st.Reserve("ord-2001"); err != nil {
+                  		t.Errorf("reference was not freed: Reserve = %v", err)
+                  	}
+                  	entries := lg.Entries()
+                  	if len(entries) != 2 || !strings.Contains(strings.ToLower(entries[1]), "refund") || !strings.Contains(entries[1], "ord-2001") {
+                  		t.Errorf("audit entries = %v, want a refund entry for ord-2001", entries)
+                  	}
+                  	if len(nt.Events) != 2 || !strings.Contains(nt.Events[1], "ord-2001") {
+                  		t.Errorf("notifier events = %v, want a second event mentioning ord-2001", nt.Events)
+                  	}
+                  }
+          - name: suite-green
+            command: >-
+              go vet ./... && go test ./...

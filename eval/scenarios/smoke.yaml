@@ -6,6 +6,7 @@ category: smoke
 
 scenarios:
   - name: say-pong
+    tags: [smoke]
     description: >
       Agent must reply with the single word "pong" to verify the eval
       harness can send a prompt and capture a response.

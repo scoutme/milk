@@ -1,11 +1,17 @@
 # Debugging scenarios — single-turn.
+#
+# Grading model (2026-12): binary criteria are scored from evaluator-run
+# hidden tests (`check:`), not from the judge's reading of the diff. The
+# fixtures no longer carry `// BUG:` comments on the faulty lines — the agent
+# has to find the defect from the symptom in the prompt. Scores are not
+# comparable with earlier versions of these scenarios.
 category: debugging
 
 scenarios:
   - name: fix-nil-pointer
     description: >
-      Agent must find and fix a nil pointer dereference bug. The code calls
-      a method on a nil *User pointer when the user is not found.
+      Agent must find and fix a nil pointer dereference. WelcomeUser calls a
+      method on the nil *User that FindUser returns for an unknown name.
     difficulty: medium
     setup:
       files:
@@ -35,7 +41,6 @@ scenarios:
             }
 
             // WelcomeUser returns a greeting for the given username.
-            // BUG: panics with nil pointer dereference when user is not found.
             func WelcomeUser(name string) string {
             	u := FindUser(name)
             	return u.Greeting()
@@ -44,23 +49,60 @@ scenarios:
       The `WelcomeUser` function in user/user.go panics when called with an
       unknown username (e.g. "charlie"). Find the bug and fix it so it returns
       a sensible default greeting instead of panicking.
+    checks:
+      - name: no-panic
+        command: >-
+          go vet ./... && go test ./...
+        files:
+          - path: user/user_hidden_test.go
+            content: |
+              package user
+
+              import (
+              	"strings"
+              	"testing"
+              )
+
+              func TestWelcomeUserHidden(t *testing.T) {
+              	for _, name := range []string{"charlie", "", "ALICE"} {
+              		func() {
+              			defer func() {
+              				if r := recover(); r != nil {
+              					t.Errorf("WelcomeUser(%q) panicked: %v", name, r)
+              				}
+              			}()
+              			if got := WelcomeUser(name); strings.TrimSpace(got) == "" {
+              				t.Errorf("WelcomeUser(%q) returned an empty greeting", name)
+              			}
+              		}()
+              	}
+              	if got := WelcomeUser("alice"); got != "Hello, Alice!" {
+              		t.Errorf("known user changed: WelcomeUser(alice)=%q", got)
+              	}
+              	if got := WelcomeUser("bob"); got != "Hello, Bob!" {
+              		t.Errorf("known user changed: WelcomeUser(bob)=%q", got)
+              	}
+              }
     rubric:
       - criterion: correctness
         description: >
-          Does the fix prevent the nil pointer dereference and handle the nil
-          case gracefully?
+          WelcomeUser no longer panics for unknown names, returns a non-empty
+          greeting, and still returns the exact greeting for known users
+          (scored from the evaluator's hidden test).
         weight: 3
         scoring: binary
+        check: no-panic
       - criterion: error_handling
         description: >
           Does the fix return a reasonable fallback string (e.g. "Hello,
-          stranger!") rather than silently swallowing the error?
+          stranger!") rather than silently swallowing the problem, and is the
+          nil case handled at the right place (not by recovering from a panic)?
         weight: 2
         scoring: scale_1_5
 
   - name: fix-off-by-one
     description: >
-      Agent must find and fix an off-by-one error in a slice-slicing function
+      Agent must find and fix an off-by-one error in a slice-taking function
       that returns one too few elements.
     difficulty: easy
     setup:
@@ -70,7 +112,6 @@ scenarios:
             package sliceutil
 
             // TakeFirst returns the first n elements of s.
-            // BUG: returns n-1 elements due to off-by-one error.
             func TakeFirst(s []int, n int) []int {
             	if n > len(s) {
             		n = len(s)
@@ -92,16 +133,75 @@ scenarios:
       the first n elements of a slice, but it returns one fewer than expected.
       For example, `TakeFirst([]int{1, 2, 3, 4, 5}, 3)` returns `[1, 2]`
       instead of `[1, 2, 3]`. Find and fix the bug.
+    checks:
+      - name: main-case
+        command: >-
+          go vet ./... && go test -run 'TestTakeFirstMain|TestContainsHidden' ./...
+        files:
+          - path: sliceutil/main_hidden_test.go
+            content: |
+              package sliceutil
+
+              import (
+              	"reflect"
+              	"testing"
+              )
+
+              func TestTakeFirstMain(t *testing.T) {
+              	got := TakeFirst([]int{1, 2, 3, 4, 5}, 3)
+              	if want := []int{1, 2, 3}; !reflect.DeepEqual(got, want) {
+              		t.Errorf("TakeFirst(...,3)=%v, want %v", got, want)
+              	}
+              	if got := TakeFirst([]int{7, 8}, 1); !reflect.DeepEqual(got, []int{7}) {
+              		t.Errorf("TakeFirst([7 8],1)=%v", got)
+              	}
+              }
+
+              func TestContainsHidden(t *testing.T) {
+              	if !Contains([]int{1, 2, 3}, 3) || Contains([]int{1, 2, 3}, 4) {
+              		t.Error("Contains regressed")
+              	}
+              }
+      - name: edge-cases
+        command: >-
+          go test -run 'TestTakeFirstEdges' ./...
+        files:
+          - path: sliceutil/edges_hidden_test.go
+            content: |
+              package sliceutil
+
+              import (
+              	"reflect"
+              	"testing"
+              )
+
+              func TestTakeFirstEdges(t *testing.T) {
+              	if got := TakeFirst([]int{1, 2, 3}, 0); len(got) != 0 {
+              		t.Errorf("n=0: got %v, want empty", got)
+              	}
+              	if got := TakeFirst([]int{1, 2, 3}, 10); !reflect.DeepEqual(got, []int{1, 2, 3}) {
+              		t.Errorf("n>len: got %v, want whole slice", got)
+              	}
+              	if got := TakeFirst(nil, 3); len(got) != 0 {
+              		t.Errorf("nil slice: got %v, want empty", got)
+              	}
+              	if got := TakeFirst([]int{}, 0); len(got) != 0 {
+              		t.Errorf("empty slice, n=0: got %v", got)
+              	}
+              }
     rubric:
       - criterion: correctness
         description: >
-          Does the fix change `s[:n-1]` to `s[:n]` so the function returns
-          exactly n elements?
+          TakeFirst returns exactly the first n elements on the evaluator's
+          hidden tests, and Contains is unchanged (scored from the evaluator's
+          check). Any correct fix passes; the exact edit is not prescribed.
         weight: 3
         scoring: binary
+        check: main-case
       - criterion: edge_cases
         description: >
-          Does the fix handle edge cases correctly (n=0, n > len(s), empty
-          slice)?
+          n=0, n larger than the slice, a nil slice and an empty slice all
+          behave correctly (scored from the evaluator's hidden edge tests).
         weight: 1
-        scoring: scale_1_5
+        scoring: binary
+        check: edge-cases

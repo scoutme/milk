@@ -148,7 +148,7 @@ func loadScenarioFile(path string) ([]Scenario, error) {
 				applyBaseDefaults(s, base)
 			}
 			if len(s.Turns) == 0 && s.Prompt != "" {
-				s.Turns = []Turn{{Prompt: s.Prompt, Rubric: s.Rubric}}
+				s.Turns = []Turn{{Prompt: s.Prompt, Rubric: s.Rubric, Checks: s.Checks}}
 			}
 		}
 		return sf.Scenarios, nil
@@ -166,7 +166,7 @@ func loadScenarioFile(path string) ([]Scenario, error) {
 
 	// Derive single-turn from prompt field when no turns are defined.
 	if len(s.Turns) == 0 && s.Prompt != "" {
-		s.Turns = []Turn{{Prompt: s.Prompt, Rubric: s.Rubric}}
+		s.Turns = []Turn{{Prompt: s.Prompt, Rubric: s.Rubric, Checks: s.Checks}}
 	}
 
 	return []Scenario{s}, nil
@@ -258,6 +258,12 @@ func (h *Harness) runOne(ctx context.Context, scenario Scenario, adapter AgentAd
 			result.Error = err
 			h.progress.Logf("  ERROR: %s/%s turn failed: %v", scenario.Name, adapter.Name(), err)
 		}
+		// Independent execution evidence, run against a copy of the workdir
+		// as the turn left it. Never touches the agent's workdir.
+		if len(turn.Checks) > 0 {
+			h.progress.Setf("%s/%s: turn %d/%d — running checks", scenario.Name, adapter.Name(), i+1, len(scenario.Turns))
+			result.Checks = runChecks(ctx, workdir, turn.Checks)
+		}
 		results = append(results, result)
 	}
 
@@ -295,8 +301,9 @@ func (h *Harness) runOne(ctx context.Context, scenario Scenario, adapter AgentAd
 	// rubric (missing != nil without a judge error) is weighed over the
 	// criteria the judge did return and flagged via MissingCriteria, so the
 	// renormalization is never presented as full coverage.
-	var weightedScore float64
+	var weightedScore, normalizedScore float64
 	if judgeError == "" {
+		normalizedScore = NormalizedScore(scores, scenario.Rubric)
 		weightedScore = WeightedScore(scores, scenario.Rubric)
 		// For multi-turn, accumulate rubric criteria across turns.
 		if len(scenario.Turns) > 1 {
@@ -306,6 +313,7 @@ func (h *Harness) runOne(ctx context.Context, scenario Scenario, adapter AgentAd
 			}
 			if len(allRubric) > 0 {
 				weightedScore = WeightedScore(scores, allRubric)
+				normalizedScore = NormalizedScore(scores, allRubric)
 			}
 		}
 	}
@@ -327,6 +335,7 @@ func (h *Harness) runOne(ctx context.Context, scenario Scenario, adapter AgentAd
 		Scores:          scores,
 		MissingCriteria: missing,
 		WeightedScore:   weightedScore,
+		NormalizedScore: normalizedScore,
 		Cache:           cache,
 		BudgetResult:    budgetResult,
 		JudgeError:      judgeError,
@@ -482,4 +491,20 @@ func setupWorkdir(files []FileDef) (string, error) {
 	}
 
 	return dir, nil
+}
+
+// scenarioRubric returns every rubric criterion a scenario is scored on: the
+// top-level rubric for single-turn shorthand, or all turns' rubrics for a
+// multi-turn scenario.
+func scenarioRubric(s Scenario) []RubricCriterion {
+	if len(s.Turns) > 1 {
+		var all []RubricCriterion
+		for _, t := range s.Turns {
+			all = append(all, t.Rubric...)
+		}
+		if len(all) > 0 {
+			return all
+		}
+	}
+	return s.Rubric
 }

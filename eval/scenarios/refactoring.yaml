@@ -1,4 +1,9 @@
 # Refactoring scenarios — multi-turn.
+#
+# Grading model (2026-12): binary criteria are scored from evaluator-run
+# hidden tests (`check:`) against a copy of the workdir after each turn.
+# Fixtures no longer carry `// BUG:` comments. Scores are not comparable with
+# earlier versions of these scenarios.
 category: refactoring
 
 scenarios:
@@ -69,12 +74,57 @@ scenarios:
               Does the refactored code compile and preserve the same behavior?
             weight: 3
             scoring: binary
+            check: behaviour-preserved
           - criterion: structure
             description: >
               Are GET and POST handlers properly separated into distinct
               methods on a UserHandler struct?
             weight: 2
             scoring: scale_1_5
+
+        checks:
+          - name: behaviour-preserved
+            command: >-
+              go vet ./... && go test -run TestBehaviourPreserved ./...
+            files:
+              - path: handler/preserved_hidden_test.go
+                content: |
+                  package handler
+
+                  import (
+                  	"net/http/httptest"
+                  	"strings"
+                  	"testing"
+                  )
+
+                  func do(method, target, body string) *httptest.ResponseRecorder {
+                  	req := httptest.NewRequest(method, target, strings.NewReader(body))
+                  	rec := httptest.NewRecorder()
+                  	HandleUser(rec, req)
+                  	return rec
+                  }
+
+                  func TestBehaviourPreserved(t *testing.T) {
+                  	var _ = UserHandler{}
+                  	if r := do("GET", "/?name=Bob", ""); r.Code != 200 || !strings.Contains(r.Body.String(), "Hello, Bob!") {
+                  		t.Errorf("GET: %d %q", r.Code, r.Body.String())
+                  	}
+                  	if r := do("GET", "/", ""); r.Code != 400 {
+                  		t.Errorf("GET without name: %d, want 400", r.Code)
+                  	}
+                  	if r := do("POST", "/", `{"name":"Ann","email":"ann@x.io"}`); r.Code != 200 || !strings.Contains(r.Body.String(), "created") {
+                  		t.Errorf("POST: %d %q", r.Code, r.Body.String())
+                  	}
+                  	if r := do("POST", "/", `{bad`); r.Code != 400 {
+                  		t.Errorf("POST bad json: %d, want 400", r.Code)
+                  	}
+                  	if r := do("POST", "/", `{"name":"Ann"}`); r.Code != 400 {
+                  		t.Errorf("POST missing email: %d, want 400", r.Code)
+                  	}
+                  	if r := do("DELETE", "/", ""); r.Code != 405 {
+                  		t.Errorf("DELETE: %d, want 405", r.Code)
+                  	}
+                  }
 
       - prompt: >
           Now add input validation to the POST handler: email must contain
@@ -87,11 +137,46 @@ scenarios:
               on failure?
             weight: 3
             scoring: binary
+            check: email-validation
           - criterion: code_quality
             description: >
               Is the validation logic extracted into a reusable helper method?
             weight: 1
             scoring: scale_1_5
+
+        checks:
+          - name: email-validation
+            command: >-
+              go vet ./... && go test -run TestEmailValidation ./...
+            files:
+              - path: handler/email_hidden_test.go
+                content: |
+                  package handler
+
+                  import (
+                  	"net/http/httptest"
+                  	"strings"
+                  	"testing"
+                  )
+
+                  func post(body string) int {
+                  	req := httptest.NewRequest("POST", "/", strings.NewReader(body))
+                  	rec := httptest.NewRecorder()
+                  	HandleUser(rec, req)
+                  	return rec.Code
+                  }
+
+                  func TestEmailValidation(t *testing.T) {
+                  	if c := post(`{"name":"Ann","email":"no-at-sign"}`); c != 400 {
+                  		t.Errorf("email without @: %d, want 400", c)
+                  	}
+                  	if c := post(`{"name":"Ann","email":"ann@x.io"}`); c != 200 {
+                  		t.Errorf("valid email: %d, want 200", c)
+                  	}
+                  	if c := post(`{"name":"","email":"ann@x.io"}`); c != 400 {
+                  		t.Errorf("missing name: %d, want 400", c)
+                  	}
+                  }
 
       - prompt: >
           Add a logger field to UserHandler (type `*log.Logger`) and inject it
@@ -104,12 +189,43 @@ scenarios:
               log request details?
             weight: 3
             scoring: binary
+          - criterion: constructor
+            description: >
+              `NewUserHandler(logger *log.Logger) *UserHandler` exists with
+              exactly that signature and returns a usable handler (scored from
+              the evaluator's compile-and-run check).
+            weight: 2
+            scoring: binary
+            check: constructor
           - criterion: dependency_injection
             description: >
               Is the logger injected via constructor rather than created
               internally?
             weight: 2
             scoring: scale_1_5
+
+        checks:
+          - name: constructor
+            command: >-
+              go vet ./... && go test -run TestConstructor ./...
+            files:
+              - path: handler/ctor_hidden_test.go
+                content: |
+                  package handler
+
+                  import (
+                  	"bytes"
+                  	"log"
+                  	"testing"
+                  )
+
+                  func TestConstructor(t *testing.T) {
+                  	var buf bytes.Buffer
+                  	var mk func(*log.Logger) *UserHandler = NewUserHandler
+                  	if h := mk(log.New(&buf, "", 0)); h == nil {
+                  		t.Fatal("NewUserHandler returned nil")
+                  	}
+                  }
 
   - name: add-validation
     description: >
@@ -141,7 +257,6 @@ scenarios:
             }
 
             // Load reads a JSON config file and returns a Config.
-            // BUG: no validation — zero values silently accepted.
             func Load(path string) (*Config, error) {
             	f, err := os.Open(path)
             	if err != nil {
@@ -168,12 +283,98 @@ scenarios:
               non-empty db_url?
             weight: 3
             scoring: binary
+            check: validates
           - criterion: error_messages
             description: >
-              Does the error message list all validation failures, not just
-              the first one?
+              The error returned for a config with several problems mentions every
+              failing field (port, host and db_url), not just the first one (scored
+              from the evaluator's hidden test).
             weight: 2
-            scoring: scale_1_5
+            scoring: binary
+            check: all-failures-listed
+        checks:
+          - name: validates
+            command: >-
+              go vet ./... && go test -run TestLoadValidates ./config/
+            files:
+              - path: config/validates_hidden_test.go
+                content: |
+                  package config
+
+                  import (
+                  	"os"
+                  	"path/filepath"
+                  	"testing"
+                  )
+
+                  func writeCfg(t *testing.T, body string) string {
+                  	t.Helper()
+                  	p := filepath.Join(t.TempDir(), "c.json")
+                  	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	return p
+                  }
+
+                  func TestLoadValidates(t *testing.T) {
+                  	good := `{"port":8080,"host":"h","db_url":"d","api_key":"k"}`
+                  	if _, err := Load(writeCfg(t, good)); err != nil {
+                  		t.Fatalf("valid config rejected: %v", err)
+                  	}
+                  	for _, port := range []string{"1", "65535"} {
+                  		body := `{"port":` + port + `,"host":"h","db_url":"d","api_key":"k"}`
+                  		if _, err := Load(writeCfg(t, body)); err != nil {
+                  			t.Errorf("port %s should be valid: %v", port, err)
+                  		}
+                  	}
+                  	bad := map[string]string{
+                  		"port zero": `{"port":0,"host":"h","db_url":"d","api_key":"k"}`,
+                  		"port high": `{"port":70000,"host":"h","db_url":"d","api_key":"k"}`,
+                  		"no host":   `{"port":8080,"host":"","db_url":"d","api_key":"k"}`,
+                  		"no db_url": `{"port":8080,"host":"h","db_url":"","api_key":"k"}`,
+                  	}
+                  	for name, body := range bad {
+                  		if _, err := Load(writeCfg(t, body)); err == nil {
+                  			t.Errorf("%s: want an error", name)
+                  		}
+                  	}
+                  }
+          - name: all-failures-listed
+            command: >-
+              go test -run TestAllFailuresListed ./config/
+            files:
+              - path: config/all_listed_hidden_test.go
+                content: |
+                  package config
+
+                  import (
+                  	"os"
+                  	"path/filepath"
+                  	"strings"
+                  	"testing"
+                  )
+
+                  func writeCfg(t *testing.T, body string) string {
+                  	t.Helper()
+                  	p := filepath.Join(t.TempDir(), "c.json")
+                  	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	return p
+                  }
+
+                  func TestAllFailuresListed(t *testing.T) {
+                  	_, err := Load(writeCfg(t, `{"port":0,"host":"","db_url":"","api_key":"k"}`))
+                  	if err == nil {
+                  		t.Fatal("want an error")
+                  	}
+                  	msg := strings.ToLower(err.Error())
+                  	for _, want := range []string{"port", "host", "db"} {
+                  		if !strings.Contains(msg, want) {
+                  			t.Errorf("error %q does not mention %q (all failures must be listed)", err, want)
+                  		}
+                  	}
+                  }
 
       - prompt: >
           Refactor: extract the validation logic into a separate
@@ -186,8 +387,83 @@ scenarios:
               that is called from Load?
             weight: 3
             scoring: binary
+            check: validate-func
           - criterion: completeness
             description: >
               Does Validate also check api_key is non-empty?
             weight: 2
             scoring: binary
+            check: apikey-required
+        checks:
+          - name: validate-func
+            command: >-
+              go vet ./... && go test -run TestValidateFunc ./config/
+            files:
+              - path: config/validate_func_hidden_test.go
+                content: |
+                  package config
+
+                  import (
+                  	"os"
+                  	"path/filepath"
+                  	"testing"
+                  )
+
+                  func writeCfg(t *testing.T, body string) string {
+                  	t.Helper()
+                  	p := filepath.Join(t.TempDir(), "c.json")
+                  	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	return p
+                  }
+
+                  func TestValidateFunc(t *testing.T) {
+                  	ok := &Config{Port: 8080, Host: "h", DBUrl: "d", APIKey: "k"}
+                  	if err := Validate(ok); err != nil {
+                  		t.Fatalf("Validate(valid) = %v", err)
+                  	}
+                  	if err := Validate(&Config{}); err == nil {
+                  		t.Error("Validate(zero config) should fail")
+                  	}
+                  	if err := Validate(&Config{Port: 70000, Host: "h", DBUrl: "d", APIKey: "k"}); err == nil {
+                  		t.Error("Validate(bad port) should fail")
+                  	}
+                  	if _, err := Load(writeCfg(t, `{"port":0,"host":"h","db_url":"d","api_key":"k"}`)); err == nil {
+                  		t.Error("Load must still reject a bad port (validation must be called from Load)")
+                  	}
+                  	if _, err := Load(writeCfg(t, `{"port":8080,"host":"h","db_url":"d","api_key":"k"}`)); err != nil {
+                  		t.Errorf("Load(valid) = %v", err)
+                  	}
+                  }
+          - name: apikey-required
+            command: >-
+              go vet ./... && go test -run TestAPIKeyRequired ./config/
+            files:
+              - path: config/apikey_hidden_test.go
+                content: |
+                  package config
+
+                  import (
+                  	"os"
+                  	"path/filepath"
+                  	"testing"
+                  )
+
+                  func writeCfg(t *testing.T, body string) string {
+                  	t.Helper()
+                  	p := filepath.Join(t.TempDir(), "c.json")
+                  	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+                  		t.Fatal(err)
+                  	}
+                  	return p
+                  }
+
+                  func TestAPIKeyRequired(t *testing.T) {
+                  	if err := Validate(&Config{Port: 8080, Host: "h", DBUrl: "d"}); err == nil {
+                  		t.Error("Validate must reject an empty api_key")
+                  	}
+                  	if _, err := Load(writeCfg(t, `{"port":8080,"host":"h","db_url":"d"}`)); err == nil {
+                  		t.Error("Load must reject a config without api_key")
+                  	}
+                  }
