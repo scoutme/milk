@@ -172,26 +172,42 @@ type toolSearchStore struct {
 	// gets escalating, varied wording instead of byte-identical results.
 	corrections map[string]int
 	// engage is the session's engagement decision (threshold, see
-	// decideEngage): made on first use and kept so the wire never flips.
+	// decideEngage). It is re-evaluated only when the deferred tool set
+	// changes while not engaged, and is one-way: once engaged, a session
+	// stays engaged (its history carries tool_search results).
 	engageDecided bool
 	engaged       bool
 	engageSaving  int
+	engageSig     string // identity of the deferred set the decision was made for
 }
 
 // decideEngage returns whether tool_search engages for this session. The
-// first call computes the estimated net saving and compares it with min; every
-// later call returns the same answer, so the wire is byte-constant within a
-// session. first reports whether this call made the decision (for logging).
-func (s *toolSearchStore) decideEngage(min int, saving func() int) (engaged bool, est int, first bool) {
+// estimated net saving (computed lazily by saving) is compared with min.
+//
+// The decision is stable while the deferred tool set is unchanged: the same
+// set always gives the same answer, so the wire is byte-constant between
+// turns. It is re-made when sig (the deferred set's identity) changes and the
+// session is not yet engaged — e.g. an MCP server connected mid-session. That
+// is safe for the prompt cache because the tools array already changes on such
+// a turn (new schemas or new stubs), which invalidates the cached prefix
+// either way; refusing to engage would only keep every new full schema on the
+// wire for the rest of the session. The flip is one-way: an engaged session
+// never disengages. changed reports that this call made (or changed) the
+// decision, for logging.
+func (s *toolSearchStore) decideEngage(min int, sig string, saving func() int) (engaged bool, est int, changed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.engageDecided {
+	if s.engaged {
+		return true, s.engageSaving, false
+	}
+	if !s.engageDecided || s.engageSig != sig {
 		s.engageSaving = saving()
 		s.engaged = min < 0 || s.engageSaving >= min
 		s.engageDecided = true
-		first = true
+		s.engageSig = sig
+		changed = true
 	}
-	return s.engaged, s.engageSaving, first
+	return s.engaged, s.engageSaving, changed
 }
 
 func newToolSearchStore() *toolSearchStore {
@@ -289,9 +305,26 @@ func (s *toolSearchStore) seedFromHistory(msgs []Message) {
 	}
 }
 
+// seedFromCalls marks every tool the history shows as already called as
+// loaded. Used once, when tool_search engages on a session that already ran
+// with full schemas on the wire.
+func (s *toolSearchStore) seedFromCalls(msgs []Message) {
+	if s == nil {
+		return
+	}
+	for _, m := range msgs {
+		if m.Role != "assistant" {
+			continue
+		}
+		for _, tc := range m.ToolCalls {
+			s.markLoaded(tc.Function.Name)
+		}
+	}
+}
+
 // setWireInfo records the per-session wire shape (prompt line, stub count).
-// The tools array never changes within a session, so this is constant after
-// the first Run's wire assembly; ReshapeCacheWarm's prompt re-render reads
+// The tools array is constant between tool-set changes, and is rewritten on
+// every Run's wire assembly; ReshapeCacheWarm's prompt re-render reads
 // promptLine and must stay byte-exact with Run's.
 func (s *toolSearchStore) setWireInfo(line string, stubs int) {
 	if s == nil {
@@ -458,14 +491,14 @@ func (a *Agent) applyToolSearch(wire, preDiet []map[string]any, history []Messag
 		a.toolSearch = newToolSearchStore()
 	}
 	minSavings := effectiveToolSearchMinSavings(a.toolSearchMinSavings)
-	engaged, saving, first := a.toolSearch.decideEngage(minSavings, func() int {
+	engaged, saving, changed := a.toolSearch.decideEngage(minSavings, strings.Join(deferredNames, ","), func() int {
 		byName := make(map[string]map[string]any, len(wire))
 		for _, e := range wire {
 			byName[toolName(e)] = e
 		}
 		return toolSearchNetSavings(byName, deferredNames, stubbed, preDietByName)
 	})
-	if first {
+	if changed {
 		a.logInfo("tool_search engagement decided",
 			"model", a.model, "agent", a.logRole(), "engaged", engaged,
 			"estimated_saving_bytes", saving, "min_saving_bytes", minSavings, "deferred", len(deferredNames))
@@ -493,6 +526,13 @@ func (a *Agent) applyToolSearch(wire, preDiet []map[string]any, history []Messag
 		a.toolSearch = rt.store
 	}
 	rt.store.seedFromHistory(history)
+	if changed && len(history) > 0 {
+		// Engaging mid-session (a server connected, or a resumed session):
+		// tools the model already called while their full schemas were on the
+		// wire have been taught — loading them again would only cost a
+		// corrective round trip.
+		rt.store.seedFromCalls(history)
+	}
 	docs := make([]toolSearchDoc, 0, len(deferredNames))
 	for _, n := range deferredNames {
 		entry := preDietByName[n]
