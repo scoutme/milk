@@ -791,7 +791,7 @@ func TestApplyToolSearch_UnpinnedToolBecomesStub(t *testing.T) {
 	full := func(n string) map[string]any { return tsFullEntry(n, "Does a thing for "+n+".", tsStringParam("q")) }
 	wire := []map[string]any{full("bash"), full("record_memory"), full("forget_memory"), full("web_fetch")}
 	run := func(unpin []string) (pinned, stubbed map[string]bool) {
-		a := &Agent{toolSearchMode: "auto", toolSearchUnpin: unpin}
+		a := &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearchUnpin: unpin}
 		out, rt := a.applyToolSearch(wire, wire, nil)
 		if rt == nil {
 			t.Fatal("nothing deferred")
