@@ -20,6 +20,15 @@ Everything merged since `v1.1.0` (2026-12-06).
   description tier, negative at `lean`) keep the full-schema wire exactly as
   `off` sends it; sessions with a large MCP set still engage. Set a negative
   value to always engage.
+- **`tool_description_tier` now defaults to `lean`** (was `full`): tool
+  descriptions are cut to their first sentence and parameter descriptions are
+  dropped (names, types, enums and `required` are untouched). In arms-swapped
+  A/Bs this kept quality (all hidden checks passed) and cut cost on every
+  benchmark scenario (−13% overall, about −29% over a 7-turn session). Set
+  `"tool_description_tier": "full"` on an agent to keep verbatim descriptions;
+  a mistyped value now falls back to `lean`, not `full`. The `tool_search`
+  engagement estimate runs on the resulting wire, so built-ins-only sessions
+  still keep `tool_search` off.
 - **A closing "nothing remains" claim is checked.** After a turn that edited
   files, an absolute claim of absence (or "I searched case-insensitively")
   with no case-insensitive search after the last edit is re-asked once.

@@ -605,6 +605,21 @@ const DefaultEscalateAfterRecoveries = 4
 // many deferred tools get a wire stub when tool_search is "auto" (issue #480).
 const DefaultToolSearchStubCap = 60
 
+// DefaultToolDescriptionTier is the tier an agent runs when
+// AgentConfig.ToolDescriptionTier is empty or unknown.
+const DefaultToolDescriptionTier = "lean"
+
+// EffectiveToolDescriptionTier resolves an agent's configured tier: the
+// three valid values (any case) pass through, anything else — including the
+// empty string — is DefaultToolDescriptionTier.
+func EffectiveToolDescriptionTier(configured string) string {
+	switch t := strings.ToLower(strings.TrimSpace(configured)); t {
+	case "full", "compact", "lean":
+		return t
+	}
+	return DefaultToolDescriptionTier
+}
+
 // DefaultToolSearchMinSavings is the default AgentConfig.ToolSearchMinSavings:
 // the estimated net payload saving, in bytes, below which tool_search "auto"
 // leaves the wire untouched (about 2k tokens). Measured: with only milk's own
@@ -766,16 +781,19 @@ type AgentConfig struct {
 
 	// ToolDescriptionTier selects how much of each tool schema's description
 	// text this agent's requests carry (payload diet, issue #462). Valid
-	// values: "full" (default), "compact", "lean".
-	//   "full"    — verbatim descriptions; byte-for-byte status quo.
+	// values: "lean" (default), "compact", "full".
+	//   "full"    — verbatim descriptions (the pre-1.2 wire).
 	//   "compact" — every description cut to its first sentence, capped at
 	//               120 runes (contextreduce.CompactTools — the same
 	//               compaction the context-reduction ladder applies under
 	//               pressure, applied from the first request on).
 	//   "lean"    — compact, plus parameter descriptions dropped entirely
 	//               (names, types and required stay). Smallest payload;
-	//               intended for eval A/B runs before adoption (issue #462).
-	// Empty string is treated as "full". Applies to milk's own injected tool
+	//               the default since arms-swapped A/Bs (2026-12): quality
+	//               unchanged, 3–44% cheaper per scenario on every scenario of
+	//               the benchmark, about 29% on a 7-turn session.
+	// Empty string is treated as "lean" (see EffectiveToolDescriptionTier);
+	// set "full" to keep verbatim descriptions. Applies to milk's own injected tool
 	// schemas (incl. MCP tools) on HTTP agents — claude-cli/subprocess
 	// providers manage their own tool schemas and ignore this.
 	ToolDescriptionTier string `json:"tool_description_tier,omitempty"`
@@ -3529,11 +3547,11 @@ func Validate(cfg Config) []ValidationWarning {
 		}
 
 		// tool_description_tier is a plain string field; warn on typos so a
-		// mistyped diet silently falling back to "full" is visible.
+		// mistyped diet silently falling back to the default is visible.
 		switch strings.ToLower(strings.TrimSpace(a.ToolDescriptionTier)) {
 		case "", "full", "compact", "lean":
 		default:
-			warn(a.Name, fmt.Sprintf("tool_description_tier %q is not a valid tier (valid: full, compact, lean) — treating as full", a.ToolDescriptionTier))
+			warn(a.Name, fmt.Sprintf("tool_description_tier %q is not a valid tier (valid: full, compact, lean) — treating as lean", a.ToolDescriptionTier))
 		}
 
 		// cache_affinity is a plain string field; warn on typos so a
