@@ -825,6 +825,16 @@ type AgentConfig struct {
 	// flips mid-session and breaks the prompt cache.
 	ToolSearchMinSavings int `json:"tool_search_min_savings,omitempty"`
 
+	// ToolSearchUnpin lists rule-mandated tool names to defer (stub +
+	// on-demand loading) instead of keeping their full schemas pinned, when
+	// tool_search is "auto". The core coding tools (bash, read_file, edit_file,
+	// …) can't be unpinned: entries naming them are ignored. A deferred
+	// tool's first use costs one tool_search round trip (state-changing tools
+	// are refused until loaded; the refusal echoes the schema). Only worth it
+	// at the full tool_description_tier, where the schemas are larger than a
+	// stub.
+	ToolSearchUnpin []string `json:"tool_search_unpin,omitempty"`
+
 	// ToolSearchStubCap bounds how many deferred tools get a wire stub
 	// (name + first description sentence) when tool_search is "auto"; past
 	// the cap a deferred tool is discoverable via tool_search only — at MCP
