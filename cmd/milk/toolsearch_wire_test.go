@@ -121,13 +121,22 @@ func (f *fakeSearchMCP) dispatched() []string {
 	return append([]string(nil), f.calls...)
 }
 
-func TestToolSearchWireE2E(t *testing.T) {
+func TestToolSearchWireE2E(t *testing.T) { runToolSearchWireE2E(t, "auto") }
+
+// TestToolSearchWireE2E_OmittedModeIsAuto pins the documented default: an agent
+// that omits tool_search must get the same deferred wire as an explicit "auto"
+// (Run used to gate on the literal string "auto", so an omitted key silently
+// meant off).
+func TestToolSearchWireE2E_OmittedModeIsAuto(t *testing.T) { runToolSearchWireE2E(t, "") }
+
+func runToolSearchWireE2E(t *testing.T, mode string) {
+	t.Helper()
 	t.Setenv("MILK_CONFIG_ROOT", t.TempDir())
 	srv := &searchWireServer{}
 	ts := httptest.NewServer(srv.handler())
 	defer ts.Close()
 
-	ac := config.AgentConfig{Name: "primary", URL: ts.URL, Model: "m", ToolSearch: "auto", ToolSearchMinSavings: -1, ContextWindowTokens: 1 << 26}
+	ac := config.AgentConfig{Name: "primary", URL: ts.URL, Model: "m", ToolSearch: mode, ToolSearchMinSavings: -1, ContextWindowTokens: 1 << 26}
 	cfg := config.Config{Agent: "primary", Agents: []config.AgentConfig{ac}}
 	mcp := &fakeSearchMCP{}
 	agent := local.NewFromConfig(ac).WithSkipPermissions(true).WithMCPToolSet(mcp)

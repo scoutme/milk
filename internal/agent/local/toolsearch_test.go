@@ -874,3 +874,12 @@ func TestApplyToolSearch_UnpinnedToolBecomesStub(t *testing.T) {
 		t.Errorf("bash must stay pinned, pinned=%v", pinned)
 	}
 }
+
+func TestToolSearchAuto_OmittedModeIsAuto(t *testing.T) {
+	cases := map[string]bool{"": true, "  ": true, "auto": true, "AUTO": true, "off": false, "bogus": false}
+	for mode, want := range cases {
+		if got := (&Agent{toolSearchMode: mode}).toolSearchAuto(); got != want {
+			t.Errorf("mode %q: toolSearchAuto() = %v, want %v", mode, got, want)
+		}
+	}
+}
