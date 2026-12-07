@@ -30,14 +30,34 @@ const (
 // one check's files or build artifacts cannot influence another, and nothing
 // is ever written to the agent's real workdir.
 func runChecks(ctx context.Context, workdir string, checks []Check) []CheckResult {
+	return runChecksWithResponse(ctx, workdir, checks, "")
+}
+
+// runChecksWithResponse is runChecks plus the turn's final agent message,
+// written to a file OUTSIDE the workdir copy and exposed to every check
+// command as $MILK_EVAL_RESPONSE — so recall questions ("what was the
+// codename?") are graded by an exact-fact command (grep -q HALYARD-7
+// "$MILK_EVAL_RESPONSE") instead of an LLM reading prose. Outside the copy
+// so file-count and hash checks never see it.
+func runChecksWithResponse(ctx context.Context, workdir string, checks []Check, response string) []CheckResult {
+	respPath := ""
+	if len(checks) > 0 {
+		if dir, err := os.MkdirTemp("", "milk-eval-response-*"); err == nil {
+			defer os.RemoveAll(dir)
+			respPath = filepath.Join(dir, "response.txt")
+			if err := os.WriteFile(respPath, []byte(response), 0o644); err != nil {
+				respPath = ""
+			}
+		}
+	}
 	results := make([]CheckResult, 0, len(checks))
 	for _, c := range checks {
-		results = append(results, runCheck(ctx, workdir, c))
+		results = append(results, runCheck(ctx, workdir, c, respPath))
 	}
 	return results
 }
 
-func runCheck(ctx context.Context, workdir string, c Check) CheckResult {
+func runCheck(ctx context.Context, workdir string, c Check, respPath string) CheckResult {
 	res := CheckResult{Name: c.Name}
 	if strings.TrimSpace(c.Command) == "" {
 		res.Error = "check has no command"
@@ -83,6 +103,7 @@ func runCheck(ctx context.Context, workdir string, c Check) CheckResult {
 		"GOPROXY=off",
 		"GOTOOLCHAIN=local",
 		"GOWORK=off",
+		"MILK_EVAL_RESPONSE="+respPath,
 	)
 	cmd.WaitDelay = 5 * time.Second
 	out, runErr := cmd.CombinedOutput()

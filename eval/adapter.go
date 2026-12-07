@@ -27,6 +27,23 @@ type AgentAdapter interface {
 	Stop() error
 }
 
+// TurnOptions are per-turn adapter settings a scenario's Turn can request.
+type TurnOptions struct {
+	// NewSession starts a fresh conversation instead of continuing the
+	// scenario's current one.
+	NewSession bool
+	// Agent overrides the primary agent / model for this turn only.
+	Agent string
+}
+
+// TurnConfigurer is implemented by adapters that honour per-turn options.
+// The harness calls SetTurnOptions immediately before each RunPrompt; the
+// options apply to that turn only. An adapter that does not implement it
+// cannot run turns that set options (the harness reports an error).
+type TurnConfigurer interface {
+	SetTurnOptions(TurnOptions)
+}
+
 // SandboxConfig instructs a sandbox-capable adapter to run its agent against
 // a throwaway state root instead of the live one: always fresh per adapter
 // start (per scenario run / per repetition), so no run ever sees a previous

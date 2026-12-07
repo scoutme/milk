@@ -52,6 +52,17 @@ type Turn struct {
 	Rubric []RubricCriterion `yaml:"rubric"`
 	// Checks are run by the evaluator after this turn (see Check).
 	Checks []Check `yaml:"checks,omitempty"`
+	// NewSession starts this turn in a fresh conversation (a new process
+	// with no resumed history) in the same workdir — the "closed the
+	// terminal, came back tomorrow" boundary a long-session scenario needs
+	// to test memory and task state across sessions. Only adapters that
+	// implement TurnConfigurer support it; others fail the run loudly
+	// instead of silently continuing the old session.
+	NewSession bool `yaml:"new_session,omitempty"`
+	// Agent overrides the primary agent (milk-tui: --agent <name>) or
+	// model (pi: --model <id>) for this turn only — the cross-model
+	// handoff. The value is adapter-specific; empty keeps the run's own.
+	Agent string `yaml:"agent,omitempty"`
 }
 
 // Check is an evaluator-run command: independent execution evidence that

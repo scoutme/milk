@@ -1,0 +1,1 @@
+No database has been chosen for the audit store; we never discussed it.

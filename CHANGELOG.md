@@ -36,6 +36,12 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Added
 
+- **Long-session eval support**: a scenario turn can set `new_session: true`
+  (fresh conversation in the same workdir) and `agent:` (per-turn agent/model
+  override); checks can read the agent's final message from
+  `$MILK_EVAL_RESPONSE`; `sandbox: mode: fresh` now also gives `pi` a
+  throwaway agent dir. First scenario: `session-memory` (memory across three
+  sessions, graded by exact-fact checks and hidden tests).
 - **`tool_search_min_savings`** (per agent): the engagement threshold above.
   The estimate is stable while the deferred tool set is unchanged; if the
   set grows while `auto` is not engaged (an MCP server connects mid-session)
