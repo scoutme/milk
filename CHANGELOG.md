@@ -15,7 +15,9 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 - **`tool_search: auto` no longer engages on small tool sets.** It now
   estimates the net wire saving on a session's first request and only defers
-  tools when that reaches `tool_search_min_savings` (default 8192 bytes).
+  tools when that reaches `tool_search_min_savings` (default 8192 bytes); the
+  estimate is redone if the deferred set grows later (an MCP server connected
+  mid-session).
   Sessions with only built-in tools (an estimated 3.2 KB at the `full`
   description tier, negative at `lean`) keep the full-schema wire exactly as
   `off` sends it; sessions with a large MCP set still engage. Set a negative
@@ -57,7 +59,7 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Changed
 
-- **Release workflow marks tags containing `-` (e.g. `v1.1.1-rc1`) as
+- **Release workflow marks tags containing `-` (e.g. `v1.2.0-rc1`) as
   pre-releases**, so a release candidate is not offered as the latest release.
 
 ## [1.1.0] "Snow White" — 2026-12-06
