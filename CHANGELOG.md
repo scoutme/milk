@@ -37,6 +37,15 @@ Everything merged since `v1.0.0` (2026-11-29).
 
 ### Added
 
+- **`cache_affinity: "session"`** (issue #509): stamps `prompt_cache_key`
+  with the session ID on the OpenAI-compatible request paths (chat
+  completions + Responses, and the cache re-prime replays), opting the
+  session into provider-side prompt caching where the field is honored
+  (OpenAI, Mistral, compatible gateways). Default `off` keeps requests
+  byte-for-byte; Bedrock/claude-cli are documented no-ops. `providers.md`
+  gains a "Cost levers" section covering the account-side levers (plan
+  allowances covering third-party harnesses, endpoint-class billing, Batch
+  APIs) next to milk's request-side ones.
 - **Multi-root files and git panels** (issue #501): `/root add <path>`,
   `/root remove <path|#n>` and `/root list` open a second workspace root next
   to the session cwd — the two render **side by side as columns in a

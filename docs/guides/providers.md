@@ -606,6 +606,58 @@ The replay costs one prompt evaluation — at cached-discount rates far less tha
 
 ---
 
+### Cache affinity (`cache_affinity`)
+
+Provider-side prefix caching keyed per session (issue #509). Valid values:
+`"off"` (default) and `"session"`.
+
+- **`off`** — no cache-affinity data; byte-for-byte the status-quo request.
+  This is also the escape hatch for strict proxies that reject unknown body
+  fields.
+- **`session"`** — every request on the OpenAI-compatible paths (chat
+  completions and Responses) carries `prompt_cache_key: <session-id>` —
+  OpenAI's prompt-caching key field, adopted by Mistral and compatible
+  gateways — so a session's turns key the provider's prompt cache together.
+  The value is always the session ID (never invented: no session bound to
+  the turn means no field), the cache re-prime replays (`cache_warming`)
+  carry the same key, and the effect is visible in `/usage`'s `cache_read`
+  and `hit%` columns.
+
+No-op where the field has no meaning: Bedrock native caching is
+`prompt_caching`/`cachePoint`, and claude-cli requests are owned by Claude
+Code.
+
+### Cost levers (planning your spend)
+
+What actually moves the bill, for milk's user base on any provider — first
+the levers that need no client work, then the request-side ones milk ships:
+
+- **Account-side (zero client work):**
+  - **Plan/subscription allowances cover third-party harnesses.** Mistral's
+    plans state it explicitly ("usage made through non-Mistral products,
+    such as third-party coding tools and harnesses, counts toward the API
+    monthly usage"); Claude and OpenAI subscriptions ride milk's claude-cli
+    and OAuth transports. A flat-rate plan beats pay-per-token whenever a
+    harness is your main workload.
+  - **Endpoint class selects billing** where providers split them: MiMo's
+    token-plan clusters (`token-plan-*.xiaomimimo.com`) bill against the
+    plan, `api.xiaomimimo.com` is pay-per-token — the `base_url` of an agent
+    entry chooses between them.
+  - **Batch APIs** (e.g. Mistral's) give ~50% off for asynchronous work —
+    `milk eval`-class runs, not interactive turns.
+- **Request-side (milk features):**
+  - **`cache_affinity: "session"`** (above) — session-keyed prompt caching
+    where the provider supports `prompt_cache_key`.
+  - **Prefix stability** — already milk's default design (stable prompt
+    layout, byte-constant tools wire): caches key on the request prefix, so
+    keeping it byte-stable is what makes every caching lever work.
+  - **`cache_warming: "auto"`** (above) — keeps prefixes hot across idle
+    gaps on short-TTL providers (measured ~3.6x cheaper idle returns on a
+    5-minute-TTL provider; near-free where the TTL is generous).
+- **Reading the effect**: `/usage` shows `cache_read`, `cache_wrt` and
+  `hit%` per role/model on every provider path — that table is the
+  scoreboard for anything above.
+
 ### Project map context (`project_map_context`)
 
 The [`project_map` tool](tooling.md#built-in-tools) is a *pull*: the agent calls it when it wants structure. `project_map_context` adds a small *push* on top — project-structure context rebuilt every turn and delivered in the new user message's `<milk-context>` block under the default [stable prompt layout](#cache-friendly-prompt-layout-prompt_layout), or inside the system prompt under `classic` (ADR-0081):

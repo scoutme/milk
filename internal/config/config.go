@@ -771,6 +771,19 @@ type AgentConfig struct {
 	// providers manage their own tool schemas and ignore this.
 	ToolDescriptionTier string `json:"tool_description_tier,omitempty"`
 
+	// CacheAffinity opts this agent's requests into provider-side
+	// session-keyed prompt caching (issue #509). Valid values: "off"
+	// (default), "session".
+	//   "off"     — no cache-affinity data; byte-for-byte status quo. Also
+	//               the escape hatch for strict proxies that reject unknown
+	//               body fields.
+	//   "session" — stamp prompt_cache_key with the session ID on the
+	//               OpenAI-compatible request paths (Completions and
+	//               Responses). No-op on Bedrock native (its caching is
+	//               prompt_caching/cachePoint) and claude-cli (Claude Code
+	//               owns its requests).
+	CacheAffinity string `json:"cache_affinity,omitempty"`
+
 	// ToolSearch enables deferred tool schemas with on-demand loading
 	// (issue #480). Valid values: "auto" (default), "off".
 	//   "off"  — every registered tool ships its full schema on every
@@ -3490,6 +3503,14 @@ func Validate(cfg Config) []ValidationWarning {
 		case "", "full", "compact", "lean":
 		default:
 			warn(a.Name, fmt.Sprintf("tool_description_tier %q is not a valid tier (valid: full, compact, lean) — treating as full", a.ToolDescriptionTier))
+		}
+
+		// cache_affinity is a plain string field; warn on typos so a
+		// mistyped mode silently staying off is visible.
+		switch strings.ToLower(strings.TrimSpace(a.CacheAffinity)) {
+		case "", "off", "session":
+		default:
+			warn(a.Name, fmt.Sprintf("cache_affinity %q is not a valid mode (valid: off, session) — treating as off", a.CacheAffinity))
 		}
 
 		// tool_search is a plain string field; warn on typos so a mistyped
