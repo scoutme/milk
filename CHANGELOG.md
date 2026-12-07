@@ -49,6 +49,13 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Fixed
 
+- **An omitted `tool_search` now means `auto`, as documented.** The run loop
+  only applied deferred-tool handling when the value was literally `"auto"`, so
+  an agent that left the key out — the documented default since #480 — silently
+  ran `off`. With the engagement threshold, sessions with built-in tools only
+  are unchanged (the estimate stays below `tool_search_min_savings`); sessions
+  with a large MCP set now defer their tools without having to set
+  `"tool_search": "auto"` explicitly. `"off"` still disables it.
 - **A slow-DNS endpoint is no longer "agent not available".** The HTTP
   availability probes cancelled themselves at the 3s fast bound, so the 7s grace
   window for slow links never applied: a host whose DNS lookup alone takes

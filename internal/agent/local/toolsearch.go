@@ -433,6 +433,15 @@ func toolSearchNetSavings(byName map[string]map[string]any, deferred, stubbed []
 	return full - stubs - size(toolSearchSchema())
 }
 
+// toolSearchAuto reports whether deferred-tool handling runs for this agent:
+// an omitted tool_search means "auto" (the documented default, issue #480),
+// only an explicit "off" (or any other non-auto value) disables it. Run gates
+// applyToolSearch on this, so the default really is auto.
+func (a *Agent) toolSearchAuto() bool {
+	mode := strings.TrimSpace(a.toolSearchMode)
+	return mode == "" || strings.EqualFold(mode, "auto")
+}
+
 // applyToolSearch is the wire assembly (design §3.1): run after the tool-
 // description diet, it replaces every non-pinned tool with its stub (up to
 // the stub cap), inserts the tool_search schema, and returns the dispatch

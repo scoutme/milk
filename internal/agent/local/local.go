@@ -2210,7 +2210,7 @@ func (a *Agent) Run(ctx context.Context, history []Message, userPrompt string, o
 	// background jobs and tool-agent runners never carry it. Off (or
 	// nothing deferred) leaves the wire byte-identical.
 	var tsLine string
-	if strings.EqualFold(strings.TrimSpace(a.toolSearchMode), "auto") {
+	if a.toolSearchAuto() {
 		var tsRT *toolSearchRuntime
 		tools, tsRT = a.applyToolSearch(tools, preDietTools, history)
 		if tsRT != nil {
