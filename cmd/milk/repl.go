@@ -1122,6 +1122,9 @@ type model struct {
 	// pendingAttachments holds files staged for the next agent turn via /attach
 	// or path-in-paste detection. Cleared after each successful submission.
 	pendingAttachments []PendingAttachment
+	// clipboardBusy is set while a clipboard paste is being read and prepared
+	// (see startClipboardProbe); a second paste meanwhile is declined.
+	clipboardBusy bool
 
 	// pendingPathPaste is set when the user pastes what looks like a file path.
 	// The TUI asks "Attach as file? [y/N]" and this holds the path until answered.
@@ -3072,12 +3075,24 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.completeToolBlock(msg.id, msg.result, msg.isError)
 		return m, nil
 
+	case clipboardReadMsg:
+		m.appendTranscript(fmt.Sprintf("%s got %s from the clipboard (%d KB) — preparing…\n", milkTag(), clipboardKind(msg.mime), (msg.size+1023)/1024))
+		return m, loadClipboardCmd(msg)
+
 	case clipboardAttachMsg:
-		defer os.Remove(msg.path)
-		m = m.handleAttachFile(msg.path, msg.mime)
+		m.clipboardBusy = false
+		m = m.stageAttachment(msg.att)
+		return m, nil
+
+	case clipboardDoneMsg:
+		m.clipboardBusy = false
+		if msg.note != "" {
+			m.appendTranscript(milkTag() + " " + msg.note + "\n")
+		}
 		return m, nil
 
 	case clipboardNoToolMsg:
+		m.clipboardBusy = false
 		m.appendTranscript(milkTag() + " clipboard paste: no non-text content found — on WSL2 powershell.exe is used automatically; on X11 install " + bold("xclip") + "; on Wayland install " + bold("wl-paste") + "\n")
 		return m, nil
 
@@ -4031,7 +4046,7 @@ func (m model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	// Empty paste: the clipboard may hold binary/non-text content that the
 	// terminal couldn't relay. Probe via xclip/wl-paste asynchronously.
 	if pasted == "" {
-		return m, m.probeClipboardCmd()
+		return m.startClipboardProbe()
 	}
 	// The paste lands at the very start of the buffer: the leading token
 	// (what extractSlashCommand/stripBangPrefix/shelldetect inspect) is
@@ -4850,7 +4865,7 @@ func (m model) submitInput(input, label string) (tea.Model, tea.Cmd) {
 			// terminals (especially Windows Terminal / WSL2) never send a bracketed-paste
 			// event when the clipboard holds only binary data (image, PDF, etc.), so the
 			// automatic empty-paste hook cannot fire. /paste covers that gap.
-			return m, m.probeClipboardCmd()
+			return m.startClipboardProbe()
 		}
 
 		// "!" prefix: explicit direct-execution mode (Claude Code style). Always
