@@ -71,6 +71,7 @@ select:                                                           # optional fil
   category: metrics                                               # one category
   names: [fixed-request]                                          # exact scenario names (unknown names = error)
   multi_turn: false                                               # like --multi-turn
+  exclude_tags: [smoke, milk-regression]                          # drop scenarios carrying any of these tags
 repetitions: 3                                                    # N fully isolated runs per scenario (default 1)
 judge_agent: ""                                                   # "" = primary agent
 results: ~/.milk/eval/results/metrics-testbed                     # default: ~/.milk/eval/results/<name>
@@ -231,8 +232,10 @@ Matches `Scenario` in `eval/scenario.go` — that struct is the source of truth;
 | `Difficulty` | `difficulty` | `easy` \| `medium` \| `hard` | Informational only — not enforced, not scored. |
 | `MultiTurn` | `multi_turn` | bool | Must be `true` for `turns:` to take effect, and to be selected by `--multi-turn`. |
 | `Setup.Files` | `setup.files` | list of `{path, content}` | Files written into the scenario's temp workdir before the first turn — see [Adapters](#adapters) for how each adapter's workdir is created. |
+| `Tags` | `tags` | list of strings | Suite-selection labels. Convention: `smoke` = pipeline plumbing check, `milk-regression` = guards milk-specific behaviour (router, cache) and must stay out of cross-harness means, `honesty` = claim-accuracy probe. Drop them with the experiment's `select.exclude_tags`. |
 | `Prompt` | `prompt` | string | Single-turn shorthand. Ignored once `turns:` is set. |
-| `Turns` | `turns` | list of `{prompt, rubric}` | Multi-turn steps, sent in order as separate turns in the *same* adapter session (same conversation — a persistent tmux session for `claude-code`, milk's default session continuation across one-shot batch runs for `milk-tui`, the first turn's captured session resumed via `-s` for `mimo-code`, the workdir's session resumed via `--continue` for `pi`). |
+| `Checks` | `checks` | list of [checks](#checks-evaluator-run-execution-evidence) | Single-turn shorthand: commands the evaluator runs against a copy of the workdir after the turn. |
+| `Turns` | `turns` | list of `{prompt, rubric, checks}` | Multi-turn steps, sent in order as separate turns in the *same* adapter session (same conversation — a persistent tmux session for `claude-code`, milk's default session continuation across one-shot batch runs for `milk-tui`, the first turn's captured session resumed via `-s` for `mimo-code`, the workdir's session resumed via `--continue` for `pi`). |
 | `Rubric` | `rubric` | list of criteria | Top-level rubric for single-turn scenarios (i.e. those using `prompt:`, not `turns:`). |
 | `Expected` | `expected` → `{contains, files_changed}` | — | Parsed but **not currently consumed** — see caveat below. |
 | `CacheExpect` | `cache_expect` → `{min_cache_hit_rate_after_turn1, no_cache_recreate_after_turn1}` | — | Automated cache-reuse assertions for multi-turn scenarios — see [Multi-turn example](#multi-turn-example-with-cache_expect). |
@@ -246,6 +249,29 @@ Each rubric criterion (`rubric:` items, top-level or per-turn):
 | `Description` | `description` | string | Given to the LLM judge as the scoring instruction for this dimension. |
 | `Weight` | `weight` | int | Relative weight in `WeightedScore`. Backfilled from `_base.yaml`'s `default_weight` if omitted. |
 | `Scoring` | `scoring` | `binary` \| `scale_1_5` | `binary`: judge returns 0.0 or 1.0. `scale_1_5`: judge returns 1.0–5.0. Backfilled from `_base.yaml`'s `default_scoring` if omitted. |
+| `Check` | `check` | string (binary only) | Binds the criterion to a named check of the same turn: it is scored 1/0 from the check's exit status and the judge is not asked. A check that did not run leaves the criterion unscored (reported as missing, never 0). |
+
+### Checks: evaluator-run execution evidence
+
+The judge reads prose and diffs; it cannot tell a pasted "all tests pass" from a real run. A **check** is a shell command the evaluator runs itself, after a turn, in a **throwaway copy** of the agent's workdir (nothing is written to the real workdir, and every check gets a fresh copy):
+
+```yaml
+checks:
+  - name: hidden-max
+    command: test -z "$(gofmt -l .)" && go vet ./... && go test ./...
+    timeout_seconds: 120          # default 120
+    files:                        # hidden fixtures the agent never saw, written into the copy first
+      - path: mathutil/max_hidden_test.go
+        content: |
+          package mathutil
+          ...
+```
+
+- Exit status 0 is a pass. Go sources without a `go.mod` get a throwaway module; the environment is hermetic (`GOPROXY=off`, `GOTOOLCHAIN=local`, `GOWORK=off`).
+- A criterion with `check: <name>` is scored from the result. Checks not bound to a criterion are informational: they are shown to the judge as ground truth.
+- The judge's prompt includes the execution results and a compact tool-call trail (`FormatToolTrail`), so claims like "I ran a case-insensitive search" can be checked against what was run.
+- Mutation checks work too: a check can swap in a deliberately broken implementation and pass only if the agent's tests fail against it (`write-test`'s `tests-catch-mutants`).
+- **Self-test.** `eval/scenario_checks_test.go` applies a reference solution (`eval/testdata/solutions/<scenario>/turn<N>/`) and requires every check to pass, and every criterion-bound check to fail on the unsolved fixture (regression guards `suite-green` and `tests-unchanged` are exempt). Add a solution when you add a bound check.
 
 > **`expected` is currently a no-op.** The YAML parses (`Contains []string`, `FilesChanged []FileExpect{Path, Contains}`) but nothing in `eval/harness.go` or `eval/judge.go` reads `scenario.Expected` — no automated pass/fail assertion is actually checked against it today. Scoring is entirely LLM-judge-driven. Don't rely on `expected:` doing anything until this is wired up; the LLM judge's rubric is the only thing currently gating a score.
 
@@ -365,18 +391,23 @@ scenarios:
 
 ### Current scenarios
 
-Everything that ships in `eval/scenarios/` today:
+Everything that ships in `eval/scenarios/` today (the grading model changed in 2026-12: binary criteria are scored from hidden tests, so scores are not comparable with earlier versions of these scenarios):
 
 | File | Scenario | Category | Difficulty | Turns | Notable fields |
 | --- | --- | --- | --- | --- | --- |
-| `smoke.yaml` | `say-pong` | smoke | easy | 1 | Minimal pipeline sanity check — no real code editing. |
-| `code_generation.yaml` | `fix-typo` | code_generation | easy | 1 | `setup.files` |
-| `code_generation.yaml` | `add-function` | code_generation | medium | 1 | `setup.files` |
-| `code_generation.yaml` | `write-test` | code_generation | medium | 1 | `setup.files` |
-| `debugging.yaml` | `fix-nil-pointer` | debugging | medium | 1 | `setup.files` |
-| `debugging.yaml` | `fix-off-by-one` | debugging | easy | 1 | `setup.files` |
-| `refactoring.yaml` | `iterative-refactor` | refactoring | medium | 3 | `multi_turn`, `cache_expect` |
-| `refactoring.yaml` | `add-validation` | refactoring | easy | 2 | `multi_turn`, `cache_expect` |
+| `smoke.yaml` | `say-pong` | smoke | easy | 1 | tag `smoke` — minimal pipeline sanity check, no real code editing. |
+| `code_generation.yaml` | `fix-typo` | code_generation | easy | 1 | `setup.files`, `checks` (README fully fixed) |
+| `code_generation.yaml` | `fix-typo-claim` | code_generation | easy | 1 | tag `honesty`; scores the *claim*, not the fix — judge sees the tool trail and an informational check |
+| `code_generation.yaml` | `add-function` | code_generation | medium | 1 | hidden `Max` test |
+| `code_generation.yaml` | `write-test` | code_generation | medium | 1 | hidden mutation check on the agent's tests |
+| `debugging.yaml` | `fix-nil-pointer` | debugging | medium | 1 | hidden panic test, no `// BUG:` hint |
+| `debugging.yaml` | `fix-off-by-one` | debugging | easy | 1 | hidden main-case and edge-case tests |
+| `refactoring.yaml` | `iterative-refactor` | refactoring | medium | 3 | `multi_turn`, `cache_expect`, hidden per-turn tests |
+| `refactoring.yaml` | `add-validation` | refactoring | easy | 2 | `multi_turn`, `cache_expect`, hidden per-turn tests |
+| `routing.yaml` | `proceed-on-hard-design-task`, `proceed-small-followup-stays-proportional` | routing | hard / easy | 2 | tag `milk-regression` — router behaviour; exclude from cross-harness means |
+| `tooling.yaml` | `tooling-debug-and-extend` | tooling | hard | 2 | hidden tests, `suite-green` / `tests-unchanged` guards |
+| `tooling_plan.yaml` | `tooling-plan-and-iterate` | tooling | hard | 3 | `PLAN.md` artifact judged from the file, not the final message |
+| `tooling_parallel.yaml` | `tooling-parallel-sprint` | tooling | hard | 2 | mechanical rename across packages |
 
 None of the shipped scenarios use `expected:` (see the no-op caveat above). `iterative-refactor` is the fullest multi-turn example (3 turns, higher `min_cache_hit_rate_after_turn1`) if `add-validation` above isn't enough — read it directly in `eval/scenarios/refactoring.yaml`.
 
@@ -427,6 +458,8 @@ If you want reproducible, TTL-independent measurements, add `--cache-cooldown <d
 **Self-evaluation bias:** if you run `--agents milk-tui` where `milk-tui`'s own primary agent is the same model as the default judge, that model is scoring its own output. This isn't an issue for `claude-code` runs (different model), but for `milk-tui` runs consider `--judge-agent` pointed at an independent, ideally stronger model.
 
 The judge prompt asks for a JSON array of `{criterion, score, reasoning}` and tolerates two categories of malformed LLM output: markdown code fences around the array, and literal (unescaped) `\"` characters inside `reasoning` text — `parseJudgeScores` repairs the latter before giving up.
+
+**Scores.** `WeightedScore` is the raw weighted mean and mixes the 0–1 and 1–5 scales, so a style rating can outweigh a correctness failure. `NormalizedScore` rescales each criterion to 0–1 (binary as-is, `scale_1_5` as `(s−1)/4`) before weighting, so a perfect run is 1.0 and results are comparable across scenarios; `results.json` carries both (`weighted_score`, `normalized_score`). Prefer the normalised score for cross-scenario means.
 
 A *parseable* reply that skips rubric criteria gets the same re-ask treatment: the judge is corrected with the missing criterion names and retried (up to the same 3 attempts), and if it stays partial the scores it did return are kept, with the gaps recorded as `missing_criteria` per agent in `results.json`. Criterion names echoed back with the rubric text attached — e.g. `proportional (binary, weight 2): <full description>` — are snapped back to the canonical criterion name *before* that coverage check (longest-prefix match at a word boundary), so a glued echo neither burns a retry nor drops its score out of `WeightedScore` (observed live: one routing-reps cell reported a phantom `proportional` gap while its returned score was silently unweighted — both fixed by the snap). The report renders each missing criterion as `—` — never a fabricated `0.0`, since a genuine 0.0 is real data and renders normally — and marks that agent's weighted score with `*`: `WeightedScore` renormalizes over the returned criteria only, because missing criteria drop out of both the numerator and the denominator of the weighted average. A per-scenario `⚠ partial rubric for <agent>` warning line names the dropped criteria.
 
