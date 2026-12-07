@@ -821,8 +821,9 @@ type AgentConfig struct {
 	// Below it the wire stays byte-identical to "off", so a session with no
 	// MCP servers does not pay discovery round trips for nothing. 0 means
 	// DefaultToolSearchMinSavings (8192); a negative value always engages.
-	// The decision is made once per session and kept, so the wire never
-	// flips mid-session and breaks the prompt cache.
+	// The estimate is re-made only when the deferred tool set changes
+	// while not engaged (an MCP server connects mid-session — the tools
+	// array changes that turn anyway); once engaged a session stays engaged.
 	ToolSearchMinSavings int `json:"tool_search_min_savings,omitempty"`
 
 	// ToolSearchUnpin lists rule-mandated tool names to defer (stub +

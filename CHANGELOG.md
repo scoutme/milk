@@ -28,8 +28,9 @@ Everything merged since `v1.1.0` (2026-12-06).
 ### Added
 
 - **`tool_search_min_savings`** (per agent): the engagement threshold above.
-  The decision is made once per session and kept, so the wire never flips
-  mid-session and prompt caches stay valid; it is logged once as
+  The estimate is stable while the deferred tool set is unchanged; if the
+  set grows while `auto` is not engaged (an MCP server connects mid-session)
+  it is re-made, and engagement is one-way for the session. Logged as
   `tool_search engagement decided`.
 - **`tool_search_unpin`** (per agent, opt-in): defers rule-pinned tools
   (memory, tasks, board, background agents) when `tool_search` is engaged.

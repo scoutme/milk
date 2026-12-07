@@ -730,23 +730,77 @@ func TestToolSearchThreshold_NegativeAlwaysEngagesZeroIsDefault(t *testing.T) {
 	}
 }
 
-func TestToolSearchThreshold_DecisionIsStickyWithinASession(t *testing.T) {
+func TestToolSearchThreshold_EngagesWhenTheToolSetGrowsMidSession(t *testing.T) {
 	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
 	small := tsBulk(3, 200)
 	if _, rt := a.applyToolSearch(small, small, nil); rt != nil {
 		t.Fatal("small set must not engage")
 	}
-	// The tool set grows mid-session (an MCP server connects). The wire must
-	// not flip: that would break the prompt cache.
+	// Same set again: the decision is stable, wire byte-identical.
+	if out, rt := a.applyToolSearch(small, small, nil); rt != nil || !reflect.DeepEqual(out, small) {
+		t.Fatal("an unchanged tool set must keep the same decision")
+	}
+	// An MCP server connects mid-session. The tools array changes on this
+	// turn regardless (new schemas or new stubs), so the cached prefix is lost
+	// either way; engaging stops every new full schema riding every request.
 	big := tsBulk(60, 600)
 	out, rt := a.applyToolSearch(big, big, nil)
-	if rt != nil || !reflect.DeepEqual(out, big) {
-		t.Error("the engagement decision must be kept for the whole session")
+	if rt == nil {
+		t.Fatal("a tool set that grew past the threshold must engage mid-session")
 	}
-	// ...and a fresh session decides afresh.
-	b := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
-	if _, rt := b.applyToolSearch(big, big, nil); rt == nil {
-		t.Error("a new session must evaluate the larger set and engage")
+	if len(mustJSONBytes(out)) >= len(mustJSONBytes(big)) {
+		t.Errorf("engaged wire must be smaller than the full-schema wire: %d vs %d", len(mustJSONBytes(out)), len(mustJSONBytes(big)))
+	}
+}
+
+func TestToolSearchThreshold_OnceEngagedStaysEngaged(t *testing.T) {
+	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
+	big := tsBulk(60, 600)
+	if _, rt := a.applyToolSearch(big, big, nil); rt == nil {
+		t.Fatal("large set must engage")
+	}
+	// The servers go away: the session's history now carries tool_search
+	// results, so it must not disengage even if the saving falls below the bar.
+	small := tsBulk(3, 200)
+	if _, rt := a.applyToolSearch(small, small, nil); rt == nil {
+		t.Error("an engaged session must stay engaged when the tool set shrinks")
+	}
+}
+
+func TestToolSearchThreshold_UnchangedSetIsNotReevaluated(t *testing.T) {
+	s := newToolSearchStore()
+	calls := 0
+	est := func() int { calls++; return 100 }
+	for i := 0; i < 3; i++ {
+		if engaged, _, _ := s.decideEngage(8192, "a,b", est); engaged {
+			t.Fatal("100 B must not engage")
+		}
+	}
+	if calls != 1 {
+		t.Errorf("same deferred set must be estimated once, got %d", calls)
+	}
+	s.decideEngage(8192, "a,b,c", est)
+	if calls != 2 {
+		t.Errorf("a changed deferred set must be re-estimated, got %d", calls)
+	}
+}
+
+func TestToolSearchThreshold_MidSessionEngagementKeepsTaughtToolsLoaded(t *testing.T) {
+	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
+	small := tsBulk(3, 200)
+	hist := []Message{
+		{Role: "user", Content: "go"},
+		{Role: "assistant", ToolCalls: []toolCall{{Function: toolCallFunction{Name: "mcp__svc__tool_001", Arguments: `{"id":"x"}`}}}},
+		{Role: "tool", Content: "ok"},
+	}
+	a.applyToolSearch(small, small, hist)
+	big := tsBulk(60, 600)
+	_, rt := a.applyToolSearch(big, big, hist)
+	if rt == nil {
+		t.Fatal("must engage")
+	}
+	if !rt.store.has("mcp__svc__tool_001") {
+		t.Error("a tool the model already called must stay loaded when engagement starts mid-session")
 	}
 }
 
