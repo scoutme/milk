@@ -2506,3 +2506,15 @@ func TestLoadFrom_UnchangedConfigLeavesBackupUntouched(t *testing.T) {
 		t.Errorf("backup content changed to %q", got)
 	}
 }
+
+func TestEffectiveToolDescriptionTier(t *testing.T) {
+	cases := map[string]string{
+		"": "lean", "  ": "lean", "lean": "lean", "LEAN": "lean", "compact": "compact",
+		"Full": "full", "full": "full", "bogus": "lean",
+	}
+	for in, want := range cases {
+		if got := EffectiveToolDescriptionTier(in); got != want {
+			t.Errorf("EffectiveToolDescriptionTier(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

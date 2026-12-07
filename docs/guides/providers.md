@@ -529,16 +529,16 @@ Every request re-sends milk's tool-schema array. Measured on the built-in set wi
 
 | Value | What the model sees | Tools payload | vs full |
 |---|---|---|---|
-| `"full"` | Verbatim descriptions (default when omitted) | 15,064 B | — |
+| `"full"` | Verbatim descriptions (the wire before 1.2) | 15,064 B | — |
 | `"compact"` | First sentence of every description, ≤120 runes — the same compaction the [context-reduction ladder](#layered-context-reduction-context_reduction) applies under pressure, applied from the first request | 10,414 B | −31% |
-| `"lean"` | Compact, plus parameter descriptions dropped entirely (names, types, enums and `required` survive) | 6,139 B | −59% |
+| `"lean"` | Compact, plus parameter descriptions dropped entirely (names, types, enums and `required` survive). **Default when omitted** | 6,139 B | −59% |
 
 ```json
 { "name": "qwen-local", "url": "http://localhost:8090", "model": "qwen2.5-coder", "provider": "local",
   "context_window_tokens": 8192, "system_prompt_tier": "minimal", "tool_description_tier": "compact" }
 ```
 
-Measure before adopting (issue #462): `compact` keeps every description's leading semantics and is the low-risk step; `lean` trades parameter docs for size and should be validated against your own workload — the eval harness records the composition per run (`result.payload` → `payload` in `results.json`, `Payload [agent]: …` in reports) so a with/without comparison is direct. Unknown values warn at startup (`config.Validate`) and fall back to `full`. The tier covers milk's own injected schemas (including MCP tools) on HTTP agents; `claude-cli`/subprocess providers manage their own tool schemas and ignore it, and the ladder's mid-turn compaction still applies on top.
+**Why `lean` is the default.** Arms-swapped A/Bs on `mimo-v2.6-flash` (2026-12, both arm orders): quality unchanged (every hidden-test check passed in every arm), cost lower on all 11 benchmark scenarios (−3% to −44%, −13% overall) and about 29% lower over a 7-turn memory session, with the memory tools used as often. On a small local model (gemma-4-E4B, 32 tok/s) turns were 16–36% faster with 60–75% fewer input tokens and no detectable quality difference, though that test could not exclude a small loss (n=32 pairs). If you run a small model and see worse tool use, or your workload relies on parameter documentation, set `"tool_description_tier": "full"` per agent. The eval harness records the composition per run (`result.payload` → `payload` in `results.json`, `Payload [agent]: …` in reports) so a with/without comparison is direct. Unknown values warn at startup (`config.Validate`) and fall back to `lean`. The tier covers milk's own injected schemas (including MCP tools) on HTTP agents; `claude-cli`/subprocess providers manage their own tool schemas and ignore it, and the ladder's mid-turn compaction still applies on top.
 
 ---
 
@@ -885,7 +885,7 @@ Common to all inference-server providers (everything except `claude-cli`):
 | `prompt_caching` | bool | Bedrock-only, experimental — see [Prompt caching](#prompt-caching-prompt_caching--️-experimental-not-live-tested) |
 | `context_window_tokens` | int | See [Context window declaration](#context-window-declaration-context_window_tokens) |
 | `system_prompt_tier` | string | See [System prompt verbosity](#system-prompt-verbosity-system_prompt_tier) |
-| `tool_description_tier` | string | See [Tool description diet](#tool-description-diet-tool_description_tier) |
+| `tool_description_tier` | string | `"lean"` (default), `"compact"`, `"full"` — see [Tool description diet](#tool-description-diet-tool_description_tier) |
 | `tool_search` | string | `"auto"` (default) or `"off"` — deferred tool schemas with on-demand loading, see [Deferred tools](#deferred-tools-tool_search) |
 | `tool_search_pin` | array of string | Extra tool names to keep pinned (full schemas) on top of the implicit pin set — see [Deferred tools](#deferred-tools-tool_search) |
 | `tool_search_unpin` | array of string | Rule-mandated tool names to defer instead of pinning (the core coding tools can't be unpinned) — worth it only at the `full` description tier, see [Deferred tools](#deferred-tools-tool_search) |
