@@ -109,6 +109,11 @@ type TurnResult struct {
 	// Trail is the turn's tool activity (local-provider agents), persisted
 	// with the assistant turn so the agent's next turns can replay it.
 	Trail []session.TrailStep
+	// Sent and FinalReasoning (local-provider agents) are the user message as
+	// sent and the final reply's reasoning, persisted as Turn.Sent and
+	// Turn.SentReasoning for verbatim replay (ADR-0112).
+	Sent           string
+	FinalReasoning string
 }
 
 // TurnCallbacks carries the tag-intercept callbacks wired per-turn by the dispatcher.
@@ -300,7 +305,7 @@ func (r *localRunner) Execute(
 			if ws, ok := err.(*local.WorkflowStartSignal); ok {
 				return TurnResult{WorkflowStart: ws, Trail: agent.TurnTrail()}, nil
 			}
-			return TurnResult{Trail: agent.TurnTrail()}, err
+			return TurnResult{Trail: agent.TurnTrail(), Sent: agent.TurnSent()}, err
 		}
 	}
 
@@ -311,7 +316,8 @@ func (r *localRunner) Execute(
 			text = last.Content
 		}
 	}
-	return TurnResult{Text: text, EndsWithQ: endsWithQuestion(text), Trail: agent.TurnTrail()}, nil
+	return TurnResult{Text: text, EndsWithQ: endsWithQuestion(text), Trail: agent.TurnTrail(),
+		Sent: agent.TurnSent(), FinalReasoning: agent.TurnFinalReasoning()}, nil
 }
 
 // buildTurnHistory is the request-history pipeline at the top of

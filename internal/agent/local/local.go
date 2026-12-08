@@ -689,6 +689,11 @@ type Agent struct {
 	// turnTrail is the tool activity of the latest Run, captured when the
 	// tool loop exits (see TurnTrail).
 	turnTrail []session.TrailStep
+	// turnSent / turnFinalReasoning are the latest Run's user message as sent
+	// and its final reply's reasoning, captured with turnTrail for verbatim
+	// replay (ADR-0112).
+	turnSent           string
+	turnFinalReasoning string
 	// escalateAfterRecoveries is how many loop-recovery events, summed
 	// across all detector types within a single turn, force an escalation
 	// instead of continuing to nudge the same model. Mirrors
@@ -2313,7 +2318,10 @@ func (a *Agent) Run(ctx context.Context, history []Message, userPrompt string, o
 func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[string]any, out io.Writer, sess *session.Session, mem *memory.Store, userPrompt string, userMsgIdx int, pendingImages []ContentPart, spb *sysPromptBuilder) ([]Message, error) {
 	// msgs and userMsgIdx change during the loop (compaction, appends); the
 	// deferred capture reads their final values.
-	defer func() { a.turnTrail = TrailFromMessages(msgs, userMsgIdx) }()
+	defer func() {
+		a.turnTrail = TrailFromMessages(msgs, userMsgIdx)
+		a.turnSent, a.turnFinalReasoning = sentFromMessages(msgs, userMsgIdx)
+	}()
 	// Duplicate-detector memory (issue #256), both scoped to "since the last
 	// state change" (resetExecutedKeysAfterStateChange clears them whenever a
 	// batch may have changed the world): executedKeys tracks state-capable

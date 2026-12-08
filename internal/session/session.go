@@ -58,10 +58,13 @@ type TrailCall struct {
 }
 
 // TrailStep is one tool-calling iteration: the text the model wrote beside
-// the calls, then the calls (issued together, results in the same order).
+// the calls, the reasoning it streamed for them (replayed as
+// reasoning_content so the next turn's request extends the cached one), then
+// the calls (issued together, results in the same order).
 type TrailStep struct {
-	Text  string      `json:"text,omitempty"`
-	Calls []TrailCall `json:"calls"`
+	Text      string      `json:"text,omitempty"`
+	Reasoning string      `json:"reasoning,omitempty"`
+	Calls     []TrailCall `json:"calls"`
 }
 
 type Turn struct {
@@ -75,8 +78,19 @@ type Turn struct {
 	// agents only). The agent's own later turns replay it, pruned by age — it
 	// is never shown in transcripts or handed to other agents, which see only
 	// Content.
-	Trail     []TrailStep `json:"trail,omitempty"`
-	Timestamp time.Time   `json:"timestamp"`
+	Trail []TrailStep `json:"trail,omitempty"`
+	// Sent (user turns, local-provider agents) is the user message exactly
+	// as the agent sent it: the turn's <milk-context> block, the prompt and
+	// any reminders. The same agent's later turns replay it verbatim, so the
+	// request that starts the next turn extends the one that ended this turn
+	// and the provider's prompt cache keeps hitting (ADR-0112). Other agents
+	// see the labelled Content instead.
+	Sent string `json:"sent,omitempty"`
+	// SentReasoning (assistant turns, local-provider agents) is the reasoning
+	// the model streamed with its final message, replayed as
+	// reasoning_content for the same reason. Thinking stays the display copy.
+	SentReasoning string    `json:"sent_reasoning,omitempty"`
+	Timestamp     time.Time `json:"timestamp"`
 }
 
 type Session struct {
