@@ -185,9 +185,10 @@ func TestNextTurnRequestExtendsPreviousTurnRequest(t *testing.T) {
 
 // TestSmallWindowWire pins the small context profile (ADR-0113) on the wire:
 // a 32K-token window with no escalation agent, run headless, sends the lean
-// prompt with memory guidance, the core and memory tools plus tool_search
-// (no stubs for the rest), no escalate or start_workflow, and a system
-// prompt that names no tool it does not send. Turn boundaries stay
+// prompt with memory guidance and the tool_search line (in the system prompt,
+// never in a turn's context block), the core and memory tools plus
+// tool_search with no stubs for the rest, no escalate or start_workflow, and
+// a system prompt that names no tool it does not send. Turn boundaries stay
 // append-only.
 func TestSmallWindowWire(t *testing.T) {
 	ac := config.AgentConfig{Name: "primary", Model: "m", ContextWindowTokens: 32768}
@@ -225,6 +226,14 @@ func TestSmallWindowWire(t *testing.T) {
 	}
 	if strings.Contains(sys.Content, "escalate") {
 		t.Errorf("system prompt mentions escalate with no escalation path:\n%s", sys.Content)
+	}
+	if !strings.Contains(sys.Content, "Use tool_search(query)") {
+		t.Errorf("small profile carries the tool_search line in the system prompt:\n%s", sys.Content)
+	}
+	for _, raw := range first[1:] {
+		if strings.Contains(string(raw), "tools deferred") {
+			t.Errorf("small profile must not repeat the tool_search line in a turn's context block: %.200s", raw)
+		}
 	}
 	if !strings.Contains(sys.Content, "get_memory") {
 		t.Errorf("small profile keeps the memory guidance; system prompt:\n%s", sys.Content)

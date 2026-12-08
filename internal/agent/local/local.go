@@ -2323,7 +2323,9 @@ func (a *Agent) Run(ctx context.Context, history []Message, userPrompt string, o
 		tools, tsRT = a.applyToolSearch(tools, preDietTools, history, a.slimRuleText(sess))
 		if tsRT != nil {
 			ctx = withToolSearch(ctx, tsRT)
-			tsLine = tsRT.store.promptLine()
+			if !a.smallContext { // the small profile carries it in the system prompt (sysPromptLine)
+				tsLine = tsRT.store.promptLine()
+			}
 		}
 	}
 

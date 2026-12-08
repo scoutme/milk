@@ -425,12 +425,17 @@ func (s *toolSearchStore) setWireInfo(line string, stubs int) {
 }
 
 // sysPromptLine returns the tool_search policy line for the system
-// prompt. Classic layout only: the stable layout rides the line in the
+// prompt. Classic layout, and the small context profile in either layout
+// (ADR-0113): otherwise the stable layout rides the line in the
 // <milk-context> block (turnContextBlock) and keeps the system prompt
 // byte-constant, so config-dependent text never enters the cacheable
-// prefix and the model never sees the policy twice.
+// prefix and the model never sees the policy twice. Under the small profile
+// the per-turn copy measurably displaced the turn's own work on a 4B model
+// (record_memory on a "keep these notes" turn: 3/10 with the line in the
+// block, 10/10 with it in the system prompt), and the line is fixed for the
+// session anyway (engagement is decided once).
 func (a *Agent) sysPromptLine() string {
-	if a.promptLayoutClassic {
+	if a.promptLayoutClassic || a.smallContext {
 		return a.toolSearch.promptLine()
 	}
 	return ""
