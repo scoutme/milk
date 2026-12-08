@@ -35,7 +35,23 @@ The first request of every turn spent about 17.6 KB, over an eighth of the windo
   - every registered tool that this turn's rules name as a word (`slimPinSet`, built from the rendered system prompt, the memory/project-map/family guidance it includes, the open-tasks reminder and any custom prompt), so no rule mandates a tool the model would have to search for first;
   - `tool_search` itself.
 
-  Everything else stays reachable through `tool_search`. The one-line `tool_search` policy ("N tools deferred… use tool_search(query)") goes in the system prompt, in either `prompt_layout`, and is not repeated in each turn's `<milk-context>` block. The line is fixed for the session, because engagement is decided once. On a 4B model the per-turn copy displaced the turn's own work. In a replay of a "keep these notes in mind" turn, 10 sampling seeds per variant, `gemma-4-E4B` called `record_memory` in 3 of 10 with the line in the block, 10 of 10 with it in the system prompt, and 10 of 10 with the old standard prompt and all 30 tools. Config pins add to the set, and config unpins remove non-core entries, as before. On the test fixture that is 16 of 26 tools, and the system prompt drops from 8.5 KB to 5.2 KB.
+  Everything else stays reachable through `tool_search`. Config pins add to the set, and config unpins remove non-core entries, as before. On the test fixture that is 16 of 26 tools, and the system prompt drops from 8.5 KB to 5.2 KB.
+- **Small profile, the user's text leads.** A small model reads whatever opens the user message as the task.
+  - The one-line `tool_search` policy ("N tools deferred… use tool_search(query)") goes in the system prompt, in either `prompt_layout`, and is not repeated in each turn's block. The line is fixed for the session, because engagement is decided once.
+  - The per-turn `<milk-context>` block (project orientation, percepts, goal) follows the user's text instead of preceding it (`turnContextBlockTrailing`, header "The user's message precedes this block"). It stays in that message, so the replay is still append-only, and the reduction ladder's orientation swap matches either end.
+
+  Measured by replaying the turn-1 request of `teamhub-quarter-s` ("Keep these project notes in mind for later… Acknowledge only") against `gemma-4-E4B`, 10 sampling seeds per variant, counting `record_memory` calls:
+
+  | Variant | `record_memory` |
+  |---|---|
+  | Old standard prompt, 30 tools, block first | 6/10 |
+  | Small profile, block first (project orientation only) | 0/10 |
+  | Small profile, the block's project_map line removed | 3/10 |
+  | Small profile, no block | 10/10 |
+  | Small profile, orientation in the system prompt | 10/10 |
+  | Small profile, block after the user's text (chosen) | 10/10 |
+
+  In an empty directory, where the only block content was the `tool_search` line, that line in the block gave 3/10 and in the system prompt 10/10. Trailing placement was chosen over the system prompt because orientation, percepts and the goal change per turn, and moving them into the system prompt would rewrite the cached prefix.
 - **Window-relative thresholds, every profile.**
   - Outside the small profile, `tool_search_min_savings` defaults to `min(8192, window × 4 / 64)` bytes, so the bar shrinks with the window it competes for. It stays at 8192 for windows of 128K and up.
   - Trail replay hysteresis is `High = min(160 KB, 2/5 of the message budget)` and `Low = min(64 KB, 2/5 of High)`. On a 32K window that is 39 KB / 16 KB; windows of about 136K tokens and up keep the ADR-0112 values. The trails stay append-only between compactions, and the compactions just come sooner.
@@ -56,14 +72,20 @@ The profile is applied per turn in the runner (`WithContextProfile`, `WithUnavai
 - the lean prompt carries the memory guidance and never mentions escalation;
 - the wire carries the core and memory tools plus `tool_search`, and not `escalate`, `start_workflow`, `web_fetch` or `http_request`;
 - every tool the system prompt names that the same setup registers is on the wire;
+- the user's text leads its message, and the `tool_search` line is never in a turn's block;
 - turn boundaries stay append-only (the ADR-0112 property).
 
 ## Consequences
 
-**Measured** (`teamhub-quarter-s`, `gemma-4-E4B` Q4 at 32K, three reps; see the first version below):
-- The first request body fell from 18.1 KB to 11.6 KB (2.9K tokens), and tokens per run fell by 11%.
-- Hidden checks fell from 39/72 to 31/72: none of the three runs recorded the turn-1 notes, so the later sessions could not recall them.
-- The seed replay above traced the drop to the per-turn `tool_search` line. That first version put it in the `<milk-context>` block, and this ADR now places it in the system prompt.
+**Measured** (`teamhub-quarter-s`, `gemma-4-E4B` Q4 at 32K, three reps each; r1 is the earlier code, with 39/72 for milk and 37/72 for pi):
+
+| Version | Checks | Tokens/run | Turn-1 notes recorded |
+|---|---|---|---|
+| r1, earlier code (standard prompt, 30 tools) | 39/72 | 571K | 2/3 |
+| r2, small profile, tool_search line in the block | 31/72 | 507K | 0/3 |
+| r3, tool_search line in the system prompt | 39/72 (judged 0.535, the highest) | 292K | 0/3 |
+
+The orientation block still led turn 1 in r3. That is why the trailing placement above exists.
 
 - Before the conversation starts, a small-window model gets a shorter prompt and about half the tool schemas. The cost is one `tool_search` round trip the first time it needs anything else.
 - Larger windows change only where a threshold was larger than the window could use:

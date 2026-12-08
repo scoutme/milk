@@ -230,6 +230,13 @@ func TestSmallWindowWire(t *testing.T) {
 	if !strings.Contains(sys.Content, "Use tool_search(query)") {
 		t.Errorf("small profile carries the tool_search line in the system prompt:\n%s", sys.Content)
 	}
+	var user struct {
+		Content string `json:"content"`
+	}
+	_ = json.Unmarshal(first[len(first)-1], &user)
+	if !strings.HasPrefix(user.Content, appendOnlyTurns[0]) {
+		t.Errorf("small profile: the user's text leads its message, any <milk-context> block follows; got %.200q", user.Content)
+	}
 	for _, raw := range first[1:] {
 		if strings.Contains(string(raw), "tools deferred") {
 			t.Errorf("small profile must not repeat the tool_search line in a turn's context block: %.200s", raw)

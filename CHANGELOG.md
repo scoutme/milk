@@ -37,7 +37,9 @@ Everything merged since `v1.1.0` (2026-12-06).
 - **Agents with a window of 64K tokens or less get the small context
   profile** (ADR-0113): the `lean` system prompt (memory guidance kept),
   `tool_search` always engaged with no stubs, and only the core coding tools,
-  the memory tools and the tools the prompt's rules name sent up front. Set
+  the memory tools and the tools the prompt's rules name sent up front. The
+  per-turn `<milk-context>` block follows the user's text instead of leading
+  it. Set
   `"context_profile": "standard"` to keep the earlier behavior; an explicit
   `system_prompt_tier` or `tool_search*` key still wins.
 - **Eval scores are not comparable with earlier versions** (see below).

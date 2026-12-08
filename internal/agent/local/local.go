@@ -2349,14 +2349,23 @@ func (a *Agent) Run(ctx context.Context, history []Message, userPrompt string, o
 	if !a.promptLayoutClassic {
 		turnCtx := turnContextFromContext(ctx)
 		pm := projectMapContextBlock(ctx, sess.CWD, sess.CWD, a.projectMapContext, hasToolNamed(tools, "project_map"))
-		ctxBlock = turnContextBlock(pm, turnCtx, tsLine)
-		ctxBlockReduced = turnContextBlock(turnCtx, tsLine)
+		block := turnContextBlock
+		if a.smallContext {
+			block = turnContextBlockTrailing // the user's text leads (ADR-0113)
+		}
+		ctxBlock = block(pm, turnCtx, tsLine)
+		ctxBlockReduced = block(turnCtx, tsLine)
 		spb.userBlockFull, spb.userBlockReduced = ctxBlock, ctxBlockReduced
 	}
 
-	modelPrompt := ctxBlock + userPrompt
+	modelPrompt := userPrompt
 	if a.jobID == "" && !a.workflowRole && !a.isToolAgent {
 		modelPrompt += openTasksReminder(a.taskStore)
+	}
+	if a.smallContext {
+		modelPrompt += ctxBlock
+	} else {
+		modelPrompt = ctxBlock + modelPrompt
 	}
 	userMsg := Message{Role: "user", Content: modelPrompt}
 	if len(pendingImages) > 0 {

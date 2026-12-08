@@ -123,3 +123,26 @@ func isEscalationSignal(err error) bool {
 	var sig *EscalationSignal
 	return errors.As(err, &sig)
 }
+
+func TestTurnContextBlockTrailingAndSwap(t *testing.T) {
+	if turnContextBlockTrailing("", "  ") != "" {
+		t.Fatal("no segments, no block")
+	}
+	full := turnContextBlockTrailing("orientation", "goal")
+	reduced := turnContextBlockTrailing("goal")
+	if !strings.HasPrefix(full, "\n\n<milk-context>\n") || !strings.HasSuffix(full, "</milk-context>") || !strings.Contains(full, "precedes this block") {
+		t.Fatalf("trailing block shape: %q", full)
+	}
+	m := swapUserBlock(Message{Role: "user", Content: "do it" + full}, full, reduced)
+	if m.Content != "do it"+reduced {
+		t.Errorf("suffix swap: got %q", m.Content)
+	}
+	lead, leadReduced := turnContextBlock("orientation", "goal"), turnContextBlock("goal")
+	if got := swapUserBlock(Message{Content: lead + "do it"}, lead, leadReduced).Content; got != leadReduced+"do it" {
+		t.Errorf("prefix swap: got %q", got)
+	}
+	parts := swapUserBlock(Message{ContentParts: []ContentPart{{Type: "text", Text: "do it" + full}, {Type: "image_url"}}}, full, reduced)
+	if parts.ContentParts[0].Text != "do it"+reduced || len(parts.ContentParts) != 2 {
+		t.Errorf("multipart suffix swap: got %+v", parts.ContentParts)
+	}
+}
