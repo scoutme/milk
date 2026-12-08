@@ -131,7 +131,7 @@ or `milk eval run --isolate=auto` (explicit flags override the experiment's fiel
 The shape is **read-only by default, enumerate the writes** (`eval/isolate.go`):
 
 - the whole filesystem is mounted **read-only** — agent binaries, git identity, `$HOME` config, other repos all stay *visible* (nothing is hidden from the agent, so the evaluation stays pure: **no prompt or context changes**), just unwritable;
-- **writable**: the scenario workdir, a fresh per-run `/tmp` scratch (tmpfs, gone with the run), and the adapter's own state root — milk's `MILK_CONFIG_ROOT`/sandbox root, mimo's `~/.mimocode`, pi's `~/.pi`, claude-code's `~/.claude` + `~/.claude.json`. State semantics are deliberately unchanged, so sandboxed and non-sandboxed baselines stay comparable (constraint: never measure a different thing);
+- **writable**: the scenario workdir, a fresh per-run `/tmp` scratch (tmpfs, gone with the run), the Go build cache (`$GOCACHE`, else `<user cache dir>/go-build`; read-only it makes every first `go build`/`go vet` fail), and the adapter's own state root — milk's `MILK_CONFIG_ROOT`/sandbox root, mimo's `~/.mimocode`, pi's `~/.pi`, claude-code's `~/.claude` + `~/.claude.json`. State semantics are deliberately unchanged, so sandboxed and non-sandboxed baselines stay comparable (constraint: never measure a different thing);
 - the **network namespace is shared** on purpose — localhost model servers keep working;
 - the judge and the harness run **outside** the sandbox.
 
