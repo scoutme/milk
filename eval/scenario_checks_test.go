@@ -10,7 +10,7 @@ import (
 
 // regressionGuards are checks that are meant to pass both before and after:
 // they penalise breaking existing behaviour, not failing to do the new work.
-var regressionGuards = map[string]bool{"suite-green": true, "tests-unchanged": true}
+var regressionGuards = map[string]bool{"suite-green": true, "tests-unchanged": true, "no-new-deps": true}
 
 // TestScenarioChecksDiscriminate proves, for every scenario that ships a
 // reference solution under testdata/solutions/<scenario>/turn<N>/, that

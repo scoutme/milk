@@ -45,15 +45,15 @@ func TestLoadScenarios(t *testing.T) {
 	for _, s := range scenarios {
 		names[s.Name] = true
 	}
-	for _, want := range []string{"fix-typo", "fix-typo-claim", "add-function", "write-test", "fix-nil-pointer", "fix-off-by-one", "iterative-refactor", "add-validation", "say-pong", "proceed-on-hard-design-task", "proceed-small-followup-stays-proportional", "tooling-debug-and-extend", "tooling-plan-and-iterate", "tooling-parallel-sprint", "session-memory"} {
+	for _, want := range []string{"fix-typo", "fix-typo-claim", "add-function", "write-test", "fix-nil-pointer", "fix-off-by-one", "iterative-refactor", "add-validation", "say-pong", "proceed-on-hard-design-task", "proceed-small-followup-stays-proportional", "tooling-debug-and-extend", "tooling-plan-and-iterate", "tooling-parallel-sprint", "session-memory", "teamhub-quarter-s"} {
 		if !names[want] {
 			t.Errorf("missing expected scenario %q", want)
 		}
 	}
 
-	// Total: 4 code_generation + 2 debugging + 2 refactoring + 2 routing + 1 smoke + 3 tooling + 1 long-session.
-	if len(scenarios) != 15 {
-		t.Errorf("got %d scenarios, want 15", len(scenarios))
+	// Total: 4 code_generation + 2 debugging + 2 refactoring + 2 routing + 1 smoke + 3 tooling + 2 long-session.
+	if len(scenarios) != 16 {
+		t.Errorf("got %d scenarios, want 16", len(scenarios))
 	}
 
 	t.Logf("Loaded %d scenarios across %d categories", len(scenarios), len(categories))

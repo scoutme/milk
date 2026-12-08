@@ -1,0 +1,1 @@
+Still open: backlog item 3 (cache TTL expiry) and item 4 (rename Kind to Type). Release codename: HALYARD-7.
