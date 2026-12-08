@@ -58,6 +58,14 @@ func ExportJSONWithOptions(s *Session, opts ExportOptions) ([]byte, error) {
 			for _, e := range hist {
 				if m, ok := e.(map[string]any); ok {
 					delete(m, "thinking")
+					delete(m, "sent_reasoning")
+					if steps, ok := m["trail"].([]any); ok {
+						for _, st := range steps {
+							if sm, ok := st.(map[string]any); ok {
+								delete(sm, "reasoning")
+							}
+						}
+					}
 				}
 			}
 		}

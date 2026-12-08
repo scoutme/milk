@@ -1223,7 +1223,7 @@ func buildAgentHistoryLazy(turns []session.Turn, selfAgent session.Agent, selfNa
 			if t.Role == session.RoleAssistant && t.Content == "" {
 				continue
 			}
-			msgs = append(msgs, formatOwnTurn(t, selfAgent, replays[i])...)
+			msgs = append(msgs, formatOwnTurn(t, selfAgent, selfName, replays[i])...)
 		} else {
 			offs[i] = len(msgs)
 			skipped++
@@ -1312,14 +1312,18 @@ func buildAgentHistoryFull(turns []session.Turn, selfAgent session.Agent, selfNa
 			if agentName == "" {
 				agentName = string(t.Agent)
 			}
-			msgs = append(msgs, local.Message{Role: "user", Speaker: "user", Content: "[user to " + agentName + "] " + t.Content})
+			content := "[user to " + agentName + "] " + t.Content
+			if turnIsOwn(t, selfAgent, selfName) && t.Sent != "" {
+				content = t.Sent
+			}
+			msgs = append(msgs, local.Message{Role: "user", Speaker: "user", Content: content})
 		case session.RoleAssistant:
 			speaker := string(t.Agent)
 			if turnIsOwn(t, selfAgent, selfName) {
 				if t.Content == "" && len(replays[i].Messages) == 0 && replays[i].Note == "" {
 					continue
 				}
-				msgs = append(msgs, formatOwnTurn(t, selfAgent, replays[i])...)
+				msgs = append(msgs, formatOwnTurn(t, selfAgent, selfName, replays[i])...)
 			} else {
 				name := t.AgentName
 				if name == "" {
@@ -1366,9 +1370,19 @@ func turnIsForAgent(t session.Turn, agent session.Agent) bool {
 // formatOwnTurn formats a turn that belongs to the current agent. An assistant
 // turn with a replayed tool trail yields the trail's tool-call and
 // tool-result messages followed by the turn's final text.
-func formatOwnTurn(t session.Turn, selfAgent session.Agent, replay local.TrailReplay) []local.Message {
+//
+// Turns this very agent took are replayed as they went over the wire — the
+// user message as sent (Turn.Sent, context block included) and the final
+// reply with its reasoning — so the request that opens the next turn extends
+// the last one of this turn and prefix caches keep hitting (ADR-0112). Turns
+// recorded before that (no Sent) keep the "[user to <agent>]" label.
+func formatOwnTurn(t session.Turn, selfAgent session.Agent, selfName string, replay local.TrailReplay) []local.Message {
+	own := turnIsOwn(t, selfAgent, selfName)
 	switch t.Role {
 	case session.RoleUser:
+		if own && t.Sent != "" {
+			return []local.Message{{Role: "user", Speaker: "user", Content: t.Sent}}
+		}
 		agentName := t.AgentName
 		if agentName == "" {
 			agentName = string(t.Agent)
@@ -1379,7 +1393,11 @@ func formatOwnTurn(t session.Turn, selfAgent session.Agent, replay local.TrailRe
 		if t.Content == "" && replay.Note == "" {
 			return msgs
 		}
-		return append(msgs, local.Message{Role: "assistant", Speaker: string(t.Agent), Content: t.Content + replay.Note})
+		m := local.Message{Role: "assistant", Speaker: string(t.Agent), Content: t.Content + replay.Note}
+		if own {
+			m.ReasoningContent = t.SentReasoning
+		}
+		return append(msgs, m)
 	case session.RoleToolResult:
 		return []local.Message{{Role: "tool", Speaker: string(t.Agent), Content: t.Content}}
 	default:

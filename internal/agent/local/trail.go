@@ -13,20 +13,34 @@ import (
 // turns don't start blind. Only the final text survived before, so a
 // follow-up turn re-read the files the previous one had just read. Storage is
 // bounded here at capture; what is replayed is decided by ReplayTrails.
+//
+// Prompt caching (ADR-0112): providers that cache by prefix only hit when a
+// request extends an earlier one, so the replay of a turn must be byte-equal
+// to what the live loop sent. The per-item caps below therefore sit above the
+// live limits (the live tool-result cap is 20 KB by default) and only cut
+// pathological items; the per-turn budget still bounds storage.
 const (
-	trailArgsMaxChars   = 2000      // one call's arguments, compacted past this
-	trailResultMaxBytes = 8000      // one stored tool result
-	trailStoreBudget    = 256 << 10 // args+results kept per turn, newest first
-	trailTextMaxChars   = 400       // narration written beside a call
-	trailClearedArgs    = 200       // arguments of a call whose result was dropped
+	trailArgsMaxChars      = 32 << 10  // one call's arguments, compacted past this
+	trailResultMaxBytes    = 64 << 10  // one stored tool result
+	trailStoreBudget       = 256 << 10 // args+results+text kept per turn, newest first
+	trailTextMaxChars      = 16 << 10  // narration written beside a call
+	trailReasoningMaxChars = 128 << 10 // reasoning streamed for one step; dropped (not cut) past this (40 KB seen in practice)
+	trailClearedArgs       = 200       // arguments of a call whose result was dropped
 
-	// trailRecentTurns is how many of the agent's latest tool-using turns are
-	// replayed call-by-call (the rest become a one-line manifest). OpenCode
-	// and MiMo-Code protect the two most recent user turns the same way.
+	// trailRecentTurns is the fewest of the agent's latest tool-using turns
+	// that stay replayed call-by-call when older ones are compacted to a
+	// one-line manifest. OpenCode and MiMo-Code protect the two most recent
+	// user turns the same way.
 	trailRecentTurns = 2
-	// trailReplayProtectBytes is how much tool output, newest first, stays
-	// verbatim in replayed history (~40K tokens, their protect window).
-	trailReplayProtectBytes = 160 << 10
+	// trailReplayHighBytes / trailReplayLowBytes are the compaction
+	// hysteresis: expanded trails accumulate untouched until their total
+	// passes High (~40K tokens, the protect window), then the oldest collapse
+	// to manifests until the rest fit Low. Between compactions every new turn
+	// only appends to the replayed history, so the prompt cache keeps hitting;
+	// the prefix is rewritten once per ~(High−Low) of new tool output instead
+	// of on every turn.
+	trailReplayHighBytes = 160 << 10
+	trailReplayLowBytes  = 64 << 10
 
 	clearedResultPlaceholder = "[Old tool result content cleared]"
 )
@@ -83,6 +97,9 @@ func TrailFromMessages(msgs []Message, userMsgIdx int) []session.TrailStep {
 			continue
 		}
 		step := session.TrailStep{Text: runeSafeHead(m.Content, trailTextMaxChars)}
+		if len(m.ReasoningContent) <= trailReasoningMaxChars {
+			step.Reasoning = m.ReasoningContent
+		}
 		for _, tc := range m.ToolCalls {
 			step.Calls = append(step.Calls, session.TrailCall{
 				ID:     tc.ID,
@@ -94,9 +111,14 @@ func TrailFromMessages(msgs []Message, userMsgIdx int) []session.TrailStep {
 		steps = append(steps, step)
 	}
 	// Keep the stored trail bounded: newest calls keep their results, older
-	// ones are cleared and their arguments shrunk.
+	// ones are cleared and their arguments shrunk (a cleared step's
+	// reasoning goes with them).
 	cum := 0
 	for si := len(steps) - 1; si >= 0; si-- {
+		if cum+len(steps[si].Text)+len(steps[si].Reasoning) > trailStoreBudget {
+			steps[si].Reasoning = ""
+		}
+		cum += len(steps[si].Text) + len(steps[si].Reasoning)
 		for ci := len(steps[si].Calls) - 1; ci >= 0; ci-- {
 			c := &steps[si].Calls[ci]
 			if cum+len(c.Args)+len(c.Result) > trailStoreBudget {
@@ -111,6 +133,32 @@ func TrailFromMessages(msgs []Message, userMsgIdx int) []session.TrailStep {
 
 // TurnTrail returns the tool trail of the most recent Run on this agent.
 func (a *Agent) TurnTrail() []session.TrailStep { return a.turnTrail }
+
+// TurnSent returns the user message the most recent Run sent, exactly as sent
+// (context block, prompt, reminders), or "" when it cannot be replayed
+// verbatim (multipart content). Stored as session.Turn.Sent.
+func (a *Agent) TurnSent() string { return a.turnSent }
+
+// TurnFinalReasoning returns the reasoning streamed with the most recent
+// Run's final assistant message. Stored as session.Turn.SentReasoning.
+func (a *Agent) TurnFinalReasoning() string { return a.turnFinalReasoning }
+
+// sentFromMessages reads what a turn sent and ended with, for verbatim replay:
+// the user message that started it and the reasoning of its final assistant
+// message (the last message, when it is a plain assistant reply).
+func sentFromMessages(msgs []Message, userMsgIdx int) (sent, finalReasoning string) {
+	if userMsgIdx < 0 || userMsgIdx >= len(msgs) {
+		return "", ""
+	}
+	if u := msgs[userMsgIdx]; u.Role == "user" && len(u.ContentParts) == 0 {
+		sent = u.Content
+	}
+	if last := msgs[len(msgs)-1]; len(msgs)-1 > userMsgIdx && last.Role == "assistant" && len(last.ToolCalls) == 0 &&
+		len(last.ReasoningContent) <= trailReasoningMaxChars {
+		finalReasoning = last.ReasoningContent
+	}
+	return sent, finalReasoning
+}
 
 // TrailReplay is how one earlier turn's trail is shown to the agent that made
 // it: Messages go before the turn's final assistant message; Note is appended
@@ -128,35 +176,61 @@ type trailPlan struct {
 	keep     [][]bool
 }
 
-// planTrails applies the shared retention policy — the newest
-// trailRecentTurns tool-using turns expanded, tool output kept newest-first up
-// to trailReplayProtectBytes (older results become a placeholder), older turns
-// shrunk to a one-line manifest — to an index-aligned trail slice (nil for
-// turns without one). Both first-person replay (ReplayTrails) and cross-agent
-// narration (NarrateTrails) consume it, so an agent's tool evidence is
-// retained identically whether it is shown to the agent that ran it or
-// narrated to another agent: retention parity, symmetric cost.
-func planTrails(trails [][]session.TrailStep) []trailPlan {
-	out := make([]trailPlan, len(trails))
-	var withTrail []int
-	for i, t := range trails {
-		if len(t) > 0 {
-			withTrail = append(withTrail, i)
+// trailBytes is what one trail costs in replayed history.
+func trailBytes(steps []session.TrailStep) int {
+	n := 0
+	for _, st := range steps {
+		n += len(st.Text) + len(st.Reasoning)
+		for _, c := range st.Calls {
+			n += len(c.Args) + len(c.Result)
 		}
 	}
-	cut := max(len(withTrail)-trailRecentTurns, 0)
-	for _, i := range withTrail[:cut] {
-		out[i].manifest = true
+	return n
+}
+
+// planTrails applies the shared retention policy to an index-aligned trail
+// slice (nil for turns without one). Trails are taken oldest first and stay
+// expanded until their total passes trailReplayHighBytes; then the oldest
+// collapse to a one-line manifest until the rest fit trailReplayLowBytes,
+// always keeping the newest trailRecentTurns expanded. The decision for a turn
+// depends only on the trails up to the latest compaction, so appending a turn
+// leaves every earlier turn's replay byte-identical unless it trips the
+// threshold (ADR-0112). Within an expanded trail, tool output is kept
+// newest-first up to trailReplayHighBytes (older results become a
+// placeholder) — a property of that trail alone, so it is stable too.
+//
+// Both first-person replay (ReplayTrails) and cross-agent narration
+// (NarrateTrails) consume it, so an agent's tool evidence is retained
+// identically whether it is shown to the agent that ran it or narrated to
+// another agent: retention parity, symmetric cost.
+func planTrails(trails [][]session.TrailStep) []trailPlan {
+	out := make([]trailPlan, len(trails))
+	var expanded []int
+	total := 0
+	for i, t := range trails {
+		if len(t) == 0 {
+			continue
+		}
+		expanded = append(expanded, i)
+		total += trailBytes(t)
+		if total <= trailReplayHighBytes {
+			continue
+		}
+		for len(expanded) > trailRecentTurns && total > trailReplayLowBytes {
+			j := expanded[0]
+			expanded = expanded[1:]
+			total -= trailBytes(trails[j])
+			out[j].manifest = true
+		}
 	}
-	cum := 0
-	for k := len(withTrail) - 1; k >= cut; k-- {
-		i := withTrail[k]
+	for _, i := range expanded {
 		keep := make([][]bool, len(trails[i]))
+		cum := 0
 		for si := len(trails[i]) - 1; si >= 0; si-- {
 			keep[si] = make([]bool, len(trails[i][si].Calls))
 			for ci := len(trails[i][si].Calls) - 1; ci >= 0; ci-- {
 				c := trails[i][si].Calls[ci]
-				if !c.Cleared && cum+len(c.Result) <= trailReplayProtectBytes {
+				if !c.Cleared && cum+len(c.Result) <= trailReplayHighBytes {
 					keep[si][ci] = true
 					cum += len(c.Result)
 				}
@@ -168,11 +242,11 @@ func planTrails(trails [][]session.TrailStep) []trailPlan {
 }
 
 // ReplayTrails decides, for index-aligned per-turn trails (nil for turns
-// without one), what to replay. The newest trailRecentTurns trails are
-// expanded into assistant tool-call / tool-result messages; within them tool
-// output is kept newest-first up to trailReplayProtectBytes and older results
-// become a placeholder (the call and its short arguments stay, so the agent
-// still knows what it ran). Older turns shrink to a one-line manifest.
+// without one), what to replay (policy: planTrails). Expanded trails become
+// the assistant tool-call / tool-result messages the loop sent, reasoning
+// included; a result dropped by the plan becomes a placeholder (the call and
+// its short arguments stay, so the agent still knows what it ran). Compacted
+// turns shrink to a one-line manifest.
 func ReplayTrails(trails [][]session.TrailStep) []TrailReplay {
 	out := make([]TrailReplay, len(trails))
 	plans := planTrails(trails)
@@ -239,7 +313,7 @@ func narrateTrail(steps []session.TrailStep, keep [][]bool, agentName string) []
 func trailMessages(steps []session.TrailStep, keep [][]bool) []Message {
 	var msgs []Message
 	for si, step := range steps {
-		am := Message{Role: "assistant", Content: step.Text}
+		am := Message{Role: "assistant", Content: step.Text, ReasoningContent: step.Reasoning}
 		var tools []Message
 		for ci, c := range step.Calls {
 			id := c.ID

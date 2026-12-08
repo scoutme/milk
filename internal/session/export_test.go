@@ -257,3 +257,30 @@ func TestExportJSON_ReasoningFlags(t *testing.T) {
 		t.Error("stripping must not mutate the session")
 	}
 }
+
+// The wire copies kept for verbatim replay (ADR-0112) carry reasoning too:
+// --no-reasoning must strip them along with Thinking.
+func TestExportJSON_NoReasoningStripsReplayReasoning(t *testing.T) {
+	s := thinkingSession()
+	s.History[1].SentReasoning = "final-reply reasoning"
+	s.History[1].Trail = []TrailStep{{Reasoning: "step reasoning", Calls: []TrailCall{{ID: "c1", Name: "bash", Args: `{}`, Result: "ok"}}}}
+	full, err := ExportJSON(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(full), "final-reply reasoning") || !strings.Contains(string(full), "step reasoning") {
+		t.Fatal("default export keeps replay reasoning")
+	}
+	stripped, err := ExportJSONWithOptions(s, ExportOptions{NoReasoning: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{"final-reply reasoning", "step reasoning", "first I checked"} {
+		if strings.Contains(string(stripped), r) {
+			t.Errorf("--no-reasoning export still carries %q", r)
+		}
+	}
+	if !strings.Contains(string(stripped), `"ok"`) {
+		t.Error("stripping reasoning must keep the trail's results")
+	}
+}

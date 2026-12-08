@@ -254,7 +254,7 @@ func TestRecordUserTurnFlushesSteeredInput(t *testing.T) {
 	sess.AddSteeredInput("first steer")
 	sess.AddSteeredInput("second steer")
 
-	recordUserTurn(sess, session.AgentLocal, "mimo", "the prompt", 0)
+	recordUserTurn(sess, session.AgentLocal, "mimo", "the prompt", "", 0)
 	want := []string{"the prompt", "first steer", "second steer"}
 	if len(sess.History) != len(want) {
 		t.Fatalf("history = %d turns, want %d: %+v", len(sess.History), len(want), sess.History)
@@ -270,7 +270,7 @@ func TestRecordUserTurnFlushesSteeredInput(t *testing.T) {
 
 	// A later turn records only its own prompt — the drained lines stay
 	// where they landed.
-	recordUserTurn(sess, session.AgentLocal, "mimo", "next prompt", 0)
+	recordUserTurn(sess, session.AgentLocal, "mimo", "next prompt", "", 0)
 	if len(sess.History) != 4 {
 		t.Errorf("history = %d turns, want 4 (delivered input recorded exactly once): %+v",
 			len(sess.History), sess.History)

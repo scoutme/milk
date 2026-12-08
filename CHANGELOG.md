@@ -58,6 +58,18 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Fixed
 
+- **Turn boundaries no longer miss the prompt cache.** milk rebuilt each
+  turn's history differently from what it had sent: user messages lost their
+  `<milk-context>` block and gained a `[user to …]` label, assistant messages
+  lost their `reasoning_content`, and the window of expanded tool trails slid
+  by one turn on every tool-using turn. A provider that caches only requests
+  extending an earlier one (MiMo, measured) then re-read the whole history at
+  full price on every turn. The agent's own turns are now replayed exactly as
+  sent (`Turn.Sent`, `TrailStep.Reasoning`, `Turn.SentReasoning`), trail
+  capture caps sit above the live limits, and old trails are compacted by
+  hysteresis (expand until 160 KB, collapse to 64 KB) instead of every turn
+  (ADR-0112). Session files grow by the stored reasoning; `--no-reasoning`
+  exports strip it.
 - **An omitted `tool_search` now means `auto`, as documented.** The run loop
   only applied deferred-tool handling when the value was literally `"auto"`, so
   an agent that left the key out — the documented default since #480 — silently

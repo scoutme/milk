@@ -10,26 +10,33 @@ import (
 )
 
 func trailTurns(agent session.Agent, name string, n int) []session.Turn {
+	return trailTurnsSized(agent, name, n, 1)
+}
+
+// trailTurnsSized gives each turn a result of resultBytes "R"s; 60 KB turns
+// make three of them pass the replay high-water mark, so the oldest is
+// compacted to a manifest.
+func trailTurnsSized(agent session.Agent, name string, n, resultBytes int) []session.Turn {
 	var out []session.Turn
 	for i := 0; i < n; i++ {
 		out = append(out,
 			session.Turn{Role: session.RoleUser, Agent: agent, AgentName: name, Content: fmt.Sprintf("ask %d", i)},
 			session.Turn{Role: session.RoleAssistant, Agent: agent, AgentName: name, Content: fmt.Sprintf("answer %d", i),
-				Trail: []session.TrailStep{{Calls: []session.TrailCall{{ID: fmt.Sprintf("c%d", i), Name: "read_file", Args: `{"path":"a.go"}`, Result: "R"}}}}})
+				Trail: []session.TrailStep{{Calls: []session.TrailCall{{ID: fmt.Sprintf("c%d", i), Name: "read_file", Args: `{"path":"a.go"}`, Result: strings.Repeat("R", resultBytes)}}}}})
 	}
 	return out
 }
 
 func TestBuildAgentHistory_ReplaysOwnToolTrail(t *testing.T) {
 	for _, lazy := range []bool{false, true} {
-		sess := &session.Session{History: trailTurns(session.AgentLocal, "mimo", 3)}
+		sess := &session.Session{History: trailTurnsSized(session.AgentLocal, "mimo", 3, 60<<10)}
 		msgs := buildAgentHistory(sess, 0, session.AgentLocal, "mimo", lazy)
 
 		var roles []string
 		for _, m := range msgs {
 			roles = append(roles, m.Role)
 		}
-		// turn 0 is old: manifest only; turns 1 and 2 expand to
+		// turn 0 is compacted: manifest only; turns 1 and 2 expand to
 		// user, assistant(tool_calls), tool, assistant.
 		want := "user,assistant,user,assistant,tool,assistant,user,assistant,tool,assistant"
 		if got := strings.Join(roles, ","); got != want {
@@ -94,7 +101,7 @@ func TestBuildAgentHistory_NarratesEmptyTextTrailTurn(t *testing.T) {
 // other agent's oldest tool-using turns shrink to the same one-line manifest
 // the agent itself gets, its newest turns stay expanded.
 func TestBuildAgentHistory_NarratesOldTurnsAsManifest(t *testing.T) {
-	sess := &session.Session{History: trailTurns(session.AgentLocal, "someone-else", 3)}
+	sess := &session.Session{History: trailTurnsSized(session.AgentLocal, "someone-else", 3, 60<<10)}
 	msgs := buildAgentHistory(sess, 0, session.AgentEscalation, "claude", false)
 
 	var manifestOnAnswer0, manifestOnAnswer1, manifestOnAnswer2, expanded bool
@@ -109,7 +116,7 @@ func TestBuildAgentHistory_NarratesOldTurnsAsManifest(t *testing.T) {
 		case strings.Contains(m.Content, "answer 2"):
 			manifestOnAnswer2 = hasManifest
 		}
-		if strings.Contains(m.Content, "[result: R]") {
+		if strings.Contains(m.Content, "[result: RRR") {
 			expandCount++
 		}
 	}
