@@ -128,6 +128,10 @@ type TurnCallbacks struct {
 	// response. Only cliRunner and localRunner support this; other runners
 	// simply never call it, and the caller falls back to OnResponse.
 	OnResponseSegment func(text string)
+	// WorkflowHost reports that the caller can launch a workflow the agent
+	// starts with start_workflow (the TUI); without one the tool is not
+	// offered (ADR-0113).
+	WorkflowHost bool
 }
 
 // TurnRunner abstracts provider-specific inference for one agent turn.
@@ -185,6 +189,11 @@ type localRunner struct {
 	// mandates those tools, so it must actually have them. nil disables them
 	// (same as every other mem=nil call site).
 	mem *memory.Store
+	// turnAgent is the per-turn agent Execute derived from agent (limits,
+	// context profile, unavailable tools — ADR-0113). The cache-warm reshape
+	// renders the next request's system prompt through it, so the re-primed
+	// prefix is the one the next turn really sends.
+	turnAgent *local.Agent
 }
 
 func newLocalRunner(agent *local.Agent, name string) *localRunner {
@@ -244,7 +253,10 @@ func (r *localRunner) Execute(
 		WithPayloadCompactionThreshold(cfg.AgentPayloadTrimCompactionThreshold(ac)).
 		WithEscalateAfterRecoveries(cfg.AgentEscalateAfterRecoveries(ac)).
 		WithProjectMapBudget(cfg.AgentContextWindowTokens(ac)).
-		WithContextReduction(cfg.AgentContextReduction(&ac), cfg.AgentContextPressureDenominator(&ac))
+		WithContextReduction(cfg.AgentContextReduction(&ac), cfg.AgentContextPressureDenominator(&ac)).
+		WithContextProfile(cfg.AgentSmallContext(ac), cfg.AgentToolSearchMinSavings(ac)).
+		WithUnavailableTools(unavailableTools(ctx, cfg, role, cbs)...)
+	r.turnAgent = agent
 
 	// Apply custom prompt (prompt / prompt_file in agent config) when set.
 	if ac.Prompt != "" || ac.PromptFile != "" {
@@ -366,9 +378,9 @@ func buildTurnHistory(ctx context.Context, agent *local.Agent, cfg config.Config
 		isFirst := !session.EscalationEverActive(sess) || ctxMode == escalation.ContextModeFirst
 		var needAt int
 		if isFirst && session.EscalationEverActive(sess) {
-			history, needAt = escalationLocalHistoryFreshWithBoundary(sess, ac.Name, skipOther)
+			history, needAt = escalationLocalHistoryFreshWithBoundaryR(sess, ac.Name, skipOther, trailRetention(cfg, ac))
 		} else {
-			history, needAt = escalationLocalHistoryWithBoundary(sess, ac.Name, skipOther)
+			history, needAt = escalationLocalHistoryWithBoundaryR(sess, ac.Name, skipOther, trailRetention(cfg, ac))
 		}
 		hint := trimHint{boundary: needAt}
 		if stable {
@@ -409,7 +421,7 @@ func buildTurnHistory(ctx context.Context, agent *local.Agent, cfg config.Config
 
 	default: // RolePrimary
 		var needAt int
-		history, needAt = sessionToUnifiedMessagesWithBoundary(sess, ac.Name, cfg.ExperimentalLazyHistoryManagement)
+		history, needAt = sessionToUnifiedMessagesWithBoundaryR(sess, ac.Name, cfg.ExperimentalLazyHistoryManagement, trailRetention(cfg, ac))
 		hint := trimHint{boundary: needAt}
 
 		// Orientation: percepts and current need, mirroring the context the
@@ -486,7 +498,16 @@ func (r *localRunner) ReshapeCacheWarm(ctx context.Context, sess *session.Sessio
 	if r == nil || r.agent == nil {
 		return
 	}
-	r.agent.ReshapeCacheWarm(ctx, sess, history)
+	r.reshapeAgent().ReshapeCacheWarm(ctx, sess, history)
+}
+
+// reshapeAgent is the agent whose settings the next request will carry: the
+// last per-turn agent when a turn has run, else the base agent.
+func (r *localRunner) reshapeAgent() *local.Agent {
+	if r.turnAgent != nil {
+		return r.turnAgent
+	}
+	return r.agent
 }
 
 // reshapeCacheWarm rebuilds the just-settled turn's next-request history —
@@ -505,7 +526,7 @@ func reshapeCacheWarm(ctx context.Context, runner TurnRunner, cfg config.Config,
 	// turn's trim will apply.
 	var agent *local.Agent
 	if lr, ok := runner.(*localRunner); ok {
-		agent = lr.agent
+		agent = lr.reshapeAgent()
 	}
 	// Never compact at reshape time — see buildTurnHistory.
 	settled, _ := buildTurnHistory(ctx, agent, cfg, sess, role, ctxMode, percepts, false)
@@ -1253,4 +1274,27 @@ func toolOutputDir() string {
 		return ""
 	}
 	return filepath.Join(d, "tool-output")
+}
+
+// trailRetention is the agent's trail replay hysteresis, scaled to its window
+// (config.AgentTrailReplayBytes, ADR-0113).
+func trailRetention(cfg config.Config, ac config.AgentConfig) local.TrailRetention {
+	high, low := cfg.AgentTrailReplayBytes(ac)
+	return local.TrailRetention{High: high, Low: low}
+}
+
+// unavailableTools lists the tools nothing in this setup can serve
+// (ADR-0113): "escalate" for a primary whose only escalation target is the
+// implicit Claude CLI default when the turn can neither ask for consent nor
+// find the CLI (withEscalationUnavailable), and "start_workflow" when the
+// caller has no workflow host to launch one on.
+func unavailableTools(ctx context.Context, cfg config.Config, role AgentRole, cbs TurnCallbacks) []string {
+	var out []string
+	if role == RolePrimary && cfg.EscalationAgentIsImplicit() && escalationUnavailable(ctx) {
+		out = append(out, "escalate")
+	}
+	if !cbs.WorkflowHost {
+		out = append(out, "start_workflow")
+	}
+	return out
 }

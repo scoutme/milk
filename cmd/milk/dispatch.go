@@ -298,6 +298,7 @@ func runPrimaryWithSession(
 		OnNeed:            func(body string) { sess.RecordNeed(body) },
 		OnPercept:         buildPerceptCallback(ctx, mem, primaryName, escalationName, false),
 		OnEscalate:        func(reason string) {}, // captured via TurnResult.EscalationReason
+		WorkflowHost:      onWorkflowStart != nil,
 		OnResponse:        onResponse,
 		OnResponseSegment: onSegment,
 	}
@@ -579,6 +580,7 @@ func runEscalationWithSession(
 		OnPercept:         buildPerceptCallback(ctx, mem, primaryName, escalationName, true),
 		OnResponse:        onResponse,
 		OnResponseSegment: onSegment,
+		WorkflowHost:      onWorkflowStart != nil,
 	}
 
 	// Wire tool-agent dispatcher into local runners when dispatchAgents is available.

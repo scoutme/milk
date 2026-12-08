@@ -13,6 +13,7 @@ import (
 
 	"github.com/scoutme/milk/internal/config"
 	"github.com/scoutme/milk/internal/obs"
+	"github.com/scoutme/milk/internal/session"
 )
 
 // tool_search — deferred tool schemas with on-demand loading (issue #480,
@@ -97,6 +98,93 @@ var rulePinnedTools = []string{
 	"status_background_agent", "wait_background_agent", "cancel_background_agent",
 	// Referenced by the git-provenance / config-write rules:
 	"escalate", "milk_config_help",
+}
+
+// memoryPinnedTools stay pinned under the small context profile even where
+// no rule text names them: cross-session memory is the feature a small model
+// most needs and least discovers on its own (ADR-0113).
+var memoryPinnedTools = []string{"record_memory", "get_memory", "list_memory", "forget_memory"}
+
+// slimPinSet is the small context profile's pin set (ADR-0113): the core
+// coding tools, the memory tools, and every tool on the wire that ruleText —
+// the rules this turn's prompt will carry — names as a word, so no rule ever
+// mandates a tool the model must search for first. Config pins add to it;
+// config unpins remove non-core entries, as in toolSearchPinSetWith.
+func slimPinSet(wireNames []string, ruleText string, extra, unpin []string) map[string]bool {
+	pin := make(map[string]bool, len(corePinnedTools)+len(memoryPinnedTools))
+	core := make(map[string]bool, len(corePinnedTools))
+	for _, n := range corePinnedTools {
+		pin[n], core[n] = true, true
+	}
+	for _, n := range memoryPinnedTools {
+		pin[n] = true
+	}
+	for _, n := range wireNames {
+		if !pin[n] && namesWord(ruleText, n) {
+			pin[n] = true
+		}
+	}
+	for _, n := range unpin {
+		if n = strings.TrimSpace(n); n != "" && !core[n] {
+			delete(pin, n)
+		}
+	}
+	for _, n := range extra {
+		if n = strings.TrimSpace(n); n != "" {
+			pin[n] = true
+		}
+	}
+	return pin
+}
+
+// namesWord reports whether text contains name delimited by non-identifier
+// characters (tool names are [a-z0-9_]).
+func namesWord(text, name string) bool {
+	isIdent := func(b byte) bool {
+		return b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+	}
+	for i := 0; ; {
+		j := strings.Index(text[i:], name)
+		if j < 0 {
+			return false
+		}
+		j += i
+		end := j + len(name)
+		if (j == 0 || !isIdent(text[j-1])) && (end == len(text) || !isIdent(text[end])) {
+			return true
+		}
+		i = j + 1
+	}
+}
+
+// slimRuleText is the rule text the small profile scans for tool names: the
+// system prompt this agent renders at its tier (role text, project
+// instructions included) plus every guidance block and reminder that can
+// accompany it. Over-inclusion only over-pins, which is safe. "" outside the
+// small profile.
+func (a *Agent) slimRuleText(sess *session.Session) string {
+	if !a.smallContext {
+		return ""
+	}
+	cwd := ""
+	if sess != nil {
+		cwd = sess.CWD
+	}
+	var b strings.Builder
+	b.WriteString(buildSystemPromptOpts(cwd, a.selfName, a.escalationName, a.workflowRole, a.systemPromptTier,
+		a.disableProjectInstructions, 0, a.ownsConversationFromStart(sess), a.soloPrimary()))
+	b.WriteString(memoryToolGuidance)
+	b.WriteString(projectMapGuidance)
+	if includeFamilyGuidance(a.systemPromptTier) {
+		for _, g := range []string{backgroundAgentGuidance, backgroundPeerGuidance, taskToolGuidance, boardToolGuidance} {
+			b.WriteString(g)
+		}
+	}
+	if a.taskStore != nil {
+		b.WriteString(openTasksReminder(a.taskStore))
+	}
+	b.WriteString(a.customPrompt)
+	return b.String()
 }
 
 // toolSearchPinSet is the implicit pin set (core + rule-mandated) plus the
@@ -449,7 +537,9 @@ func (a *Agent) toolSearchAuto() bool {
 // returned unchanged, byte-for-byte status quo). preDiet is the same tool
 // list before applyToolDescDiet; the search index and validation read the
 // full schemas from it. The input slices are never mutated.
-func (a *Agent) applyToolSearch(wire, preDiet []map[string]any, history []Message) ([]map[string]any, *toolSearchRuntime) {
+//
+// ruleText (small context profile only, else "") selects the slim pin set.
+func (a *Agent) applyToolSearch(wire, preDiet []map[string]any, history []Message, ruleText string) ([]map[string]any, *toolSearchRuntime) {
 	mode := strings.TrimSpace(a.toolSearchMode)
 	if mode == "" {
 		// Default (issue #480 flip): omitted = "auto". Explicit "off" opts
@@ -465,6 +555,13 @@ func (a *Agent) applyToolSearch(wire, preDiet []map[string]any, history []Messag
 		preDietByName[toolName(e)] = e
 	}
 	pin := toolSearchPinSetWith(a.toolSearchPin, a.toolSearchUnpin)
+	if a.smallContext && ruleText != "" {
+		names := make([]string, 0, len(wire))
+		for _, e := range wire {
+			names = append(names, toolName(e))
+		}
+		pin = slimPinSet(names, ruleText, a.toolSearchPin, a.toolSearchUnpin)
+	}
 	var pinnedEntries []map[string]any
 	var deferredNames []string
 	for _, e := range wire {

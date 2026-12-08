@@ -115,6 +115,21 @@ func withClaudeConsent(ctx context.Context, f func(context.Context, string) bool
 	return context.WithValue(ctx, claudeConsentKey{}, f)
 }
 
+type escalationUnavailableKey struct{}
+
+// withEscalationUnavailable marks a turn whose escalate() could only fail:
+// the only escalation target is the implicit Claude default and it can be
+// neither asked for (no terminal, no client) nor found. The runner then keeps
+// escalate off the tool list and out of the prompt (ADR-0113).
+func withEscalationUnavailable(ctx context.Context) context.Context {
+	return context.WithValue(ctx, escalationUnavailableKey{}, true)
+}
+
+func escalationUnavailable(ctx context.Context) bool {
+	v, _ := ctx.Value(escalationUnavailableKey{}).(bool)
+	return v
+}
+
 // confirmSelfEscalation asks the hook on ctx, if any, whether the model's
 // escalate() may hand the turn to the escalation agent.
 func confirmSelfEscalation(ctx context.Context, reason string) bool {

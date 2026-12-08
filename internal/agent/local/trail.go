@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/scoutme/milk/internal/config"
 	"github.com/scoutme/milk/internal/session"
 )
 
@@ -39,8 +40,8 @@ const (
 	// only appends to the replayed history, so the prompt cache keeps hitting;
 	// the prefix is rewritten once per ~(High−Low) of new tool output instead
 	// of on every turn.
-	trailReplayHighBytes = 160 << 10
-	trailReplayLowBytes  = 64 << 10
+	trailReplayHighBytes = config.DefaultTrailReplayHighBytes
+	trailReplayLowBytes  = config.DefaultTrailReplayLowBytes
 
 	clearedResultPlaceholder = "[Old tool result content cleared]"
 )
@@ -188,6 +189,25 @@ func trailBytes(steps []session.TrailStep) int {
 	return n
 }
 
+// TrailRetention is the replay hysteresis (ADR-0112): expanded trails
+// accumulate until High bytes, then the oldest compact until the rest fit
+// Low. config.AgentTrailReplayBytes scales it to the agent's window
+// (ADR-0113); DefaultTrailRetention is the window-independent default.
+type TrailRetention struct{ High, Low int }
+
+// DefaultTrailRetention is the 160 KB / 64 KB hysteresis.
+var DefaultTrailRetention = TrailRetention{High: trailReplayHighBytes, Low: trailReplayLowBytes}
+
+func (r TrailRetention) orDefault() TrailRetention {
+	if r.High <= 0 {
+		return DefaultTrailRetention
+	}
+	if r.Low <= 0 || r.Low > r.High {
+		r.Low = r.High * 2 / 5
+	}
+	return r
+}
+
 // planTrails applies the shared retention policy to an index-aligned trail
 // slice (nil for turns without one). Trails are taken oldest first and stay
 // expanded until their total passes trailReplayHighBytes; then the oldest
@@ -203,7 +223,8 @@ func trailBytes(steps []session.TrailStep) int {
 // (NarrateTrails) consume it, so an agent's tool evidence is retained
 // identically whether it is shown to the agent that ran it or narrated to
 // another agent: retention parity, symmetric cost.
-func planTrails(trails [][]session.TrailStep) []trailPlan {
+func planTrails(trails [][]session.TrailStep, r TrailRetention) []trailPlan {
+	r = r.orDefault()
 	out := make([]trailPlan, len(trails))
 	var expanded []int
 	total := 0
@@ -213,10 +234,10 @@ func planTrails(trails [][]session.TrailStep) []trailPlan {
 		}
 		expanded = append(expanded, i)
 		total += trailBytes(t)
-		if total <= trailReplayHighBytes {
+		if total <= r.High {
 			continue
 		}
-		for len(expanded) > trailRecentTurns && total > trailReplayLowBytes {
+		for len(expanded) > trailRecentTurns && total > r.Low {
 			j := expanded[0]
 			expanded = expanded[1:]
 			total -= trailBytes(trails[j])
@@ -230,7 +251,7 @@ func planTrails(trails [][]session.TrailStep) []trailPlan {
 			keep[si] = make([]bool, len(trails[i][si].Calls))
 			for ci := len(trails[i][si].Calls) - 1; ci >= 0; ci-- {
 				c := trails[i][si].Calls[ci]
-				if !c.Cleared && cum+len(c.Result) <= trailReplayHighBytes {
+				if !c.Cleared && cum+len(c.Result) <= r.High {
 					keep[si][ci] = true
 					cum += len(c.Result)
 				}
@@ -248,8 +269,13 @@ func planTrails(trails [][]session.TrailStep) []trailPlan {
 // its short arguments stay, so the agent still knows what it ran). Compacted
 // turns shrink to a one-line manifest.
 func ReplayTrails(trails [][]session.TrailStep) []TrailReplay {
+	return ReplayTrailsWith(trails, DefaultTrailRetention)
+}
+
+// ReplayTrailsWith is ReplayTrails under retention r.
+func ReplayTrailsWith(trails [][]session.TrailStep, r TrailRetention) []TrailReplay {
 	out := make([]TrailReplay, len(trails))
-	plans := planTrails(trails)
+	plans := planTrails(trails, r)
 	for i, t := range trails {
 		if len(t) == 0 {
 			continue
@@ -270,8 +296,13 @@ func ReplayTrails(trails [][]session.TrailStep) []TrailReplay {
 // (bounded) results — but narrated as system-role text, never as tool calls it
 // never issued. agentName labels the narration.
 func NarrateTrails(trails [][]session.TrailStep, agentName string) []TrailReplay {
+	return NarrateTrailsWith(trails, agentName, DefaultTrailRetention)
+}
+
+// NarrateTrailsWith is NarrateTrails under retention r.
+func NarrateTrailsWith(trails [][]session.TrailStep, agentName string, r TrailRetention) []TrailReplay {
 	out := make([]TrailReplay, len(trails))
-	plans := planTrails(trails)
+	plans := planTrails(trails, r)
 	for i, t := range trails {
 		if len(t) == 0 {
 			continue

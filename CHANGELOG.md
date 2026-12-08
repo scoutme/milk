@@ -34,6 +34,12 @@ Everything merged since `v1.1.0` (2026-12-06).
 - **A closing "nothing remains" claim is checked.** After a turn that edited
   files, an absolute claim of absence (or "I searched case-insensitively")
   with no case-insensitive search after the last edit is re-asked once.
+- **Agents with a window of 64K tokens or less get the small context
+  profile** (ADR-0113): the `lean` system prompt (memory guidance kept),
+  `tool_search` always engaged with no stubs, and only the core coding tools,
+  the memory tools and the tools the prompt's rules name sent up front. Set
+  `"context_profile": "standard"` to keep the earlier behavior; an explicit
+  `system_prompt_tier` or `tool_search*` key still wins.
 - **Eval scores are not comparable with earlier versions** (see below).
 
 ### Added
@@ -49,6 +55,13 @@ Everything merged since `v1.1.0` (2026-12-06).
   set grows while `auto` is not engaged (an MCP server connects mid-session)
   it is re-made, and engagement is one-way for the session. Logged as
   `tool_search engagement decided`.
+- **`context_profile`** (per agent: `auto`, `small`, `standard`; ADR-0113).
+  `auto` picks `small` for a known window of 64K tokens or less. Thresholds
+  now scale with the window in every profile: `tool_search_min_savings`
+  defaults to `min(8192, window × 4 / 64)` bytes, and the trail-replay
+  hysteresis to `min(160 KB, 2/5 of the message budget)` / 2/5 of that, so
+  a 1M-window agent is unchanged and a 32K one compacts tool trails at 39 KB
+  instead of 160 KB.
 - **`tool_search_unpin`** (per agent, opt-in): defers rule-pinned tools
   (memory, tasks, board, background agents) when `tool_search` is engaged.
   Core coding tools cannot be unpinned. Worth it only at the `full` tier.
@@ -66,6 +79,14 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Fixed
 
+- **No more tools that could only fail.** A primary run headless (single-prompt
+  mode without a terminal) with no escalation agent configured was offered
+  `escalate`, whose only target, the implicit Claude CLI default, refuses
+  without consent; single-prompt mode was also offered `start_workflow` with no
+  workflow host. Both are now left off the tool list, and with `escalate` gone
+  the role text, the loop-recovery reminders and the repeated-prompt check no
+  longer point to it (ADR-0113). Interactive sessions keep `escalate`: they ask
+  before handing off.
 - **Memory across sessions** (ADR-0111): `get_memory` now also searches the
   project's earlier sessions (hits labelled `other session`), and when the
   user explicitly asks to remember or keep track of something, `record_memory`

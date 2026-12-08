@@ -394,7 +394,7 @@ func TestBatch_ToolSearchRefusalDoesNotCancelSiblings(t *testing.T) {
 	a := tsAgent()
 	a.skipPerms = true // delete_file is safety-gated; the batch tests run unattended
 	a.toolTimeout = 5 * time.Second
-	_, rt := a.applyToolSearch([]map[string]any{entry}, []map[string]any{entry}, nil)
+	_, rt := a.applyToolSearch([]map[string]any{entry}, []map[string]any{entry}, nil, "")
 	ctx := withToolSearch(context.Background(), rt)
 
 	tcs := []toolCall{

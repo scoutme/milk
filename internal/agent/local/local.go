@@ -329,7 +329,28 @@ func agentRoleForMetrics(escalationName string) string {
 // result in all three of those contexts instead of the plain
 // crop/nudge/terminate ladder those contexts already handle correctly.
 func (a *Agent) canEscalate() bool {
-	return !a.workflowRole && a.jobID == "" && !a.isToolAgent
+	return !a.workflowRole && a.jobID == "" && !a.isToolAgent && !a.toolUnavailable("escalate")
+}
+
+// toolUnavailable reports whether name was marked unservable for this turn
+// (WithUnavailableTools, ADR-0113).
+func (a *Agent) toolUnavailable(name string) bool {
+	for _, n := range a.unavailableTools {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// nudge returns a recovery reminder as this turn may send it: without its
+// escalate() point when escalation can't happen here, so the model is never
+// told to call a tool it does not have.
+func (a *Agent) nudge(text string) string {
+	if a.canEscalate() {
+		return text
+	}
+	return stripEscalateHint(text)
 }
 
 // logRole returns the OTel "agent" label for this instance: the plain
@@ -694,6 +715,18 @@ type Agent struct {
 	// replay (ADR-0112).
 	turnSent           string
 	turnFinalReasoning string
+	// smallContext is the "small" context profile (ADR-0113, set by
+	// WithContextProfile): lean prompt with the memory guidance kept,
+	// tool_search engaged search-only with a slim pin set.
+	smallContext bool
+	// keepMemoryGuidance keeps the memory-tool guidance block at a tier that
+	// otherwise drops family guidance (the small profile's lean tier).
+	keepMemoryGuidance bool
+	// unavailableTools are removed from the schema for this agent because
+	// nothing in this setup can serve them (ADR-0113): "escalate" without an
+	// explicitly configured escalation agent, "start_workflow" without a
+	// workflow host. Set by WithUnavailableTools.
+	unavailableTools []string
 	// escalateAfterRecoveries is how many loop-recovery events, summed
 	// across all detector types within a single turn, force an escalation
 	// instead of continuing to nudge the same model. Mirrors
@@ -1109,6 +1142,53 @@ func (a *Agent) WithProjectMapBudget(window int) *Agent {
 	return &copy
 }
 
+// WithContextProfile applies the context profile resolved from config
+// (ADR-0113). small selects the "small" profile for every key the agent
+// config leaves unset: system_prompt_tier "lean" with the memory guidance
+// kept, tool_search stubs off (deferred tools reachable by search only) and
+// the slim pin set. minSavings is config.AgentToolSearchMinSavings — the
+// window-relative engagement threshold (-1 = always under the small profile).
+func (a *Agent) WithContextProfile(small bool, minSavings int) *Agent {
+	copy := *a
+	copy.smallContext = small
+	if minSavings != 0 {
+		copy.toolSearchMinSavings = minSavings
+	}
+	if small {
+		if strings.TrimSpace(copy.systemPromptTier) == "" {
+			copy.systemPromptTier = "lean"
+			copy.keepMemoryGuidance = true
+		}
+		if copy.toolSearchStubCap == 0 {
+			copy.toolSearchStubCap = -1
+		}
+	}
+	return &copy
+}
+
+// WithUnavailableTools removes tools nothing in this setup can serve from the
+// agent's schema (ADR-0113). Removing "escalate" also switches the primary
+// role text to its single-agent form, which never mentions escalation.
+func (a *Agent) WithUnavailableTools(names ...string) *Agent {
+	copy := *a
+	copy.unavailableTools = append([]string(nil), names...)
+	return &copy
+}
+
+// soloPrimary reports whether this agent runs as a primary with no
+// escalation target to hand off to.
+func (a *Agent) soloPrimary() bool {
+	if a.escalationName != "" || a.workflowRole {
+		return false
+	}
+	for _, n := range a.unavailableTools {
+		if n == "escalate" {
+			return true
+		}
+	}
+	return false
+}
+
 // WithPayloadCompactionThreshold sets how many consecutive payload-size
 // trims within a single turn trigger a one-shot summarizing compaction. See
 // payloadCompactionThreshold's field doc.
@@ -1147,7 +1227,7 @@ func (a *Agent) SystemOverheadChars(sess *session.Session) int {
 	}
 	// Match Run's framing selection so the budget estimate reflects the
 	// prompt actually sent (the owned-conversation variant differs in length).
-	n := len(buildSystemPromptOpts(cwd, a.selfName, a.escalationName, a.workflowRole, a.systemPromptTier, a.disableProjectInstructions, 0, a.ownsConversationFromStart(sess)))
+	n := len(buildSystemPromptOpts(cwd, a.selfName, a.escalationName, a.workflowRole, a.systemPromptTier, a.disableProjectInstructions, 0, a.ownsConversationFromStart(sess), a.soloPrimary()))
 	// No tag instruction overhead for local HTTP agents — they use injected tools.
 	return n
 }
@@ -1687,6 +1767,15 @@ const (
 - Use escalate only for architectural design, complex multi-file refactoring, or tasks beyond your capabilities.
 **MANDATORY — unknown recent work**: If the user references any past action, change, or artifact you have no direct memory of — including words like "that fix", "the changes", "what you did", "the PR", "that refactor", "the feature", or any named code entity you cannot recall — you MUST call get_session_context with agent: "escalation" BEFORE generating any response. Do not guess, summarise, or attempt to answer without checking first. After retrieving context: (1) if the work was done by the escalation agent, immediately respond "That was done by the escalation agent — do you want me to escalate so it can continue with full context?" and offer escalate. (2) if no relevant context is found, say so explicitly and ask the user to clarify. Never fabricate a summary of work you did not perform.`
 
+	// primaryRoleTailSolo is primaryRoleTail for a primary whose escalate is
+	// unavailable (ADR-0113): the same context-retrieval and no-fabrication
+	// rules, without the escalate tool or the escalation agent's history.
+	// It names only get_session_context, which is always registered; the
+	// memory guidance carries the get_memory rule when memory is wired.
+	primaryRoleTailSolo = `
+- If the user uses vague references ("it", "this", "that", "the file", "what we discussed"), call get_session_context to retrieve the earlier conversation. Do not guess what the user is referring to — check first.
+**MANDATORY — unknown recent work**: If the user references any past action, change, or artifact you have no direct memory of, call get_session_context BEFORE answering. If nothing relevant is found, say so explicitly and ask the user to clarify. Never fabricate a summary of work you did not perform.`
+
 	escalationOwnedFraming = `You are %s, acting as the escalation agent in a multi-agent system. This conversation is yours from the start — every turn in it is your own work, with no other agent's hand-off to integrate. It is your own working context: continue as the owner of this work and don't recap unless asked.`
 
 	escalationOwnedRoleTail = `
@@ -1810,7 +1899,7 @@ Percepts hold only durable knowledge — user preferences and decisions, project
 // disableProjectInstructions turns off appending the target repo's
 // AGENTS.md/CLAUDE.md content (see internal/instructions).
 func buildSystemPrompt(cwd, selfName, escalationName string, workflowRole bool, tier string, disableProjectInstructions bool) string {
-	return buildSystemPromptOpts(cwd, selfName, escalationName, workflowRole, tier, disableProjectInstructions, 0, false)
+	return buildSystemPromptOpts(cwd, selfName, escalationName, workflowRole, tier, disableProjectInstructions, 0, false, false)
 }
 
 // ownsConversationFromStart reports whether this agent is the escalation
@@ -1834,7 +1923,11 @@ func (a *Agent) ownsConversationFromStart(sess *session.Session) bool {
 // owned-conversation framing: when the session holds no primary-agent work
 // there is no hand-off to narrate, and asserting one primes the model to
 // re-present its own earlier turns as received material.
-func buildSystemPromptOpts(cwd, selfName, escalationName string, workflowRole bool, tier string, disableProjectInstructions bool, projInstructionsTrim int, ownedFromStart bool) string {
+func buildSystemPromptOpts(cwd, selfName, escalationName string, workflowRole bool, tier string, disableProjectInstructions bool, projInstructionsTrim int, ownedFromStart, soloPrimary bool) string {
+	roleTail := primaryRoleTail
+	if soloPrimary {
+		roleTail = primaryRoleTailSolo
+	}
 	// Normalise tier.
 	switch tier {
 	case "minimal", "lean", "full":
@@ -1852,7 +1945,7 @@ func buildSystemPromptOpts(cwd, selfName, escalationName string, workflowRole bo
 
 	var base string
 	if tier == "lean" {
-		base = buildLeanBase(selfName, escalationName, workflowRole, ownedFromStart)
+		base = buildLeanBase(selfName, escalationName, workflowRole, ownedFromStart, roleTail)
 	} else {
 		switch {
 		case workflowRole:
@@ -1904,7 +1997,7 @@ func buildSystemPromptOpts(cwd, selfName, escalationName string, workflowRole bo
 			} else {
 				base = fmt.Sprintf(
 					primaryFraming+
-						sharedBlock+primaryRoleTail,
+						sharedBlock+roleTail,
 					selfName,
 				)
 			}
@@ -2088,6 +2181,7 @@ func (a *Agent) newSystemPromptBuilder(ctx context.Context, sess *session.Sessio
 		disableProjectInstructions: a.disableProjectInstructions,
 		custom:                     a.customPrompt,
 		ownedFromStart:             a.ownsConversationFromStart(sess),
+		soloPrimary:                a.soloPrimary(),
 		// The tool_search policy line (issue #480) is read from the shared
 		// session store — set by the wire assembly (setWireInfo) — so the
 		// cache-warm reshape (ReshapeCacheWarm, which re-renders through
@@ -2116,7 +2210,7 @@ func (a *Agent) newSystemPromptBuilder(ctx context.Context, sess *session.Sessio
 	// survived schema construction + limits filtering — never mandate a tool
 	// the agent doesn't have (issue #172).
 	if hasToolNamed(tools, "get_memory") {
-		if includeFamilyGuidance(a.systemPromptTier) {
+		if includeFamilyGuidance(a.systemPromptTier) || a.keepMemoryGuidance {
 			spb.guidance = append(spb.guidance, memoryToolGuidance)
 		}
 	}
@@ -2161,7 +2255,7 @@ func (a *Agent) Run(ctx context.Context, history []Message, userPrompt string, o
 	if sess != nil {
 		skipFirst = sess.RepetitionBaselineLocalTurns
 	}
-	if !a.skipRepeatCheck && isRepeatedPrompt(history, userPrompt, skipFirst) {
+	if !a.skipRepeatCheck && !a.toolUnavailable("escalate") && isRepeatedPrompt(history, userPrompt, skipFirst) {
 		obs.Inc(ctx, inferenceScope, "milk.router.escalation_signals",
 			attribute.String("reason", "repeated_prompt"),
 		)
@@ -2169,15 +2263,24 @@ func (a *Agent) Run(ctx context.Context, history []Message, userPrompt string, o
 	}
 
 	effLimits := a.limits
+	if len(a.unavailableTools) > 0 {
+		merged := &config.AgentLimits{ExcludedTools: append([]string(nil), a.unavailableTools...)}
+		if a.limits != nil {
+			merged.IncludedTools = a.limits.IncludedTools
+			merged.ExcludedTools = append(append([]string(nil), a.limits.ExcludedTools...), a.unavailableTools...)
+		}
+		effLimits = merged
+	}
 	if a.isToolAgent {
 		// Excludes start_workflow alongside escalate for the same reason: a
 		// stateless agent-as-tool call has no session/turn for
 		// WorkflowStartSignal's caller (cmd/milk's dispatch layer) to attach
 		// a launched workflow to.
+		base := effLimits
 		effLimits = &config.AgentLimits{ExcludedTools: []string{"escalate", "start_workflow"}}
-		if a.limits != nil {
-			effLimits.IncludedTools = a.limits.IncludedTools
-			effLimits.ExcludedTools = append(append([]string{}, a.limits.ExcludedTools...), "escalate", "start_workflow")
+		if base != nil {
+			effLimits.IncludedTools = base.IncludedTools
+			effLimits.ExcludedTools = append(append([]string{}, base.ExcludedTools...), "escalate", "start_workflow")
 		}
 	}
 	ctx = withProjectMapBudget(ctx, projectMapBudget{a.projectMapBudgetFiles, a.projectMapBudgetChars})
@@ -2217,7 +2320,7 @@ func (a *Agent) Run(ctx context.Context, history []Message, userPrompt string, o
 	var tsLine string
 	if a.toolSearchAuto() {
 		var tsRT *toolSearchRuntime
-		tools, tsRT = a.applyToolSearch(tools, preDietTools, history)
+		tools, tsRT = a.applyToolSearch(tools, preDietTools, history, a.slimRuleText(sess))
 		if tsRT != nil {
 			ctx = withToolSearch(ctx, tsRT)
 			tsLine = tsRT.store.promptLine()
@@ -2485,7 +2588,7 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 			totalRecoveryCount++
 			var terminated, escalate bool
 			msgs, terminated, escalate = a.loopRecoveryAction(ctx, msgs, userMsgIdx, ngramRecoveryCount, ngramMaxRecovery,
-				recoveryNgramRemind, recoveryNgramReplan,
+				recoveryNgramRemind, a.nudge(recoveryNgramReplan),
 				"the model was stuck in a reasoning repetition loop and could not self-recover after multiple attempts",
 				"reasoning n-gram", reasoningText, sess.ID, totalRecoveryCount, 0)
 			if escalate {
@@ -2720,7 +2823,7 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 			totalRecoveryCount++
 			var terminated, escalate bool
 			msgs, terminated, escalate = a.loopRecoveryAction(ctx, msgs, userMsgIdx, duplicateRecoveryCount, duplicateToolMaxRecovery,
-				recoveryDuplicateToolMild, recoveryDuplicateToolStrong,
+				recoveryDuplicateToolMild, a.nudge(recoveryDuplicateToolStrong),
 				"the model kept repeating the same tool call and could not self-recover after multiple attempts",
 				"duplicate tool call", reasoningText, sess.ID, totalRecoveryCount, 0)
 			if escalate {
@@ -2793,7 +2896,7 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 				totalRecoveryCount++
 				var terminated, escalate bool
 				msgs, terminated, escalate = a.loopRecoveryAction(ctx, msgs, userMsgIdx, streak.recoveryCount, 2,
-					recoveryNudgeMild, recoveryNudgeStrong,
+					recoveryNudgeMild, a.nudge(recoveryNudgeStrong),
 					"the model was stuck repeating the same reasoning/tool-call pattern and could not self-recover after multiple attempts",
 					"loop streak", reasoningText, sess.ID, totalRecoveryCount, streakTriggerCount)
 				if escalate {
@@ -2831,7 +2934,7 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 				totalRecoveryCount++
 				var terminated, escalate bool
 				msgs, terminated, escalate = a.loopRecoveryAction(ctx, msgs, userMsgIdx, textLoopRecoveryCount, textLoopMaxRecovery,
-					recoveryNudgeMild, recoveryNudgeStrong,
+					recoveryNudgeMild, a.nudge(recoveryNudgeStrong),
 					"the model kept repeating identical output text and could not self-recover after multiple attempts",
 					"text loop", reasoningText, sess.ID, totalRecoveryCount, textLoopTriggerCount)
 				if escalate {

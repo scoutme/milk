@@ -97,6 +97,9 @@ type sysPromptBuilder struct {
 	// shed with them at LevelInstructions+. Empty when tool_search is off or
 	// nothing is deferred — zero bytes change on the off path.
 	toolSearchLine string
+	// soloPrimary selects the single-agent primary role text (no escalation
+	// target configured — ADR-0113).
+	soloPrimary bool
 }
 
 // render assembles the system prompt for the given reduction level.
@@ -109,7 +112,7 @@ func (b *sysPromptBuilder) render(level contextreduce.Level, p contextreduce.Pol
 	case level >= contextreduce.LevelInstructions:
 		tier = contextreduce.StepDownTier(b.tier)
 	}
-	s := buildSystemPromptOpts(b.cwd, b.selfName, b.escalationName, b.workflowRole, tier, b.disableProjectInstructions, trim, b.ownedFromStart)
+	s := buildSystemPromptOpts(b.cwd, b.selfName, b.escalationName, b.workflowRole, tier, b.disableProjectInstructions, trim, b.ownedFromStart, b.soloPrimary)
 	if level < contextreduce.LevelInstructions {
 		for _, g := range b.guidance {
 			s += "\n\n" + g

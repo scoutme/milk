@@ -224,11 +224,11 @@ func TestToolDescDiet_LiveSizes(t *testing.T) {
 // standard-tier system prompt (measured 6,393 bytes for a cwd without
 // project instructions, 2026-11-25).
 func TestSystemPrompt_Budget(t *testing.T) {
-	standard := buildSystemPromptOpts("", "milk", "mimo-pro-local", false, "standard", false, 0, false)
+	standard := buildSystemPromptOpts("", "milk", "mimo-pro-local", false, "standard", false, 0, false, false)
 	if len(standard) > 7_500 {
 		t.Errorf("standard system prompt = %d bytes > budget 7500", len(standard))
 	}
-	minimal := buildSystemPromptOpts("", "milk", "mimo-pro-local", false, "minimal", false, 0, false)
+	minimal := buildSystemPromptOpts("", "milk", "mimo-pro-local", false, "minimal", false, 0, false, false)
 	if len(minimal) > 600 {
 		t.Errorf("minimal system prompt = %d bytes > budget 600", len(minimal))
 	}
