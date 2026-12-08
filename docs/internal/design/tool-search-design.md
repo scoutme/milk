@@ -1,7 +1,10 @@
 # tool_search design — deferred tool schemas with on-demand loading (issue #480)
 
-Status: design, pre-implementation. Config-gated, default unchanged; no default flips
-without the standing evidence bar (A/B across provider classes).
+Status: implemented (#480). `auto` is the default since the default flip; see
+[providers.md — Deferred tools](../../guides/providers.md#deferred-tools-tool_search) for the
+current behaviour, including the engagement threshold (`tool_search_min_savings`,
+re-estimated when the deferred set grows) and `tool_search_unpin`. The text below is the
+original design and still says "default off" in places.
 
 > **v1.1 — post-design review amendments** (critique pass before implementation):
 > guess-safe execution policy and schema-echoing validation errors promoted into
@@ -187,7 +190,7 @@ compaction (pi's `modelTools.add` persistence equivalent).
 Per agent, mirroring the diet knobs' discipline:
 
 ```
-tool_search: "off" | "auto"          # default "off" — byte-for-byte status quo
+tool_search: "off" | "auto"          # design-time default "off"; shipped default is now "auto"
 tool_search_pin: ["name", ...]       # optional extra pinned names; core+rules set is implicit
 tool_search_defer: "non-pinned"      # default; future: "mcp-only" etc.
 ```
