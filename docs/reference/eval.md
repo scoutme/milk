@@ -443,6 +443,7 @@ The `claude-code` adapter types the prompt into the target program's interactive
 | `mimo-code` | `--no-yolo` | `mimo-code[--no-yolo]` | Drop the default `--yolo` from the spawn. Batch runs have no one to answer a permission ask, so removing it lets mimo's own permission defaults deny mutating tools. |
 | `pi` | any `pi` flag | `pi[--model,xiaomi/mimo-v2.6-flash]` | Forwarded verbatim onto the `pi` command — pin the model (do it: pi's default model resolution may pick something other than what the comparison wants) or append prompts/system-prompt flags without touching pi's config. |
 | `pi` | `--pi-bin <path>` | `pi[--pi-bin,./pi]` | Pin the pi binary to drive (adapter pseudo-flag — never forwarded to pi). |
+| `pi` | `--pi-models <file>` | `pi[--pi-models,~/.milk/eval/configs/pi-llamacpp.json,--model,llamacpp/gemma4]` | Seed `<file>` as `models.json` into the sandboxed agent dir: custom providers (a local llama-server) without editing the live `~/.pi`. Requires `sandbox.mode: fresh`; refused otherwise (adapter pseudo-flag — never forwarded to pi). |
 
 ### Prompt caching and `--cache-cooldown`
 

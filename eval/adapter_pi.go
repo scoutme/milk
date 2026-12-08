@@ -58,6 +58,11 @@ type piAdapter struct {
 	// binArg pins the binary to launch (--pi-bin pseudo-flag).
 	binArg string
 
+	// modelsArg is a models.json to seed into the sandboxed agent dir
+	// (--pi-models pseudo-flag): custom providers such as a local
+	// llama-server, without touching the live ~/.pi config.
+	modelsArg string
+
 	// isolation is the resolved filesystem isolation (issue #355, "" = off):
 	// IsolateBwrap wraps every batch run in a bubblewrap sandbox with this
 	// adapter's state root writable.
@@ -312,9 +317,10 @@ func piToolResultText(result json.RawMessage) string {
 
 func (a *piAdapter) Name() string { return "pi" }
 
-// SetArgs splits pi's pseudo-flag (--pi-bin — adapter behavior, never
-// forwarded to pi) from the extra CLI flags forwarded verbatim onto the `pi`
-// command (e.g. --model to pin the model for this eval run).
+// SetArgs splits pi's pseudo-flags (--pi-bin, --pi-models — adapter
+// behavior, never forwarded to pi) from the extra CLI flags forwarded
+// verbatim onto the `pi` command (e.g. --model to pin the model for this
+// eval run).
 func (a *piAdapter) SetArgs(args []string) {
 	var forwarded []string
 	for i := 0; i < len(args); i++ {
@@ -323,6 +329,11 @@ func (a *piAdapter) SetArgs(args []string) {
 			if i+1 < len(args) {
 				i++
 				a.binArg = args[i]
+			}
+		case "--pi-models":
+			if i+1 < len(args) {
+				i++
+				a.modelsArg = args[i]
 			}
 		default:
 			forwarded = append(forwarded, args[i])
@@ -338,12 +349,27 @@ func (a *piAdapter) Start(ctx context.Context, workdir string) error {
 	// scenario must not pass --continue.
 	a.turns = 0
 	a.removeSandbox()
+	if a.modelsArg != "" && !a.sandbox.Enabled {
+		// Seeding means writing into the agent dir; without the sandbox
+		// that is the live ~/.pi, which an eval must never edit.
+		return fmt.Errorf("--pi-models needs the sandbox (sandbox.mode: fresh)")
+	}
 	if a.sandbox.Enabled {
 		dir, err := seedPiAgentDir(liveAgentDir())
 		if err != nil {
 			return fmt.Errorf("seeding pi sandbox: %w", err)
 		}
 		a.sandboxDir = dir
+		if a.modelsArg != "" {
+			data, err := os.ReadFile(expandHome(a.modelsArg))
+			if err == nil {
+				err = os.WriteFile(filepath.Join(dir, "models.json"), data, 0o600)
+			}
+			if err != nil {
+				a.removeSandbox()
+				return fmt.Errorf("seeding pi models.json: %w", err)
+			}
+		}
 	}
 	if a.piBin == "" {
 		bin := expandHome(a.binArg)

@@ -209,3 +209,40 @@ func TestPiAdapter_SandboxFreshAgentDir(t *testing.T) {
 		t.Errorf("seeded dir contents = %v, want auth.json bin settings.json (no sessions)", got)
 	}
 }
+
+// TestPiAdapter_SeedsModelsJSON: --pi-models copies the given file into the
+// fresh agent dir as models.json (custom providers such as a local server),
+// and is refused without the sandbox, where it would edit the live ~/.pi.
+func TestPiAdapter_SeedsModelsJSON(t *testing.T) {
+	live := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", live)
+	models := filepath.Join(t.TempDir(), "local-models.json")
+	if err := os.WriteFile(models, []byte(`{"providers":{"llamacpp":{}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stub := filepath.Join(t.TempDir(), "pi")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &piAdapter{piBin: stub}
+	a.SetArgs([]string{"--pi-models", models, "--model", "llamacpp/gemma"})
+	if want := []string{"--model", "llamacpp/gemma"}; !reflect.DeepEqual(a.extraArgs, want) {
+		t.Fatalf("extraArgs = %q, want %q (pseudo-flag stripped)", a.extraArgs, want)
+	}
+	if err := a.Start(context.Background(), t.TempDir()); err == nil || !strings.Contains(err.Error(), "sandbox") {
+		t.Fatalf("without the sandbox Start must refuse --pi-models, got %v", err)
+	}
+	a.SetSandbox(SandboxConfig{Enabled: true})
+	if err := a.Start(context.Background(), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	defer a.Stop()
+	got, err := os.ReadFile(filepath.Join(a.sandboxDir, "models.json"))
+	if err != nil || string(got) != `{"providers":{"llamacpp":{}}}` {
+		t.Fatalf("seeded models.json = %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(live, "models.json")); !os.IsNotExist(err) {
+		t.Error("live agent dir must not gain a models.json")
+	}
+}
