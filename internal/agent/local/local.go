@@ -4137,7 +4137,14 @@ func (a *Agent) dispatchOneTool(ctx context.Context, tc toolCall, _ int, deniedR
 	}
 
 	toolStart := time.Now()
-	result, escalate := dispatchTool(toolCtx, tc.Function.Name, tc.Function.Arguments, sess, mem, a.memoryCaller(), a.otelDir, a.taskStore)
+	toolArgs := tc.Function.Arguments
+	if tc.Function.Name == "record_memory" && memory.UserAskedToRemember(userPrompt) {
+		// The user explicitly asked to keep something: what the agent records
+		// this turn is user-stated whatever producer it passed, so it graduates
+		// to global memory and is visible to the next session.
+		toolArgs = memory.ForceUserProducer(toolArgs)
+	}
+	result, escalate := dispatchTool(toolCtx, tc.Function.Name, toolArgs, sess, mem, a.memoryCaller(), a.otelDir, a.taskStore)
 
 	// Surface per-tool timeout as a clear error message.
 	if toolCtx.Err() != nil && result == "" {

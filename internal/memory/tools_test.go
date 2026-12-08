@@ -138,7 +138,7 @@ func TestDispatchGetMemory_ReturnsResults(t *testing.T) {
 	s := newToolsStore(t)
 	s.Record(context.Background(), "user prefers verbose output", ProducerUser, ConsumerAll, Roles{}, false) //nolint:errcheck
 
-	result := DispatchGetMemory(context.Background(), s, `{"query":"verbose"}`, ConsumerAll)
+	result := DispatchGetMemory(context.Background(), s, `{"query":"verbose"}`, ConsumerAll, nil)
 	var out map[string]any
 	if err := json.Unmarshal([]byte(result), &out); err != nil {
 		t.Fatalf("unmarshal result: %v", err)
@@ -153,7 +153,7 @@ func TestDispatchGetMemory_ReturnsResults(t *testing.T) {
 
 func TestDispatchGetMemory_EmptyQuery(t *testing.T) {
 	s := newToolsStore(t)
-	result := DispatchGetMemory(context.Background(), s, `{"query":"nothing here"}`, ConsumerAll)
+	result := DispatchGetMemory(context.Background(), s, `{"query":"nothing here"}`, ConsumerAll, nil)
 	var out map[string]any
 	if err := json.Unmarshal([]byte(result), &out); err != nil {
 		t.Fatalf("unmarshal result: %v", err)
@@ -172,7 +172,7 @@ func TestDispatchGetMemory_ConsumerFilter(t *testing.T) {
 	s.Record(context.Background(), "claude only fact", ProducerUser, ConsumerEscalation, Roles{}, false) //nolint:errcheck
 
 	// Claude caller should only see the claude-targeted fact.
-	result := DispatchGetMemory(context.Background(), s, `{"query":"fact"}`, ConsumerEscalation)
+	result := DispatchGetMemory(context.Background(), s, `{"query":"fact"}`, ConsumerEscalation, nil)
 	var out map[string]any
 	if err := json.Unmarshal([]byte(result), &out); err != nil {
 		t.Fatalf("unmarshal result: %v", err)

@@ -865,6 +865,28 @@ func exportSessionSchema() map[string]any {
 	}
 }
 
+// siblingSessionFilter limits get_memory's cross-session lookup to sessions of
+// the same project (working directory): memory files of unrelated projects'
+// sessions sit in the same store directory and must not answer this project's
+// questions. Without a session (no cwd to match) no sibling qualifies.
+func siblingSessionFilter(sess *session.Session) func(string) bool {
+	if sess == nil || sess.CWD == "" {
+		return func(string) bool { return false }
+	}
+	var ids map[string]bool
+	return func(id string) bool {
+		if ids == nil {
+			ids = map[string]bool{}
+			if idx, err := session.List(sess.CWD); err == nil {
+				for _, e := range idx[sess.CWD] {
+					ids[e.ID] = true
+				}
+			}
+		}
+		return ids[id]
+	}
+}
+
 func dispatchTool(ctx context.Context, name, argsJSON string, sess *session.Session, mem *memory.Store, memCaller memory.Consumer, otelDir string, ts TaskStore) (string, bool) {
 	var args map[string]any
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
@@ -930,7 +952,7 @@ func dispatchTool(ctx context.Context, name, argsJSON string, sess *session.Sess
 		return toolResult{Error: errMemUnavailable}.String(), false
 	case "get_memory":
 		if mem != nil {
-			return memory.DispatchGetMemory(ctx, mem, argsJSON, memCaller), false
+			return memory.DispatchGetMemory(ctx, mem, argsJSON, memCaller, siblingSessionFilter(sess)), false
 		}
 		return toolResult{Error: errMemUnavailable}.String(), false
 	case "list_memory":
