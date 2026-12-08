@@ -25,7 +25,7 @@ func Schemas() []map[string]any {
 					"properties": map[string]any{
 						"content":    map[string]any{"type": "string", "description": "Fact to remember."},
 						"subject":    map[string]any{"type": "string", "description": "Short label for grouping."},
-						"producer":   map[string]any{"type": "string", "enum": []string{"user", "primary", "escalation"}, "description": "Source: 'user' if stated by user."},
+						"producer":   map[string]any{"type": "string", "enum": []string{"user", "primary", "escalation"}, "description": "Source. Use 'user' for anything the user told you or asked you to remember or track (it then survives into future sessions). Omitted = your own inference, which later sessions only see once it is corroborated."},
 						"consumer":   map[string]any{"type": "string", "enum": []string{"primary", "escalation", ""}, "description": "Target agent; omit for both."},
 						"relation":   map[string]any{"type": "string", "enum": []string{"extends", "updates", "derives", "contradicts"}, "description": "How this fact relates to related_to."},
 						"related_to": map[string]any{"type": "string", "description": "ID (or prefix, or unique description) of an existing percept this one relates to."},
@@ -38,7 +38,7 @@ func Schemas() []map[string]any {
 			"type": "function",
 			"function": map[string]any{
 				"name":        "get_memory",
-				"description": "Retrieve remembered facts relevant to a query. Returns only percepts visible to the calling agent (its own consumer tag plus shared ones).",
+				"description": "Retrieve remembered facts relevant to a query, across this and earlier sessions of the project (hits from earlier sessions are labelled 'other session'). Returns only percepts visible to the calling agent (its own consumer tag plus shared ones). An empty result means nothing matched these words: retry with different or fewer keywords before concluding nothing was recorded.",
 				"parameters": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -317,7 +317,13 @@ func DispatchRecordMemory(ctx context.Context, store *Store, argsJSON string) st
 // caller restricts which percepts are visible (ConsumerAll = no restriction):
 // the caller's own consumer tag plus shared percepts — derived from the calling
 // agent's role by the dispatch layer (issue #172 gap 2).
-func DispatchGetMemory(ctx context.Context, store *Store, argsJSON string, caller Consumer) string {
+//
+// The lookup spans global memory, this session and the live sessions of the
+// same project (siblingOK filters sibling sessions by ID; nil = all): a fact
+// recorded in an earlier session and not yet promoted to global is still real
+// memory, and "(no relevant memories found)" must not hide it. Such hits are
+// labelled "other session".
+func DispatchGetMemory(ctx context.Context, store *Store, argsJSON string, caller Consumer, siblingOK func(sessionID string) bool) string {
 	var args struct {
 		Query         string  `json:"query"`
 		MinConfidence float64 `json:"min_confidence"`
@@ -333,14 +339,18 @@ func DispatchGetMemory(ctx context.Context, store *Store, argsJSON string, calle
 		args.MaxResults = 5
 	}
 
-	percepts := store.Query(ctx, args.Query, args.MinConfidence, args.MaxResults, caller)
-	if len(percepts) == 0 {
+	hits := store.QueryAcrossSessions(ctx, args.Query, args.MinConfidence, args.MaxResults, caller, siblingOK)
+	if len(hits) == 0 {
 		return okResult("(no relevant memories found)")
 	}
 
 	var b strings.Builder
-	for _, p := range percepts {
-		fmt.Fprintf(&b, "[%.2f] %s\n", p.W, p.Content)
+	for _, h := range hits {
+		if h.OtherSession {
+			fmt.Fprintf(&b, "[%.2f · other session] %s\n", h.W, h.Content)
+			continue
+		}
+		fmt.Fprintf(&b, "[%.2f] %s\n", h.W, h.Content)
 	}
 	return okResult(b.String())
 }

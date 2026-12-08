@@ -375,7 +375,71 @@ func (s *Store) Query(ctx context.Context, query string, minConfidence float64, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	all := s.allPercepts()
+	return s.queryPoolLocked(ctx, end, s.allPercepts(), nil, query, minConfidence, maxResults, caller)
+}
+
+// Hit is one QueryAcrossSessions result.
+type Hit struct {
+	Percept
+	// OtherSession is true when the percept lives in another session's file
+	// (never promoted to global): real, recorded memory of this project, but
+	// not yet corroborated or promoted.
+	OtherSession bool
+}
+
+// QueryAcrossSessions is Query over global + this session + the live sibling
+// session files accepted by siblingOK (nil accepts every sibling; the argument
+// is the sibling's session ID). It exists for the explicit get_memory lookup:
+// a fact recorded in an earlier session that has not (yet) been promoted to
+// global is otherwise unreachable from a new session, and an agent told
+// "(no relevant memories found)" will conclude nothing was ever recorded.
+// Recall injection and list_memory keep the loaded pool on purpose (they shape
+// context); a lookup does not. Siblings are re-read from disk on each call —
+// get_memory is model-invoked, not per-turn. Sibling percepts are not
+// marked used (their files belong to other sessions).
+func (s *Store) QueryAcrossSessions(ctx context.Context, query string, minConfidence float64, maxResults int, caller Consumer, siblingOK func(sessionID string) bool) []Hit {
+	ctx, end := traceRecall(ctx, query)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	pool := s.allPercepts()
+	known := make(map[string]bool, len(pool))
+	for _, p := range pool {
+		known[p.ID] = true
+	}
+	other := map[string]bool{}
+	for _, path := range s.siblingSessionPaths() {
+		id := strings.TrimSuffix(filepath.Base(path), ".json")
+		if siblingOK != nil && !siblingOK(id) {
+			continue
+		}
+		var f storeFile
+		if err := s.loadFile(path, &f); err != nil {
+			continue // a broken sibling must never block the lookup
+		}
+		for _, p := range f.Percepts {
+			if known[p.ID] {
+				continue
+			}
+			known[p.ID] = true
+			other[p.ID] = true
+			pool = append(pool, p)
+		}
+	}
+	ps := s.queryPoolLocked(ctx, end, pool, other, query, minConfidence, maxResults, caller)
+	hits := make([]Hit, len(ps))
+	for i, p := range ps {
+		hits[i] = Hit{Percept: p, OtherSession: other[p.ID]}
+	}
+	return hits
+}
+
+// queryPoolLocked ranks pool against query (shared by Query and
+// QueryAcrossSessions); caller must hold s.mu. Percepts whose ID is in
+// unowned belong to other sessions' files and are not marked used.
+func (s *Store) queryPoolLocked(ctx context.Context, end func(int, error), pool []Percept, unowned map[string]bool, query string, minConfidence float64, maxResults int, caller Consumer) []Percept {
+	all := pool
 	queryTokens := tokenize(query)
 	now := s.now()
 
@@ -425,7 +489,16 @@ func (s *Store) Query(ctx context.Context, query string, minConfidence float64, 
 	for i, c := range candidates {
 		out[i] = c.p
 	}
-	s.markUsedLocked(perceptIDs(out), now)
+	owned := out
+	if len(unowned) > 0 {
+		owned = make([]Percept, 0, len(out))
+		for _, p := range out {
+			if !unowned[p.ID] {
+				owned = append(owned, p)
+			}
+		}
+	}
+	s.markUsedLocked(perceptIDs(owned), now)
 
 	end(len(out), nil)
 	logRecall(ctx, query, len(out), s.sessionID)

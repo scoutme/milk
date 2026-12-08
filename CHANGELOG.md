@@ -64,6 +64,14 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Fixed
 
+- **Memory across sessions** (ADR-0111): `get_memory` now also searches the
+  project's earlier sessions (hits labelled `other session`), and when the
+  user explicitly asks to remember or keep track of something, `record_memory`
+  calls of that turn are filed as `producer: user` whatever the model passed,
+  so the fact reaches global memory. Before, a backlog recorded as the
+  model's own inference stayed session-scoped and a new session answered "no
+  relevant memories found" (2 of 3 runs of a long-session benchmark).
+
 - **An omitted `tool_search` now means `auto`, as documented.** The run loop
   only applied deferred-tool handling when the value was literally `"auto"`, so
   an agent that left the key out — the documented default since #480 — silently
