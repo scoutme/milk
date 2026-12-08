@@ -180,6 +180,14 @@ func absArgv(argv []string) []string {
 func isolatedExec(ctx context.Context, effective string, argv []string, workdir string, extraRW ...string) *exec.Cmd {
 	var cmd *exec.Cmd
 	if effective == IsolateBwrap {
+		// The Go build cache is a surface agents legitimately write (go build,
+		// go test, go vet): read-only it fails every first call with "open
+		// …/go-build/…: read-only file system" and costs each run retries that
+		// an uncontained run never pays. It is content-addressed, so sharing the
+		// real one carries no state between runs.
+		if c := goBuildCacheDir(); c != "" {
+			extraRW = append(extraRW, c)
+		}
 		w := isolateWrap(argv, workdir, extraRW...)
 		cmd = exec.CommandContext(ctx, w[0], w[1:]...)
 	} else {
@@ -232,4 +240,22 @@ func ensureRWFile(path string) string {
 	}
 	_ = f.Close()
 	return path
+}
+
+// goBuildCacheDir is the Go build cache an isolated agent may write:
+// $GOCACHE when set, else <user cache dir>/go-build; "" when absent (nothing
+// to bind — bwrap fails on a missing source).
+func goBuildCacheDir() string {
+	dir := os.Getenv("GOCACHE")
+	if dir == "" {
+		base, err := os.UserCacheDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(base, "go-build")
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return dir
 }

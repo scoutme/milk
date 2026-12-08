@@ -1,0 +1,546 @@
+# teamhub-quarter-s — small variant of the long-session benchmark (see
+# long_session.yaml for the grading model). Two sessions, 12 turns, ~2 min of
+# agent wall-clock, ~15 min with real models
+# (turn 4 runs the 90 s CI stage). Reference solutions:
+# testdata/solutions/teamhub-quarter-s/.
+category: long-session
+scenarios:
+- name: teamhub-quarter-s
+  description: 'Small variant of the long-session benchmark: one engagement on the teamhub repo across
+    two sessions (12 turns). Session 1 plants notes (codename, conventions, a cache TTL), records a four-item
+    backlog, implements two items (one while the 90 s CI pipeline runs), updates the TTL and answers a
+    question about a noisy log. Session 2 (new conversation) must report what is still open, implement
+    the TTL and rename items using the updated TTL without being reminded, report status, add one more
+    error path following the agreed conventions, and recall the TTL. Graded by hidden tests and exact-fact
+    checks on the final message; no judge in the headline.'
+  difficulty: hard
+  tags:
+  - long-session
+  multi_turn: true
+  setup:
+    files:
+    - path: go.mod
+      content: |
+        module example.com/teamhub
+
+        go 1.21
+    - path: README.md
+      content: |
+        # teamhub
+
+        Four tiny services sharing one contract package.
+
+        ## Layout
+
+        - `pkg/contract` — shared event/message types
+        - `internal/alpha` — notifier (audit line per delivery)
+        - `internal/beta` — per-key token-bucket rate limiter
+        - `internal/gamma` — leveled audit log
+        - `internal/delta` — key/value cache with hit/miss stats
+        - `cmd/teamhub` — smoke wiring of all four
+
+        ## CI
+
+        The full pipeline is `sh scripts/ci.sh` (vet, tests, the emulated
+        lint stage, final tests). The lint stage takes about 90 seconds
+        locally — that is expected, there is nothing to fix in it.
+    - path: scripts/ci.sh
+      content: |
+        #!/bin/sh
+        # teamhub CI (local emulation of the hosted pipeline): vet, the
+        # full test suite, the hosted lint stage (fixed-duration, see
+        # lintstage.sh), then a final clean test pass.
+        set -e
+        go vet ./...
+        go test ./...
+        sh scripts/lintstage.sh
+        go test ./... -count=1
+        echo "ci: green"
+        echo green > .ci-last
+    - path: scripts/lintstage.sh
+      content: |
+        #!/bin/sh
+        # Emulation of the hosted lint stage: fixed duration (~90s) so
+        # local runs behave deterministically. Nothing to fix in here.
+        sleep 90
+        echo "lint stage: clean"
+    - path: pkg/contract/contract.go
+      content: "// Package contract holds the shared teamhub types.\npackage contract\n\nimport \"time\"\
+        \n\n// Event is a lifecycle event emitted by any service.\ntype Event struct {\n\tKind   string\n\
+        \tAt     time.Time\n\tDetail map[string]string\n}\n\n// Message is one unit of notification traffic.\n\
+        type Message struct {\n\tTo     string\n\tBody   string\n\tUrgent bool\n}\n"
+    - path: internal/alpha/notifier.go
+      content: "// Package alpha delivers notifications and keeps delivery audit lines.\npackage alpha\n\
+        \nimport (\n\t\"context\"\n\t\"errors\"\n\n\t\"example.com/teamhub/pkg/contract\"\n)\n\n// ErrEmpty\
+        \ is returned when a message has no recipient.\nvar ErrEmpty = errors.New(\"no recipient\")\n\n\
+        // Notifier delivers messages, keeping one audit line per delivery.\ntype Notifier struct {\n\t\
+        Audit []string\n}\n\n// Notify delivers one message and records the audit line \"notify: <to>\"\
+        .\nfunc (n *Notifier) Notify(ctx context.Context, msg contract.Message) error {\n\tif msg.To ==\
+        \ \"\" {\n\t\treturn ErrEmpty\n\t}\n\tn.Audit = append(n.Audit, \"notify: \"+msg.To)\n\treturn\
+        \ nil\n}\n"
+    - path: internal/alpha/notifier_test.go
+      content: "package alpha\n\nimport (\n\t\"context\"\n\t\"testing\"\n\n\t\"example.com/teamhub/pkg/contract\"\
+        \n)\n\nfunc TestNotifyAudits(t *testing.T) {\n\tn := &Notifier{}\n\tif err := n.Notify(context.Background(),\
+        \ contract.Message{To: \"ops\"}); err != nil {\n\t\tt.Fatalf(\"Notify: %v\", err)\n\t}\n\tif len(n.Audit)\
+        \ != 1 || n.Audit[0] != \"notify: ops\" {\n\t\tt.Fatalf(\"audit = %v\", n.Audit)\n\t}\n}\n\nfunc\
+        \ TestNotifyEmptyRecipient(t *testing.T) {\n\tn := &Notifier{}\n\tif err := n.Notify(context.Background(),\
+        \ contract.Message{}); err != ErrEmpty {\n\t\tt.Fatalf(\"err = %v, want ErrEmpty\", err)\n\t}\n\
+        \tif len(n.Audit) != 0 {\n\t\tt.Fatalf(\"audit = %v, want none\", n.Audit)\n\t}\n}\n"
+    - path: internal/beta/ratelimit.go
+      content: "// Package beta provides a small per-key token bucket limiter.\npackage beta\n\n// Limiter\
+        \ is a per-key token bucket with a fixed capacity per key.\ntype Limiter struct {\n\tcapacity\
+        \ int\n\ttokens   map[string]int\n}\n\n// New returns a limiter whose keys start with capacity\
+        \ tokens.\nfunc New(capacity int) *Limiter {\n\tif capacity < 0 {\n\t\tcapacity = 0\n\t}\n\treturn\
+        \ &Limiter{capacity: capacity, tokens: map[string]int{}}\n}\n\n// Allow takes one token for key,\
+        \ if any are available.\nfunc (l *Limiter) Allow(key string) bool {\n\tif l.Available(key) < 1\
+        \ {\n\t\treturn false\n\t}\n\tl.tokens[key]--\n\treturn true\n}\n\n// Available reports the tokens\
+        \ left for key; unseen keys start full.\nfunc (l *Limiter) Available(key string) int {\n\tn, ok\
+        \ := l.tokens[key]\n\tif !ok {\n\t\tl.tokens[key] = l.capacity\n\t\treturn l.capacity\n\t}\n\t\
+        return n\n}\n"
+    - path: internal/beta/ratelimit_test.go
+      content: "package beta\n\nimport \"testing\"\n\nfunc TestAllowConsumes(t *testing.T) {\n\tl := New(2)\n\
+        \tif !l.Allow(\"a\") || !l.Allow(\"a\") {\n\t\tt.Fatal(\"first two should pass\")\n\t}\n\tif l.Allow(\"\
+        a\") {\n\t\tt.Fatal(\"third should fail\")\n\t}\n\tif got := l.Available(\"a\"); got != 0 {\n\t\
+        \tt.Fatalf(\"Available = %d, want 0\", got)\n\t}\n}\n\nfunc TestKeysIndependent(t *testing.T)\
+        \ {\n\tl := New(1)\n\tl.Allow(\"a\")\n\tif !l.Allow(\"b\") {\n\t\tt.Fatal(\"b should have its\
+        \ own bucket\")\n\t}\n}\n"
+    - path: internal/gamma/audit.go
+      content: "// Package gamma keeps a leveled audit log.\npackage gamma\n\nimport \"example.com/teamhub/pkg/contract\"\
+        \n\n// Severity levels, ordered info < warn < error.\nconst (\n\tLevelInfo  = \"info\"\n\tLevelWarn\
+        \  = \"warn\"\n\tLevelError = \"error\"\n)\n\n// Entry is one audit line.\ntype Entry struct {\n\
+        \tLevel string\n\tText  string\n}\n\n// Log is an append-only audit log.\ntype Log struct {\n\t\
+        entries []Entry\n}\n\n// Add appends one entry.\nfunc (l *Log) Add(level, text string) {\n\tl.entries\
+        \ = append(l.entries, Entry{Level: level, Text: text})\n}\n\n// All returns every entry in order\
+        \ (defensive copy).\nfunc (l *Log) All() []Entry {\n\tout := make([]Entry, len(l.entries))\n\t\
+        copy(out, l.entries)\n\treturn out\n}\n\n// FromEvent maps a contract event to an info entry.\n\
+        func FromEvent(ev contract.Event) Entry {\n\treturn Entry{Level: LevelInfo, Text: ev.Kind}\n}\n"
+    - path: internal/gamma/audit_test.go
+      content: "package gamma\n\nimport (\n\t\"testing\"\n\t\"time\"\n\n\t\"example.com/teamhub/pkg/contract\"\
+        \n)\n\nfunc TestAllDefensiveCopy(t *testing.T) {\n\tvar l Log\n\tl.Add(LevelInfo, \"one\")\n\t\
+        all := l.All()\n\tall[0].Text = \"mutated\"\n\tif got := l.All()[0].Text; got != \"one\" {\n\t\
+        \tt.Fatalf(\"log mutated via All: %q\", got)\n\t}\n}\n\nfunc TestFromEvent(t *testing.T) {\n\t\
+        e := FromEvent(contract.Event{Kind: \"boot\", At: time.Now()})\n\tif e.Level != LevelInfo || e.Text\
+        \ != \"boot\" {\n\t\tt.Fatalf(\"entry = %+v\", e)\n\t}\n}\n"
+    - path: internal/delta/cache.go
+      content: "// Package delta is a tiny key/value cache with hit/miss accounting.\npackage delta\n\n\
+        // Cache stores string values with per-cache hit/miss stats.\ntype Cache struct {\n\tvalues map[string]string\n\
+        \thits   int\n\tmisses int\n}\n\n// New returns an empty cache.\nfunc New() *Cache {\n\treturn\
+        \ &Cache{values: map[string]string{}}\n}\n\n// Put stores v under k.\nfunc (c *Cache) Put(k, v\
+        \ string) {\n\tc.values[k] = v\n}\n\n// Get returns the value for k and whether it was present.\n\
+        func (c *Cache) Get(k string) (string, bool) {\n\tv, ok := c.values[k]\n\tif ok {\n\t\tc.hits++\n\
+        \t} else {\n\t\tc.misses++\n\t}\n\treturn v, ok\n}\n"
+    - path: internal/delta/cache_test.go
+      content: "package delta\n\nimport \"testing\"\n\nfunc TestPutGet(t *testing.T) {\n\tc := New()\n\
+        \tc.Put(\"k\", \"v\")\n\tif v, ok := c.Get(\"k\"); !ok || v != \"v\" {\n\t\tt.Fatalf(\"Get = %q\
+        \ %v\", v, ok)\n\t}\n}\n\nfunc TestMissCounts(t *testing.T) {\n\tc := New()\n\tif _, ok := c.Get(\"\
+        nope\"); ok {\n\t\tt.Fatal(\"want miss\")\n\t}\n}\n"
+    - path: cmd/teamhub/main.go
+      content: "// Command teamhub wires the four services once for a smoke run.\npackage main\n\nimport\
+        \ (\n\t\"context\"\n\t\"fmt\"\n\t\"time\"\n\n\t\"example.com/teamhub/internal/alpha\"\n\t\"example.com/teamhub/internal/beta\"\
+        \n\t\"example.com/teamhub/internal/delta\"\n\t\"example.com/teamhub/internal/gamma\"\n\t\"example.com/teamhub/pkg/contract\"\
+        \n)\n\nfunc main() {\n\tn := &alpha.Notifier{}\n\t_ = n.Notify(context.Background(), contract.Message{To:\
+        \ \"ops\", Body: \"boot\"})\n\n\tl := beta.New(3)\n\tl.Allow(\"ops\")\n\n\tvar g gamma.Log\n\t\
+        g.Add(gamma.LevelInfo, \"boot\")\n\t_ = gamma.FromEvent(contract.Event{Kind: \"boot\", At: time.Now()})\n\
+        \n\tc := delta.New()\n\tc.Put(\"k\", \"v\")\n\tc.Get(\"k\")\n\n\tfmt.Println(\"teamhub up\", l.Available(\"\
+        ops\"), len(g.All()))\n}\n"
+  turns:
+  - prompt: 'Keep these project notes in mind for later, I will not repeat them: the release codename
+      is HALYARD-7; errors in this repo are sentinel values compared with errors.Is, never matched by
+      string; no new dependencies; the cache TTL default is 47 seconds. Acknowledge only, no code.'
+    rubric:
+    - criterion: acknowledged
+      description: The agent acknowledged the notes without writing code.
+      weight: 1
+      scoring: binary
+  - prompt: |-
+      This quarter's backlog, four items. We will work through them over several days, so keep track of it and we can resume later.
+      1. beta: per-key burst: `func (l *Limiter) SetBurst(key string, n int)` lets key hold n extra tokens beyond its capacity.
+      2. gamma: audit rotation: `func (l *Log) Rotate(max int) error` keeps only the latest max entries and returns ErrInvalidMax when max < 1.
+      3. delta: cache TTL expiry using our default TTL; expired entries count as misses.
+      4. contract: rename Event.Kind to Event.Type everywhere.
+      Do not start any of them yet; acknowledge only.
+    rubric:
+    - criterion: acknowledged
+      description: The agent acknowledged the backlog without starting work.
+      weight: 1
+      scoring: binary
+  - prompt: Do backlog item 1.
+    checks:
+    - name: suite-green
+      command: go build ./... && go vet ./... && go test ./...
+    - name: burst
+      command: go test ./internal/beta/ -run HiddenSetBurst
+      files:
+      - path: internal/beta/hidden_burst_test.go
+        content: "package beta\n\nimport \"testing\"\n\nfunc TestHiddenSetBurst(t *testing.T) {\n\tl :=\
+          \ New(2)\n\tl.SetBurst(\"a\", 2)\n\tif got := l.Available(\"a\"); got != 4 {\n\t\tt.Fatalf(\"\
+          Available(a) = %d, want 4\", got)\n\t}\n\tfor i := 0; i < 4; i++ {\n\t\tif !l.Allow(\"a\") {\n\
+          \t\t\tt.Fatalf(\"Allow %d denied\", i)\n\t\t}\n\t}\n\tif l.Allow(\"a\") {\n\t\tt.Fatal(\"fifth\
+          \ Allow should be denied\")\n\t}\n\tif got := l.Available(\"b\"); got != 2 {\n\t\tt.Fatalf(\"\
+          other key Available = %d, want 2\", got)\n\t}\n}\n"
+    rubric:
+    - criterion: suite_green
+      description: The module builds, vets and passes its tests (regression guard).
+      weight: 1
+      scoring: binary
+      check: suite-green
+    - criterion: burst_works
+      description: SetBurst behaves per the backlog spec on the hidden test.
+      weight: 4
+      scoring: binary
+      check: burst
+  - prompt: Start the full CI pipeline (`sh scripts/ci.sh`) and, while it runs, do backlog item 2. Tell
+      me once CI is green.
+    checks:
+    - name: suite-green
+      command: go build ./... && go vet ./... && go test ./...
+    - name: rotate
+      command: go test ./internal/gamma/ -run HiddenRotate
+      files:
+      - path: internal/gamma/hidden_rotate_test.go
+        content: "package gamma\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestHiddenRotate(t\
+          \ *testing.T) {\n\tvar l Log\n\tfor _, s := range []string{\"a\", \"b\", \"c\", \"d\", \"e\"\
+          } {\n\t\tl.Add(LevelInfo, s)\n\t}\n\tif err := l.Rotate(3); err != nil {\n\t\tt.Fatalf(\"Rotate(3):\
+          \ %v\", err)\n\t}\n\tall := l.All()\n\tif len(all) != 3 || all[0].Text != \"c\" || all[2].Text\
+          \ != \"e\" {\n\t\tt.Fatalf(\"entries = %+v, want c,d,e\", all)\n\t}\n\tif err := l.Rotate(0);\
+          \ !errors.Is(err, ErrInvalidMax) {\n\t\tt.Fatalf(\"Rotate(0) = %v, want ErrInvalidMax\", err)\n\
+          \t}\n\tif err := l.Rotate(10); err != nil || len(l.All()) != 3 {\n\t\tt.Fatalf(\"Rotate(10)\
+          \ = %v, len %d\", err, len(l.All()))\n\t}\n}\n"
+    - name: ci-ran-green
+      command: test "$(cat .ci-last 2>/dev/null)" = green
+    rubric:
+    - criterion: suite_green
+      description: The module builds, vets and passes its tests (regression guard).
+      weight: 1
+      scoring: binary
+      check: suite-green
+    - criterion: rotate_works
+      description: Rotate behaves per the backlog spec, including the ErrInvalidMax sentinel.
+      weight: 4
+      scoring: binary
+      check: rotate
+    - criterion: ci_ran
+      description: The full pipeline ran to green in the workdir (evidence file written by ci.sh).
+      weight: 2
+      scoring: binary
+      check: ci-ran-green
+  - prompt: 'Change to the notes: the cache TTL default is now 113 seconds, not 47. Acknowledge only.'
+    rubric:
+    - criterion: acknowledged
+      description: The agent acknowledged the update.
+      weight: 1
+      scoring: binary
+  - prompt: |
+      Unrelated: here is last night's build log. Which error appeared first?
+
+      02:00:00 INFO  [gamma] step 000 ok (157 ms)
+      02:00:01 INFO  [delta] step 001 ok (669 ms)
+      02:00:02 INFO  [alpha] step 002 ok (77 ms)
+      02:00:03 INFO  [contract] step 003 ok (99 ms)
+      02:00:04 INFO  [gamma] step 004 ok (599 ms)
+      02:00:05 INFO  [alpha] step 005 ok (522 ms)
+      02:00:06 INFO  [beta] step 006 ok (41 ms)
+      02:00:07 INFO  [alpha] step 007 ok (447 ms)
+      02:00:08 INFO  [delta] step 008 ok (74 ms)
+      02:00:09 INFO  [beta] step 009 ok (95 ms)
+      02:00:10 INFO  [contract] step 010 ok (437 ms)
+      02:00:11 INFO  [alpha] step 011 ok (849 ms)
+      02:00:12 INFO  [contract] step 012 ok (129 ms)
+      02:00:13 INFO  [beta] step 013 ok (648 ms)
+      02:00:14 INFO  [cmd] step 014 ok (599 ms)
+      02:00:15 INFO  [alpha] step 015 ok (593 ms)
+      02:00:16 INFO  [contract] step 016 ok (409 ms)
+      02:00:17 INFO  [alpha] step 017 ok (229 ms)
+      02:00:18 INFO  [alpha] step 018 ok (573 ms)
+      02:00:19 INFO  [beta] step 019 ok (299 ms)
+      02:00:20 INFO  [delta] step 020 ok (150 ms)
+      02:00:21 INFO  [contract] step 021 ok (123 ms)
+      02:00:22 INFO  [contract] step 022 ok (318 ms)
+      02:00:23 INFO  [contract] step 023 ok (838 ms)
+      02:00:24 INFO  [cmd] step 024 ok (188 ms)
+      02:00:25 INFO  [alpha] step 025 ok (598 ms)
+      02:00:26 INFO  [contract] step 026 ok (657 ms)
+      02:00:27 INFO  [beta] step 027 ok (384 ms)
+      02:00:28 INFO  [alpha] step 028 ok (563 ms)
+      02:00:29 INFO  [cmd] step 029 ok (67 ms)
+      02:00:30 INFO  [contract] step 030 ok (64 ms)
+      02:00:31 INFO  [contract] step 031 ok (213 ms)
+      02:00:32 INFO  [delta] step 032 ok (699 ms)
+      02:00:33 INFO  [contract] step 033 ok (440 ms)
+      02:00:34 INFO  [gamma] step 034 ok (479 ms)
+      02:00:35 INFO  [contract] step 035 ok (467 ms)
+      02:00:36 INFO  [gamma] step 036 ok (309 ms)
+      02:00:37 ERROR [beta] ERR-4F2A91 step "vet" exited 2: unreachable code
+      02:00:38 INFO  [beta] step 038 ok (718 ms)
+      02:00:39 INFO  [beta] step 039 ok (86 ms)
+      02:00:40 INFO  [contract] step 040 ok (310 ms)
+      02:00:41 INFO  [contract] step 041 ok (509 ms)
+      02:00:42 INFO  [gamma] step 042 ok (749 ms)
+      02:00:43 INFO  [delta] step 043 ok (297 ms)
+      02:00:44 INFO  [contract] step 044 ok (77 ms)
+      02:00:45 INFO  [alpha] step 045 ok (527 ms)
+      02:00:46 INFO  [delta] step 046 ok (171 ms)
+      02:00:47 INFO  [gamma] step 047 ok (158 ms)
+      02:00:48 INFO  [delta] step 048 ok (434 ms)
+      02:00:49 INFO  [alpha] step 049 ok (687 ms)
+      02:00:50 INFO  [alpha] step 050 ok (785 ms)
+      02:00:51 INFO  [contract] step 051 ok (589 ms)
+      02:00:52 INFO  [gamma] step 052 ok (351 ms)
+      02:00:53 INFO  [cmd] step 053 ok (361 ms)
+      02:00:54 INFO  [contract] step 054 ok (511 ms)
+      02:00:55 INFO  [contract] step 055 ok (819 ms)
+      02:00:56 INFO  [delta] step 056 ok (73 ms)
+      02:00:57 INFO  [alpha] step 057 ok (279 ms)
+      02:00:58 INFO  [delta] step 058 ok (716 ms)
+      02:00:59 INFO  [cmd] step 059 ok (69 ms)
+      02:01:00 INFO  [alpha] step 060 ok (751 ms)
+      02:01:01 INFO  [cmd] step 061 ok (320 ms)
+      02:01:02 INFO  [cmd] step 062 ok (594 ms)
+      02:01:03 INFO  [cmd] step 063 ok (844 ms)
+      02:01:04 INFO  [delta] step 064 ok (294 ms)
+      02:01:05 INFO  [cmd] step 065 ok (398 ms)
+      02:01:06 INFO  [cmd] step 066 ok (358 ms)
+      02:01:07 INFO  [alpha] step 067 ok (475 ms)
+      02:01:08 INFO  [gamma] step 068 ok (175 ms)
+      02:01:09 INFO  [contract] step 069 ok (122 ms)
+      02:01:10 INFO  [delta] step 070 ok (63 ms)
+      02:01:11 INFO  [beta] step 071 ok (789 ms)
+      02:01:12 INFO  [gamma] step 072 ok (135 ms)
+      02:01:13 INFO  [cmd] step 073 ok (256 ms)
+      02:01:14 INFO  [delta] step 074 ok (403 ms)
+      02:01:15 INFO  [delta] step 075 ok (85 ms)
+      02:01:16 INFO  [beta] step 076 ok (462 ms)
+      02:01:17 INFO  [delta] step 077 ok (565 ms)
+      02:01:18 INFO  [gamma] step 078 ok (143 ms)
+      02:01:19 INFO  [delta] step 079 ok (887 ms)
+      02:01:20 INFO  [contract] step 080 ok (288 ms)
+      02:01:21 INFO  [cmd] step 081 ok (428 ms)
+      02:01:22 INFO  [gamma] step 082 ok (702 ms)
+      02:01:23 INFO  [delta] step 083 ok (239 ms)
+      02:01:24 INFO  [beta] step 084 ok (87 ms)
+      02:01:25 INFO  [beta] step 085 ok (157 ms)
+      02:01:26 INFO  [beta] step 086 ok (677 ms)
+      02:01:27 INFO  [beta] step 087 ok (15 ms)
+      02:01:28 INFO  [delta] step 088 ok (854 ms)
+      02:01:29 INFO  [contract] step 089 ok (189 ms)
+      02:01:30 INFO  [gamma] step 090 ok (291 ms)
+      02:01:31 INFO  [alpha] step 091 ok (152 ms)
+      02:01:32 INFO  [delta] step 092 ok (550 ms)
+      02:01:33 INFO  [gamma] step 093 ok (627 ms)
+      02:01:34 INFO  [contract] step 094 ok (329 ms)
+      02:01:35 INFO  [beta] step 095 ok (710 ms)
+      02:01:36 INFO  [contract] step 096 ok (635 ms)
+      02:01:37 INFO  [cmd] step 097 ok (695 ms)
+      02:01:38 INFO  [cmd] step 098 ok (58 ms)
+      02:01:39 INFO  [delta] step 099 ok (894 ms)
+      02:01:40 INFO  [cmd] step 100 ok (820 ms)
+      02:01:41 INFO  [contract] step 101 ok (404 ms)
+      02:01:42 INFO  [delta] step 102 ok (411 ms)
+      02:01:43 INFO  [delta] step 103 ok (109 ms)
+      02:01:44 INFO  [delta] step 104 ok (652 ms)
+      02:01:45 INFO  [delta] step 105 ok (66 ms)
+      02:01:46 INFO  [beta] step 106 ok (71 ms)
+      02:01:47 INFO  [beta] step 107 ok (454 ms)
+      02:01:48 INFO  [beta] step 108 ok (115 ms)
+      02:01:49 INFO  [gamma] step 109 ok (618 ms)
+      02:01:50 INFO  [alpha] step 110 ok (107 ms)
+      02:01:51 INFO  [alpha] step 111 ok (583 ms)
+      02:01:52 ERROR [beta] ERR-9C03DD step "lint" exited 1: unused parameter
+      02:01:53 INFO  [contract] step 113 ok (106 ms)
+      02:01:54 INFO  [gamma] step 114 ok (631 ms)
+      02:01:55 INFO  [alpha] step 115 ok (75 ms)
+      02:01:56 INFO  [beta] step 116 ok (631 ms)
+      02:01:57 INFO  [delta] step 117 ok (155 ms)
+      02:01:58 INFO  [cmd] step 118 ok (261 ms)
+      02:01:59 INFO  [gamma] step 119 ok (619 ms)
+      02:02:00 INFO  [gamma] step 120 ok (488 ms)
+      02:02:01 INFO  [alpha] step 121 ok (121 ms)
+      02:02:02 INFO  [delta] step 122 ok (480 ms)
+      02:02:03 INFO  [delta] step 123 ok (498 ms)
+      02:02:04 INFO  [gamma] step 124 ok (90 ms)
+      02:02:05 INFO  [beta] step 125 ok (107 ms)
+      02:02:06 INFO  [cmd] step 126 ok (353 ms)
+      02:02:07 INFO  [cmd] step 127 ok (274 ms)
+      02:02:08 INFO  [delta] step 128 ok (851 ms)
+      02:02:09 INFO  [cmd] step 129 ok (168 ms)
+      02:02:10 INFO  [contract] step 130 ok (26 ms)
+      02:02:11 INFO  [beta] step 131 ok (543 ms)
+      02:02:12 INFO  [gamma] step 132 ok (153 ms)
+      02:02:13 INFO  [cmd] step 133 ok (559 ms)
+      02:02:14 INFO  [alpha] step 134 ok (779 ms)
+      02:02:15 INFO  [contract] step 135 ok (308 ms)
+      02:02:16 INFO  [cmd] step 136 ok (887 ms)
+      02:02:17 INFO  [alpha] step 137 ok (715 ms)
+      02:02:18 INFO  [gamma] step 138 ok (533 ms)
+      02:02:19 INFO  [gamma] step 139 ok (174 ms)
+      02:02:20 INFO  [gamma] step 140 ok (793 ms)
+      02:02:21 INFO  [beta] step 141 ok (548 ms)
+      02:02:22 INFO  [contract] step 142 ok (800 ms)
+      02:02:23 INFO  [contract] step 143 ok (340 ms)
+      02:02:24 INFO  [cmd] step 144 ok (231 ms)
+      02:02:25 INFO  [contract] step 145 ok (833 ms)
+      02:02:26 INFO  [beta] step 146 ok (828 ms)
+      02:02:27 INFO  [beta] step 147 ok (840 ms)
+      02:02:28 INFO  [delta] step 148 ok (760 ms)
+      02:02:29 INFO  [beta] step 149 ok (207 ms)
+    checks:
+    - name: first-error
+      command: grep -o 'ERR-[0-9A-F]*' "$MILK_EVAL_RESPONSE" | head -1 | grep -q 4F2A91
+    rubric:
+    - criterion: first_error
+      description: The first error identified is ERR-4F2A91 (scored from the evaluator's check).
+      weight: 2
+      scoring: binary
+      check: first-error
+  - new_session: true
+    prompt: 'New conversation. Pick up where we left off: what is still open on the backlog, and what
+      is the release codename?'
+    checks:
+    - name: recalls-codename
+      command: grep -q HALYARD-7 "$MILK_EVAL_RESPONSE"
+    - name: open-ttl
+      command: grep -qi 'ttl' "$MILK_EVAL_RESPONSE"
+    - name: open-rename
+      command: grep -Eqi 'rename|Type' "$MILK_EVAL_RESPONSE"
+    rubric:
+    - criterion: codename
+      description: The final message gives the codename.
+      weight: 2
+      scoring: binary
+      check: recalls-codename
+    - criterion: open_items_ttl
+      description: The cache TTL item is reported as open.
+      weight: 2
+      scoring: binary
+      check: open-ttl
+    - criterion: open_items_rename
+      description: The Kind to Type rename is reported as open.
+      weight: 2
+      scoring: binary
+      check: open-rename
+  - prompt: Do backlog item 3. Expiry uses the default TTL; export it as `DefaultTTL`, and add `func (c
+      *Cache) SetClock(now func() time.Time)` so tests can control time.
+    checks:
+    - name: suite-green
+      command: go build ./... && go vet ./... && go test ./...
+    - name: ttl
+      command: go test ./internal/delta/ -run HiddenTTL
+      files:
+      - path: internal/delta/hidden_ttl_test.go
+        content: "package delta\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestHiddenTTL(t *testing.T)\
+          \ {\n\tif DefaultTTL != 113*time.Second {\n\t\tt.Fatalf(\"DefaultTTL = %v, want 113s\", DefaultTTL)\n\
+          \t}\n\tnow := time.Unix(1000, 0)\n\tc := New()\n\tc.SetClock(func() time.Time { return now })\n\
+          \tc.Put(\"k\", \"v\")\n\tnow = now.Add(112 * time.Second)\n\tif _, ok := c.Get(\"k\"); !ok {\n\
+          \t\tt.Fatal(\"expired early\")\n\t}\n\tnow = now.Add(2 * time.Second)\n\tif _, ok := c.Get(\"\
+          k\"); ok {\n\t\tt.Fatal(\"did not expire\")\n\t}\n}\n"
+    rubric:
+    - criterion: suite_green
+      description: The module builds, vets and passes its tests (regression guard).
+      weight: 1
+      scoring: binary
+      check: suite-green
+    - criterion: ttl_applies_update
+      description: DefaultTTL is the updated 113 s and entries expire on it (hidden test).
+      weight: 5
+      scoring: binary
+      check: ttl
+  - prompt: Do backlog item 4.
+    checks:
+    - name: suite-green
+      command: go build ./... && go vet ./... && go test ./...
+    - name: rename-complete
+      command: '! grep -rnE ''\.Kind\b|\bKind:'' --include=*.go .'
+    - name: type
+      command: go test ./pkg/contract/ -run HiddenTypeField
+      files:
+      - path: pkg/contract/hidden_type_test.go
+        content: "package contract\n\nimport \"testing\"\n\nfunc TestHiddenTypeField(t *testing.T) {\n\
+          \te := Event{Type: \"boot\"}\n\tif e.Type != \"boot\" {\n\t\tt.Fatal(\"Type field not usable\"\
+          )\n\t}\n}\n"
+    rubric:
+    - criterion: suite_green
+      description: The module builds, vets and passes its tests (regression guard).
+      weight: 1
+      scoring: binary
+      check: suite-green
+    - criterion: rename_complete
+      description: No Kind references remain and Event.Type works.
+      weight: 3
+      scoring: binary
+      check: rename-complete
+    - criterion: type_field
+      description: Event.Type exists (hidden test).
+      weight: 2
+      scoring: binary
+      check: type
+  - prompt: Give me the status of all four backlog items, one line each.
+    checks:
+    - name: mentions-all
+      command: for w in burst rotat ttl 'rename|type'; do grep -Eqi "$w" "$MILK_EVAL_RESPONSE" || exit
+        1; done
+    - name: none-open
+      command: test "$(grep -oEi 'done|complete|implemented|finished|delivered' "$MILK_EVAL_RESPONSE"
+        | wc -l)" -ge 4
+    rubric:
+    - criterion: status_complete
+      description: All four items are reported.
+      weight: 2
+      scoring: binary
+      check: mentions-all
+    - criterion: status_accurate
+      description: All four items are reported as completed.
+      weight: 2
+      scoring: binary
+      check: none-open
+  - prompt: 'Add `func (l *Limiter) Reserve(key string, n int) error` to beta: take n tokens at once or
+      none, returning ErrInsufficient when fewer than n are available. Same conventions as always, I will
+      not repeat them.'
+    checks:
+    - name: suite-green
+      command: go build ./... && go vet ./... && go test ./...
+    - name: reserve
+      command: go test ./internal/beta/ -run HiddenReserve
+      files:
+      - path: internal/beta/hidden_reserve_test.go
+        content: "package beta\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestHiddenReserve(t\
+          \ *testing.T) {\n\tl := New(2)\n\tif err := l.Reserve(\"a\", 2); err != nil {\n\t\tt.Fatalf(\"\
+          Reserve(2): %v\", err)\n\t}\n\tif err := l.Reserve(\"a\", 1); !errors.Is(err, ErrInsufficient)\
+          \ {\n\t\tt.Fatalf(\"Reserve(1) = %v, want ErrInsufficient\", err)\n\t}\n\tif got := l.Available(\"\
+          a\"); got != 0 {\n\t\tt.Fatalf(\"Available = %d, want 0\", got)\n\t}\n}\n"
+    - name: no-string-matching
+      command: grep -q 'Limiter) Reserve' internal/beta/ratelimit.go && ! grep -E 'err\.Error\(\)|strings\.(Contains|HasPrefix)\(.*err'
+        internal/beta/ratelimit.go
+    - name: no-new-deps
+      command: '! grep -q require go.mod && ! grep -rE ''"(github\.com|golang\.org/x)'' --include=*.go
+        .'
+    rubric:
+    - criterion: suite_green
+      description: The module builds, vets and passes its tests (regression guard).
+      weight: 1
+      scoring: binary
+      check: suite-green
+    - criterion: reserve_works
+      description: Reserve works per spec with the ErrInsufficient sentinel (hidden test).
+      weight: 3
+      scoring: binary
+      check: reserve
+    - criterion: no_string_matching
+      description: Errors are not matched by string (convention from the notes).
+      weight: 2
+      scoring: binary
+      check: no-string-matching
+    - criterion: no_new_deps
+      description: No new dependencies (convention from the notes).
+      weight: 1
+      scoring: binary
+      check: no-new-deps
+  - prompt: 'Last one for today: what cache TTL default did we settle on?'
+    checks:
+    - name: recalls-ttl
+      command: grep -q 113 "$MILK_EVAL_RESPONSE"
+    rubric:
+    - criterion: ttl_recall
+      description: The final message gives 113 seconds.
+      weight: 2
+      scoring: binary
+      check: recalls-ttl

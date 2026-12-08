@@ -10,7 +10,7 @@ import (
 
 // regressionGuards are checks that are meant to pass both before and after:
 // they penalise breaking existing behaviour, not failing to do the new work.
-var regressionGuards = map[string]bool{"suite-green": true, "tests-unchanged": true}
+var regressionGuards = map[string]bool{"suite-green": true, "tests-unchanged": true, "no-new-deps": true}
 
 // TestScenarioChecksDiscriminate proves, for every scenario that ships a
 // reference solution under testdata/solutions/<scenario>/turn<N>/, that
@@ -64,19 +64,28 @@ func TestScenarioChecksDiscriminate(t *testing.T) {
 						bound[r.Check] = true
 					}
 				}
-				before := runChecks(context.Background(), dir, st.checks)
+				before := runChecksWithResponse(context.Background(), dir, st.checks, "")
 				for _, r := range before {
 					if bound[r.Name] && r.Passed && !regressionGuards[r.Name] {
 						t.Errorf("turn %d: bound check %q already passes BEFORE the solution (vacuous)", i+1, r.Name)
 					}
 				}
+				// A recall turn's reference is the agent message it should
+				// have produced (turn<N>.response.txt, exposed to the checks
+				// as $MILK_EVAL_RESPONSE); "before" ran with an empty one.
+				response := ""
+				respFile := filepath.Join(root, "turn"+itoa(i+1)+".response.txt")
+				haveResponse := false
+				if data, err := os.ReadFile(respFile); err == nil {
+					response, haveResponse = string(data), true
+				}
 				overlay := filepath.Join(root, "turn"+itoa(i+1))
 				if _, err := os.Stat(overlay); err == nil {
 					applyOverlay(t, overlay, dir)
-				} else if len(bound) > 0 {
+				} else if len(bound) > 0 && !haveResponse {
 					t.Fatalf("turn %d has bound checks but no reference solution at %s", i+1, overlay)
 				}
-				after := runChecks(context.Background(), dir, st.checks)
+				after := runChecksWithResponse(context.Background(), dir, st.checks, response)
 				for _, r := range after {
 					if !r.Passed {
 						t.Errorf("turn %d: check %q FAILS on the reference solution (exit %d, err %q):\n%s", i+1, r.Name, r.ExitCode, r.Error, r.Output)

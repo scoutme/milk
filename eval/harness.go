@@ -253,6 +253,13 @@ func (h *Harness) runOne(ctx context.Context, scenario Scenario, adapter AgentAd
 	var results []RunResult
 	for i, turn := range scenario.Turns {
 		h.progress.Setf("%s/%s: turn %d/%d — waiting for response", scenario.Name, adapter.Name(), i+1, len(scenario.Turns))
+		opts := TurnOptions{NewSession: turn.NewSession, Agent: turn.Agent}
+		if tc, ok := adapter.(TurnConfigurer); ok {
+			tc.SetTurnOptions(opts)
+		} else if opts != (TurnOptions{}) {
+			return AgentResult{}, fmt.Errorf("scenario %s turn %d sets new_session/agent but adapter %s does not support per-turn options",
+				scenario.Name, i+1, adapter.Name())
+		}
 		result, err := adapter.RunPrompt(ctx, turn.Prompt)
 		if err != nil {
 			result.Error = err
@@ -262,7 +269,7 @@ func (h *Harness) runOne(ctx context.Context, scenario Scenario, adapter AgentAd
 		// as the turn left it. Never touches the agent's workdir.
 		if len(turn.Checks) > 0 {
 			h.progress.Setf("%s/%s: turn %d/%d — running checks", scenario.Name, adapter.Name(), i+1, len(scenario.Turns))
-			result.Checks = runChecks(ctx, workdir, turn.Checks)
+			result.Checks = runChecksWithResponse(ctx, workdir, turn.Checks, result.Response)
 		}
 		results = append(results, result)
 	}

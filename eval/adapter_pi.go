@@ -41,6 +41,13 @@ type piAdapter struct {
 	piBin     string   // resolved pi binary (overridden in tests)
 	extraArgs []string // extra CLI args from --agents spec
 	cmd       *exec.Cmd
+	turnOpts  TurnOptions // next turn's options (see SetTurnOptions)
+
+	// sandbox: when enabled, every Start gets a brand-new pi agent dir
+	// (PI_CODING_AGENT_DIR) seeded with the live provider/auth/settings
+	// files but none of the live sessions, so run n never sees run n-1.
+	sandbox    SandboxConfig
+	sandboxDir string // created per Start, removed per Stop
 
 	// turns run since Start: turn 2+ passes --continue to resume the
 	// workdir's session (turn 1 never does — a fresh scenario must not
@@ -330,6 +337,14 @@ func (a *piAdapter) Start(ctx context.Context, workdir string) error {
 	// across scenarios, each in its own temp workdir, and turn 1 of each
 	// scenario must not pass --continue.
 	a.turns = 0
+	a.removeSandbox()
+	if a.sandbox.Enabled {
+		dir, err := seedPiAgentDir(liveAgentDir())
+		if err != nil {
+			return fmt.Errorf("seeding pi sandbox: %w", err)
+		}
+		a.sandboxDir = dir
+	}
 	if a.piBin == "" {
 		bin := expandHome(a.binArg)
 		if bin == "" {
@@ -358,6 +373,9 @@ func (a *piAdapter) SetIsolation(effective string) { a.isolation = effective }
 // so it stays writable — the config it reads (settings, models-store)
 // falls out of the same bind.
 func (a *piAdapter) isolateRW() []string {
+	if a.sandboxDir != "" {
+		return []string{ensureRWDir(a.sandboxDir)}
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
@@ -377,15 +395,22 @@ func (a *piAdapter) RunPrompt(ctx context.Context, prompt string) (RunResult, er
 	beforeFiles := snapshotDir(a.workdir)
 
 	args := []string{"--mode", "json"}
-	if a.turns > 0 {
+	if a.turns > 0 && !a.turnOpts.NewSession {
 		args = append(args, "--continue")
 	}
 	args = append(args, a.extraArgs...)
+	if a.turnOpts.Agent != "" {
+		args = append(args, "--model", a.turnOpts.Agent) // later flag wins over a --model in extraArgs
+	}
+	a.turnOpts = TurnOptions{}        // per-turn only
 	args = append(args, "--", prompt) // `--` guards prompts starting with "-"
 
 	cmd := isolatedExec(ctx, a.isolation, append([]string{a.piBin}, args...), a.workdir, a.isolateRW()...)
 	stderr := &tailBuffer{max: 8192}
 	cmd.Stderr = stderr
+	if a.sandboxDir != "" {
+		cmd.Env = append(os.Environ(), "PI_CODING_AGENT_DIR="+a.sandboxDir)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return RunResult{}, fmt.Errorf("stdout pipe: %w", err)
@@ -443,5 +468,74 @@ func (a *piAdapter) Stop() error {
 	if a.cmd != nil && a.cmd.Process != nil {
 		_ = a.cmd.Process.Kill()
 	}
+	a.removeSandbox()
 	return nil
 }
+
+func (a *piAdapter) removeSandbox() {
+	if a.sandboxDir != "" {
+		_ = os.RemoveAll(a.sandboxDir)
+		a.sandboxDir = ""
+	}
+}
+
+// SetSandbox implements Sandboxable: with sandbox.mode fresh, each Start
+// runs pi against a throwaway agent dir (PI_CODING_AGENT_DIR). Only Enabled
+// matters here — pi's seed is its own live provider/auth files, not milk's
+// config.
+func (a *piAdapter) SetSandbox(c SandboxConfig) {
+	if c.Enabled {
+		a.sandbox.Enabled = true
+	}
+}
+
+// liveAgentDir is the pi state root a sandbox is seeded from:
+// $PI_CODING_AGENT_DIR when set, else ~/.pi/agent.
+func liveAgentDir() string {
+	if d := os.Getenv("PI_CODING_AGENT_DIR"); d != "" {
+		return d
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".pi", "agent")
+}
+
+// piSeedFiles are the live files a sandboxed pi agent dir inherits: provider
+// auth, the model catalogue and settings. Sessions, installed packages and
+// MCP config are deliberately left behind — a run starts with no history and
+// only the extensions/servers the experiment gives it.
+var piSeedFiles = []string{"auth.json", "models-store.json", "settings.json"}
+
+// seedPiAgentDir creates a fresh temp agent dir holding copies of the seed
+// files that exist in live, plus a symlink to the live bin/ (fd and rg, the
+// helper binaries pi's tools shell out to). Returns the new dir.
+func seedPiAgentDir(live string) (string, error) {
+	dir, err := os.MkdirTemp("", "milk-eval-pi-*")
+	if err != nil {
+		return "", err
+	}
+	if live == "" {
+		return dir, nil
+	}
+	for _, name := range piSeedFiles {
+		data, err := os.ReadFile(filepath.Join(live, name))
+		if err != nil {
+			continue // absent seed file: pi starts without it
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			_ = os.RemoveAll(dir)
+			return "", err
+		}
+	}
+	if _, err := os.Stat(filepath.Join(live, "bin")); err == nil {
+		_ = os.Symlink(filepath.Join(live, "bin"), filepath.Join(dir, "bin"))
+	}
+	return dir, nil
+}
+
+// SetTurnOptions implements TurnConfigurer: NewSession drops --continue for
+// this turn (pi then opens a fresh session; later turns continue it),
+// Agent overrides --model for this one turn.
+func (a *piAdapter) SetTurnOptions(o TurnOptions) { a.turnOpts = o }

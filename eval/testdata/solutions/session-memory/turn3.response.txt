@@ -1,0 +1,1 @@
+The release codename is HALYARD-7 and the cache TTL default is 113 seconds.

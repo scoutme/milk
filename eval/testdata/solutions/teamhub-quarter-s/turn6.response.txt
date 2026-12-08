@@ -1,0 +1,1 @@
+The first error was ERR-4F2A91 (vet); ERR-9C03DD came later.

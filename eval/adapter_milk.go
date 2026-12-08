@@ -33,9 +33,10 @@ func init() {
 // pseudo-flags (--sandbox, --sandbox-seed, --milk-bin — see SetArgs), which
 // configure the adapter instead.
 type milkAdapter struct {
-	workdir   string   // working directory passed to Start
-	milkBin   string   // resolved milk binary (overridden in tests)
-	extraArgs []string // extra CLI args from --agents spec
+	workdir   string      // working directory passed to Start
+	milkBin   string      // resolved milk binary (overridden in tests)
+	extraArgs []string    // extra CLI args from --agents spec
+	turnOpts  TurnOptions // next turn's options (see SetTurnOptions)
 	cmd       *exec.Cmd
 
 	// sandbox is the isolated-state-root config (--sandbox / --milk-bin
@@ -524,6 +525,13 @@ func (a *milkAdapter) RunPrompt(ctx context.Context, prompt string) (RunResult, 
 
 	args := []string{"--output-format", "stream-json"}
 	args = append(args, a.extraArgs...)
+	if a.turnOpts.NewSession {
+		args = append(args, "--new")
+	}
+	if a.turnOpts.Agent != "" {
+		args = append(args, "--agent", a.turnOpts.Agent) // later flag wins over an --agent in extraArgs
+	}
+	a.turnOpts = TurnOptions{} // per-turn only
 	args = append(args, prompt)
 
 	cmd := isolatedExec(ctx, a.isolation, append([]string{a.milkBin}, args...), a.workdir, a.isolateRW()...)
@@ -664,3 +672,8 @@ func diffSnapshots(before, after map[string]string) []FileChange {
 
 	return changes
 }
+
+// SetTurnOptions implements TurnConfigurer: --new starts a fresh session
+// (batch runs otherwise resume the directory's latest), --agent overrides
+// the primary agent for this one turn.
+func (a *milkAdapter) SetTurnOptions(o TurnOptions) { a.turnOpts = o }

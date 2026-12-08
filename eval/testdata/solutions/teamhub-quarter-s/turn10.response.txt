@@ -1,0 +1,1 @@
+1) burst: done. 2) rotation: done. 3) cache TTL: done. 4) Kind to Type rename: done.
