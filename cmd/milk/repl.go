@@ -5910,6 +5910,11 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	if n := cfg.AgentIterationBudgetNotice(agentConfigForRole(cfg, RoleEscalation), "escalation"); n != "" {
 		m.startupWarnings = append(m.startupWarnings, n)
 	}
+	// Small context profile (ADR-0113): say once that "auto" trimmed the
+	// prompt and tool list for a small window, and how to turn it off.
+	if n := cfg.AgentContextProfileNotice(agentConfigForRole(cfg, RolePrimary), "primary"); n != "" {
+		m.startupWarnings = append(m.startupWarnings, n)
+	}
 	m.colorizeMode = ParseColorizeMode(cfg.Colorization)
 	if needsAWSRefresh(cfg) {
 		m.credRefreshing = true

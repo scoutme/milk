@@ -279,3 +279,48 @@ func TestFirstPayload_RecordsOnce(t *testing.T) {
 		t.Errorf("bare agent reported a payload")
 	}
 }
+
+// An MCP-style tool with a parameter literally named "description": the lean
+// diet strips descriptions inside every schema but keeps the parameter, so it
+// still matches "required". Nested name maps ($defs, nested properties) too.
+func TestToolDescDiet_LeanKeepsParameterNamedDescription(t *testing.T) {
+	tool := map[string]any{"type": "function", "function": map[string]any{
+		"name": "create_issue", "description": "Create an issue. Second sentence.",
+		"parameters": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"title":       map[string]any{"type": "string", "description": "Issue title"},
+				"description": map[string]any{"type": "string", "description": "Issue body"},
+				"meta": map[string]any{"type": "object", "properties": map[string]any{
+					"description": map[string]any{"type": "string", "description": "nested"},
+				}},
+			},
+			"$defs":    map[string]any{"description": map[string]any{"type": "string", "description": "def"}},
+			"required": []any{"title", "description"},
+		}}}
+	out := applyToolDescDiet([]map[string]any{tool}, "lean")
+	params := out[0]["function"].(map[string]any)["parameters"].(map[string]any)
+	props := params["properties"].(map[string]any)
+	desc, ok := props["description"].(map[string]any)
+	if !ok || desc["type"] != "string" {
+		t.Fatalf("parameter named description was dropped: %v", props)
+	}
+	if _, has := desc["description"]; has {
+		t.Error("the parameter's own description keyword must still be stripped")
+	}
+	nested := props["meta"].(map[string]any)["properties"].(map[string]any)
+	if n, ok := nested["description"].(map[string]any); !ok || n["description"] != nil {
+		t.Errorf("nested parameter named description: %v", nested)
+	}
+	if d, ok := params["$defs"].(map[string]any)["description"].(map[string]any); !ok || d["description"] != nil {
+		t.Errorf("$defs entry named description: %v", params["$defs"])
+	}
+	if _, has := props["title"].(map[string]any)["description"]; has {
+		t.Error("ordinary parameter descriptions must be stripped")
+	}
+	// The input is never mutated.
+	orig := tool["function"].(map[string]any)["parameters"].(map[string]any)["properties"].(map[string]any)["title"].(map[string]any)
+	if orig["description"] != "Issue title" {
+		t.Error("diet mutated its input")
+	}
+}

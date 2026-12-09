@@ -175,6 +175,9 @@ func (a *Agent) slimRuleText(sess *session.Session) string {
 		a.disableProjectInstructions, 0, a.ownsConversationFromStart(sess), a.soloPrimary()))
 	b.WriteString(memoryToolGuidance)
 	b.WriteString(projectMapGuidance)
+	if a.smallContextLeanRules() {
+		b.WriteString(currentNeedGuidanceLean)
+	}
 	if includeFamilyGuidance(a.systemPromptTier) {
 		for _, g := range []string{backgroundAgentGuidance, backgroundPeerGuidance, taskToolGuidance, boardToolGuidance} {
 			b.WriteString(g)

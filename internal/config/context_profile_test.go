@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestAgentSmallContext(t *testing.T) {
 	c := Config{DisableModelsDevLookup: true}
@@ -61,5 +64,24 @@ func TestAgentTrailReplayBytes(t *testing.T) {
 	off := -1
 	if h, l := c.AgentTrailReplayBytes(AgentConfig{ContextWindowTokens: 32768, Limits: &AgentLimits{MessageBudgetChars: &off}}); h != DefaultTrailReplayHighBytes || l != DefaultTrailReplayLowBytes {
 		t.Errorf("disabled budget: got %d/%d, want the defaults", h, l)
+	}
+}
+
+func TestAgentContextProfileNotice(t *testing.T) {
+	c := Config{DisableModelsDevLookup: true}
+	n := c.AgentContextProfileNotice(AgentConfig{Name: "gemma", URL: "http://x", ContextWindowTokens: 32768}, "primary")
+	if !strings.Contains(n, `"gemma"`) || !strings.Contains(n, "32768") || !strings.Contains(n, `"context_profile": "standard"`) {
+		t.Errorf("auto small profile notice: %q", n)
+	}
+	for name, a := range map[string]AgentConfig{
+		"large window":     {Name: "m", URL: "http://x", ContextWindowTokens: 1 << 20},
+		"unknown window":   {Name: "m", URL: "http://x"},
+		"explicit small":   {Name: "m", URL: "http://x", ContextWindowTokens: 1 << 20, ContextProfile: "small"},
+		"explicit off":     {Name: "m", URL: "http://x", ContextWindowTokens: 32768, ContextProfile: "standard"},
+		"external process": {Name: "c", Provider: "claude-cli", ContextWindowTokens: 32768},
+	} {
+		if n := c.AgentContextProfileNotice(a, "primary"); n != "" {
+			t.Errorf("%s: want no notice, got %q", name, n)
+		}
 	}
 }

@@ -2683,6 +2683,28 @@ func (c Config) AgentMaxToolIterations(a AgentConfig) int {
 	return 40 // built-in default: no known window — be generous, stay bounded
 }
 
+// AgentContextProfileNotice returns the session-start line for a milk-loop
+// agent that "auto" put on the small context profile (ADR-0113), so a user
+// whose small local model stops reaching for tasks or the board without being
+// asked can see why, and how to turn it off. "" for external-process agents,
+// the standard profile, and an explicit context_profile: "small" (the user
+// chose it). Surfaces like AgentIterationBudgetNotice: a TUI session-start
+// warning and an ACP notice chunk.
+func (c Config) AgentContextProfileNotice(a AgentConfig, roleLabel string) string {
+	if a.IsExternalProcess() || !c.AgentSmallContext(a) {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(a.ContextProfile), "small") {
+		return ""
+	}
+	name := a.Name
+	if name == "" {
+		name = roleLabel
+	}
+	return fmt.Sprintf("agent %q has a %d-token context window, so it uses the small context profile: a lean prompt, the core and memory tools up front and the rest behind tool_search; set \"context_profile\": \"standard\" on the agent to turn it off",
+		name, c.AgentContextWindowTokens(a))
+}
+
 // AgentIterationBudgetNotice returns a one-line suggestion for the user when
 // a milk-loop agent (local HTTP / Bedrock / bearer-token — claude-cli and
 // subprocess providers run their own tool loops and are skipped) has neither

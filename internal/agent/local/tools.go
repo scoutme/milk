@@ -198,13 +198,26 @@ func stripParameterDescriptions(tools []map[string]any) []map[string]any {
 	return tools
 }
 
-// deleteDescriptions recursively strips the "description" key from a schema
-// fragment (the parameters subtree only — never called on function level).
+// deleteDescriptions recursively strips the "description" keyword from a
+// schema fragment (the parameters subtree only — never called on function
+// level). The keys of a name→schema map (properties, patternProperties,
+// $defs, definitions, dependentSchemas) are names, not keywords: a parameter
+// that is itself called "description" (an MCP create_issue's body, say) is
+// kept, and only the descriptions inside its schema go. Before this, the
+// parameter vanished from the schema while "required" still listed it.
 func deleteDescriptions(v any) {
 	switch n := v.(type) {
 	case map[string]any:
 		delete(n, "description")
-		for _, child := range n {
+		for k, child := range n {
+			if schemaNameMaps[k] {
+				if names, ok := child.(map[string]any); ok {
+					for _, sub := range names {
+						deleteDescriptions(sub)
+					}
+					continue
+				}
+			}
 			deleteDescriptions(child)
 		}
 	case []any:
@@ -212,6 +225,12 @@ func deleteDescriptions(v any) {
 			deleteDescriptions(child)
 		}
 	}
+}
+
+// schemaNameMaps are the JSON Schema keywords whose value maps names (not
+// keywords) to subschemas.
+var schemaNameMaps = map[string]bool{
+	"properties": true, "patternProperties": true, "$defs": true, "definitions": true, "dependentSchemas": true,
 }
 
 // schemas returns the OpenAI function schemas for all built-in tools,

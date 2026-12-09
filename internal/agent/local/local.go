@@ -332,6 +332,13 @@ func (a *Agent) canEscalate() bool {
 	return !a.workflowRole && a.jobID == "" && !a.isToolAgent && !a.toolUnavailable("escalate")
 }
 
+// smallContextLeanRules reports whether the small context profile runs on
+// a tier without the family guidance, so the profile's compact replacements
+// (currentNeedGuidanceLean) apply.
+func (a *Agent) smallContextLeanRules() bool {
+	return a.smallContext && !includeFamilyGuidance(a.systemPromptTier)
+}
+
 // toolUnavailable reports whether name was marked unservable for this turn
 // (WithUnavailableTools, ADR-0113).
 func (a *Agent) toolUnavailable(name string) bool {
@@ -1884,6 +1891,14 @@ const taskToolGuidance = `create_task/update_task/list_tasks/complete_task track
 // even for tool-agents and background subagents that had no memory tools at
 // all — the exact "mandate without tool" incident from issue #172. The tool
 // contract described here must stay in sync with internal/memory.Schemas.
+// currentNeedGuidanceLean is the small context profile's one-line form of
+// the standard tier's current_need mandate (ADR-0113): the lean tier drops
+// the family guidance, which left a small model's goal — the memory panel's
+// "current need" and the turn context's goal line — never set. Kept to one
+// sentence, and scoped to goal turns, so a turn that only hands over facts
+// still goes to record_memory.
+const currentNeedGuidanceLean = `- When the user states a new goal or shifts to a new objective, call current_need with a one-sentence summary of it. A turn that only gives information is not a new goal.`
+
 const memoryToolGuidance = `**MANDATORY — memory tool actions**: The following require immediate tool calls with NO preamble or confirmation:
   - User asks about past context or preferences → call get_memory NOW before responding.
   - User states a durable preference, decision, or fact → call record_memory NOW. Omit "consumer" to share the fact with both agents (default); set consumer: "primary" or "escalation" only when it's relevant to just that agent.
@@ -2213,6 +2228,9 @@ func (a *Agent) newSystemPromptBuilder(ctx context.Context, sess *session.Sessio
 		if includeFamilyGuidance(a.systemPromptTier) || a.keepMemoryGuidance {
 			spb.guidance = append(spb.guidance, memoryToolGuidance)
 		}
+	}
+	if a.smallContextLeanRules() && hasToolNamed(tools, "current_need") {
+		spb.guidance = append(spb.guidance, currentNeedGuidanceLean)
 	}
 	if hasToolNamed(tools, "board_claim") {
 		if includeFamilyGuidance(a.systemPromptTier) {

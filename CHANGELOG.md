@@ -39,7 +39,8 @@ Everything merged since `v1.1.0` (2026-12-06).
   `tool_search` always engaged with no stubs, and only the core coding tools,
   the memory tools and the tools the prompt's rules name sent up front. The
   per-turn `<milk-context>` block follows the user's text instead of leading
-  it. Set
+  it, and a one-line `current_need` rule replaces the standard tier's
+  mandate. The TUI and ACP sessions say so once at session start. Set
   `"context_profile": "standard"` to keep the earlier behavior; an explicit
   `system_prompt_tier` or `tool_search*` key still wins.
 - **Eval scores are not comparable with earlier versions** (see below).
@@ -81,6 +82,14 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Fixed
 
+- **The `lean` tool-description diet no longer drops parameters named
+  `description`.** It stripped the `description` keyword at every level of a
+  tool's parameters, including the keys of `properties`, so a parameter
+  itself called `description` (common in MCP tools such as `create_issue`)
+  vanished from the schema while `required` still listed it. No built-in tool
+  has one; MCP and plugin tools did. Names inside `properties`,
+  `patternProperties`, `$defs`, `definitions` and `dependentSchemas` are now
+  kept, and only the descriptions inside their schemas are dropped.
 - **No more tools that could only fail.** A primary run headless (single-prompt
   mode without a terminal) with no escalation agent configured was offered
   `escalate`, whose only target, the implicit Claude CLI default, refuses

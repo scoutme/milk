@@ -207,7 +207,7 @@ func TestSmallWindowWire(t *testing.T) {
 	for _, n := range tools {
 		sent[n] = true
 	}
-	for _, want := range []string{"bash", "read_file", "edit_file", "grep", "get_memory", "record_memory", "tool_search"} {
+	for _, want := range []string{"bash", "read_file", "edit_file", "grep", "get_memory", "record_memory", "current_need", "tool_search"} {
 		if !sent[want] {
 			t.Errorf("small profile must send %s; tools = %v", want, tools)
 		}
@@ -241,6 +241,9 @@ func TestSmallWindowWire(t *testing.T) {
 		if strings.Contains(string(raw), "tools deferred") {
 			t.Errorf("small profile must not repeat the tool_search line in a turn's context block: %.200s", raw)
 		}
+	}
+	if !strings.Contains(sys.Content, "call current_need with a one-sentence summary") {
+		t.Errorf("small profile carries the one-line current_need rule; system prompt:\n%s", sys.Content)
 	}
 	if !strings.Contains(sys.Content, "get_memory") {
 		t.Errorf("small profile keeps the memory guidance; system prompt:\n%s", sys.Content)

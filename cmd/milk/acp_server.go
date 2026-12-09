@@ -164,6 +164,10 @@ func announceWindowBudget(as *acpSession) {
 			as.notify(acp.AgentMessageChunk(as.liveID("warn"), ansi.Strip(milkTag()+" "+n)))
 		}
 	}
+	// Small context profile (ADR-0113), primary only — as in the TUI.
+	if n := as.cfg.AgentContextProfileNotice(agentConfigForRole(as.cfg, RolePrimary), "primary"); n != "" {
+		as.notify(acp.AgentMessageChunk(as.liveID("warn"), ansi.Strip(milkTag()+" "+n)))
+	}
 }
 
 func (s *acpServer) handleInitialize(params json.RawMessage) (any, error) {
