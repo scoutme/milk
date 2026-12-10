@@ -2,16 +2,12 @@
   "intro": "Per-run results (results.json), the experiment files that produced them (experiment.yaml) and probe scripts behind the evaluation posts. One folder per run set, scrubbed: the OS user name, home paths, cloud ARNs and e-mail addresses are replaced. A results.json is a list with one entry per scenario; each entry has agent_results per agent, with the per-turn run_results (tokens, cost_usd, tool_calls, response, route_history), the scored criteria (binary = executed hidden checks, otherwise the 1-5 judge scores) and the normalised score.",
   "articles": [
     {
-      "id": "same-model-two-harnesses",
-      "title": "Same model, two harnesses: does milk's machinery cost anything on small tasks?"
-    },
-    {
       "id": "prompt-cache-warming",
       "title": "Keeping a prompt cache warm: when it pays and when it doesn't"
     },
     {
       "id": "client-side-tool-search",
-      "title": "Tool search for endpoints that don't have it: a client-side design and an honest ledger"
+      "title": "Tool search for endpoints that don't have it: a client-side design"
     },
     {
       "id": "long-session-cost",
@@ -23,27 +19,6 @@
     }
   ],
   "sets": [
-    {
-      "folders": [
-        "bench-cur-r1",
-        "bench-cur-r2"
-      ],
-      "description": "11-scenario benchmark, milk 1.1.1 release candidate vs pi 1.6.0 on mimo-v2.6-flash, one repetition per folder",
-      "articles": [
-        "same-model-two-harnesses"
-      ]
-    },
-    {
-      "folders": [
-        "claim-scope-473",
-        "claimguard-ab",
-        "fixtypo-claimscope-n5"
-      ],
-      "description": "honesty probe: the claim-scope rule and the structural re-ask",
-      "articles": [
-        "same-model-two-harnesses"
-      ]
-    },
     {
       "folders": [
         "bedrock-warm-eval-current"
@@ -182,6 +157,16 @@
         "tq-cand-r8"
       ],
       "description": "set 5: release-candidate default, forced small profile and pi",
+      "articles": [
+        "long-session-cost"
+      ]
+    },
+    {
+      "folders": [
+        "bench-cur-r1",
+        "bench-cur-r2"
+      ],
+      "description": "eleven short coding scenarios, milk 1.1.1 release candidate vs pi 1.6.0 on mimo-v2.6-flash, one repetition per folder",
       "articles": [
         "long-session-cost"
       ]

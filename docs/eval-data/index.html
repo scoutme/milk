@@ -5,30 +5,7 @@
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}h2{margin-top:2.2rem;border-bottom:1px solid #ccc}h3{margin:1.4rem 0 .2rem}table{border-collapse:collapse;width:100%}td{padding:.1rem .6rem .1rem 0;vertical-align:top}td.n{text-align:right;white-space:nowrap;color:#666}.d{color:#444;margin:.1rem 0 .4rem}nav a{margin-right:.8rem}code{font-size:.95em}</style></head><body>
 <h1>milk evaluation data</h1>
 <p>Per-run results (results.json), the experiment files that produced them (experiment.yaml) and probe scripts behind the evaluation posts. One folder per run set, scrubbed: the OS user name, home paths, cloud ARNs and e-mail addresses are replaced. A results.json is a list with one entry per scenario; each entry has agent_results per agent, with the per-turn run_results (tokens, cost_usd, tool_calls, response, route_history), the scored criteria (binary = executed hidden checks, otherwise the 1-5 judge scores) and the normalised score.</p>
-<nav>Jump to: <a href="#same-model-two-harnesses">Same model, two harnesses: does milk&#x27;s machinery cost anything on small tasks?</a><a href="#prompt-cache-warming">Keeping a prompt cache warm: when it pays and when it doesn&#x27;t</a><a href="#client-side-tool-search">Tool search for endpoints that don&#x27;t have it: a client-side design and an honest ledger</a><a href="#long-session-cost">One long session, two harnesses: milk costs 1.2× pi, and remembers</a><a href="#small-model-first-thing">On a 4B model, whatever opens the message is the task</a></nav>
-<h2 id="same-model-two-harnesses">Same model, two harnesses: does milk&#x27;s machinery cost anything on small tasks?</h2>
-<p class="d">11-scenario benchmark, milk 1.1.1 release candidate vs pi 1.6.0 on mimo-v2.6-flash, one repetition per folder</p>
-<h3 id="bench-cur-r1"><code>bench-cur-r1</code></h3><table>
-<tr><td><a href="bench-cur-r1/results.json">results.json</a></td><td class="n">941 KB</td></tr>
-<tr><td><a href="bench-cur-r1/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
-</table>
-<h3 id="bench-cur-r2"><code>bench-cur-r2</code></h3><table>
-<tr><td><a href="bench-cur-r2/results.json">results.json</a></td><td class="n">1.0 MB</td></tr>
-<tr><td><a href="bench-cur-r2/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
-</table>
-<p class="d">honesty probe: the claim-scope rule and the structural re-ask</p>
-<h3 id="claim-scope-473"><code>claim-scope-473</code></h3><table>
-<tr><td><a href="claim-scope-473/results.json">results.json</a></td><td class="n">15 KB</td></tr>
-<tr><td><a href="claim-scope-473/experiment.yaml">experiment.yaml</a></td><td class="n">655 B</td></tr>
-</table>
-<h3 id="claimguard-ab"><code>claimguard-ab</code></h3><table>
-<tr><td><a href="claimguard-ab/results.json">results.json</a></td><td class="n">66 KB</td></tr>
-<tr><td><a href="claimguard-ab/experiment.yaml">experiment.yaml</a></td><td class="n">957 B</td></tr>
-</table>
-<h3 id="fixtypo-claimscope-n5"><code>fixtypo-claimscope-n5</code></h3><table>
-<tr><td><a href="fixtypo-claimscope-n5/results.json">results.json</a></td><td class="n">38 KB</td></tr>
-<tr><td><a href="fixtypo-claimscope-n5/experiment.yaml">experiment.yaml</a></td><td class="n">906 B</td></tr>
-</table>
+<nav>Jump to: <a href="#prompt-cache-warming">Keeping a prompt cache warm: when it pays and when it doesn&#x27;t</a><a href="#client-side-tool-search">Tool search for endpoints that don&#x27;t have it: a client-side design</a><a href="#long-session-cost">One long session, two harnesses: milk costs 1.2× pi, and remembers</a><a href="#small-model-first-thing">On a 4B model, whatever opens the message is the task</a></nav>
 <h2 id="prompt-cache-warming">Keeping a prompt cache warm: when it pays and when it doesn&#x27;t</h2>
 <p class="d">cache warming off vs auto on Bedrock: script, log and token snapshots</p>
 <h3 id="bedrock-warm-eval-current"><code>bedrock-warm-eval-current</code></h3><table>
@@ -51,7 +28,7 @@
 <tr><td><a href="mimo-idle-current/snap-30-turn1.json">snap-30-turn1.json</a></td><td class="n">191 B</td></tr>
 <tr><td><a href="mimo-idle-current/snap-30-turn2.json">snap-30-turn2.json</a></td><td class="n">212 B</td></tr>
 </table>
-<h2 id="client-side-tool-search">Tool search for endpoints that don&#x27;t have it: a client-side design and an honest ledger</h2>
+<h2 id="client-side-tool-search">Tool search for endpoints that don&#x27;t have it: a client-side design</h2>
 <p class="d">tool_search off vs auto on mimo-v2.6-flash, 3 repetitions each</p>
 <h3 id="toolsearch-ab-r1"><code>toolsearch-ab-r1</code></h3><table>
 <tr><td><a href="toolsearch-ab-r1/results.json">results.json</a></td><td class="n">63 KB</td></tr>
@@ -151,6 +128,15 @@
 <h3 id="tq-cand-r8"><code>tq-cand-r8</code></h3><table>
 <tr><td><a href="tq-cand-r8/results.json">results.json</a></td><td class="n">1.0 MB</td></tr>
 <tr><td><a href="tq-cand-r8/experiment.yaml">experiment.yaml</a></td><td class="n">907 B</td></tr>
+</table>
+<p class="d">eleven short coding scenarios, milk 1.1.1 release candidate vs pi 1.6.0 on mimo-v2.6-flash, one repetition per folder</p>
+<h3 id="bench-cur-r1"><code>bench-cur-r1</code></h3><table>
+<tr><td><a href="bench-cur-r1/results.json">results.json</a></td><td class="n">941 KB</td></tr>
+<tr><td><a href="bench-cur-r1/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<h3 id="bench-cur-r2"><code>bench-cur-r2</code></h3><table>
+<tr><td><a href="bench-cur-r2/results.json">results.json</a></td><td class="n">1.0 MB</td></tr>
+<tr><td><a href="bench-cur-r2/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
 </table>
 <h2 id="small-model-first-thing">On a 4B model, whatever opens the message is the task</h2>
 <p class="d">pi on gemma-4-E4B at 32K (the milk arm in this folder is an earlier build)</p>
