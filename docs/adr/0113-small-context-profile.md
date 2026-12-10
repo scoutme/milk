@@ -89,6 +89,16 @@ The profile is applied per turn in the runner (`WithContextProfile`, `WithUnavai
 
 The orientation block still led turn 1 in r3. That is why the trailing placement above exists.
 
+**Follow-up, final build** (`f5ace79`, same scenario, three reps per arm; the standard arm sets `context_profile: standard` on the same agent):
+
+| Setup | Small profile | Standard profile |
+|---|---|---|
+| `gemma-4-E4B` at 32K | 39/72, 464K tokens (an earlier build: 41/72, 388K) | 44/72, 406K |
+| `gemma-4-E4B` at 16K | 39/72, 350K | 39/72, 373K |
+| `mimo-v2.6-flash` (1M), small forced, 9 reps over three runs | $0.0119 per run, 216/216 | $0.0124, 215/216 |
+
+The profile's measured effects are a smaller first request (about 2.9K tokens against 4.5K) and, through the trailing block, the turn-1 recall in the probe above. We found no quality, token or cost benefit from the rest of it at 32K or 16K on a 4B model, or when forced on a 1M-window hosted model; none of the differences exceed the spread of three runs. The 64K default threshold therefore rests on the first-request size and the probe, not on end-to-end results. Two questions are open: whether a window where the standard prompt and tools do not fit comfortably (under 16K) shows a benefit, and whether the trailing block should also apply to the standard profile (with the standard prompt and the block first, the probe recorded 6/10).
+
 - Before the conversation starts, a small-window model gets a shorter prompt and about half the tool schemas. The cost is one `tool_search` round trip the first time it needs anything else.
 - Larger windows change only where a threshold was larger than the window could use:
   - `tool_search` engages on smaller savings under 128K;

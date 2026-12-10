@@ -507,6 +507,8 @@ The window also picks a **context profile** (ADR-0113), which shapes the first r
 
 Explicit `system_prompt_tier`, `tool_search`, `tool_search_min_savings`, `tool_search_stub_cap`, `tool_search_pin` and `tool_search_unpin` always win over the profile.
 
+Measured effect: a smaller first request (about 2.9K tokens against 4.5K for the standard profile). In our runs the profile did not improve end-to-end quality or cost on a 4B local model at 16K or 32K, or on a hosted model; if it does not help your model, set `context_profile: standard` (ADR-0113 has the numbers).
+
 Two thresholds scale with the window in every profile:
 
 | Threshold | Default | Example (32 768 tokens) |

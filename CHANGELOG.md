@@ -42,7 +42,10 @@ Everything merged since `v1.1.0` (2026-12-06).
   it, and a one-line `current_need` rule replaces the standard tier's
   mandate. The TUI and ACP sessions say so once at session start. Set
   `"context_profile": "standard"` to keep the earlier behavior; an explicit
-  `system_prompt_tier` or `tool_search*` key still wins.
+  `system_prompt_tier` or `tool_search*` key still wins. Measured effect: a
+  smaller first request (about 2.9K tokens against 4.5K). End-to-end scores on
+  a 4B model at 16K and 32K, and on a hosted model with the profile forced,
+  were not better than with the standard profile (ADR-0113).
 - **Eval scores are not comparable with earlier versions** (see below).
 
 ### Added
