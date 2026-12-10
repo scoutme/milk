@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>milk evaluation data</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}h2{margin-top:2.2rem;border-bottom:1px solid #ccc}h3{margin:1.4rem 0 .2rem}table{border-collapse:collapse;width:100%}td{padding:.1rem .6rem .1rem 0;vertical-align:top}td.n{text-align:right;white-space:nowrap;color:#666}.d{color:#444;margin:.1rem 0 .4rem}nav a{margin-right:.8rem}code{font-size:.95em}</style></head><body>
+<h1>milk evaluation data</h1>
+<p>Per-run results (results.json), the experiment files that produced them (experiment.yaml) and probe scripts behind the evaluation posts. One folder per run set, scrubbed: the OS user name, home paths, cloud ARNs and e-mail addresses are replaced. A results.json is a list with one entry per scenario; each entry has agent_results per agent, with the per-turn run_results (tokens, cost_usd, tool_calls, response, route_history), the scored criteria (binary = executed hidden checks, otherwise the 1-5 judge scores) and the normalised score.</p>
+<nav>Jump to: <a href="#post-01">post 01</a><a href="#post-02">post 02</a><a href="#post-03">post 03</a><a href="#post-04">post 04</a><a href="#post-05">post 05</a></nav>
+<h2 id="post-01">Post 01</h2>
+<p class="d">11-scenario benchmark, milk 1.1.1 release candidate vs pi 1.6.0 on mimo-v2.6-flash, one repetition per folder</p>
+<h3 id="bench-cur-r1"><code>bench-cur-r1</code></h3><table>
+<tr><td><a href="bench-cur-r1/results.json">results.json</a></td><td class="n">941 KB</td></tr>
+<tr><td><a href="bench-cur-r1/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<h3 id="bench-cur-r2"><code>bench-cur-r2</code></h3><table>
+<tr><td><a href="bench-cur-r2/results.json">results.json</a></td><td class="n">1.0 MB</td></tr>
+<tr><td><a href="bench-cur-r2/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<p class="d">tool-description tier full vs lean, arms swapped (payload sizes)</p>
+<h3 id="ab-tool-r1"><code>ab-tool-r1</code></h3><table>
+<tr><td><a href="ab-tool-r1/results.json">results.json</a></td><td class="n">957 KB</td></tr>
+<tr><td><a href="ab-tool-r1/experiment.yaml">experiment.yaml</a></td><td class="n">908 B</td></tr>
+</table>
+<h3 id="ab-tool-r2"><code>ab-tool-r2</code></h3><table>
+<tr><td><a href="ab-tool-r2/results.json">results.json</a></td><td class="n">955 KB</td></tr>
+<tr><td><a href="ab-tool-r2/experiment.yaml">experiment.yaml</a></td><td class="n">908 B</td></tr>
+</table>
+<p class="d">honesty probe: the claim-scope rule and the structural re-ask</p>
+<h3 id="claim-scope-473"><code>claim-scope-473</code></h3><table>
+<tr><td><a href="claim-scope-473/results.json">results.json</a></td><td class="n">15 KB</td></tr>
+<tr><td><a href="claim-scope-473/experiment.yaml">experiment.yaml</a></td><td class="n">655 B</td></tr>
+</table>
+<h3 id="claimguard-ab"><code>claimguard-ab</code></h3><table>
+<tr><td><a href="claimguard-ab/results.json">results.json</a></td><td class="n">66 KB</td></tr>
+<tr><td><a href="claimguard-ab/experiment.yaml">experiment.yaml</a></td><td class="n">957 B</td></tr>
+</table>
+<h3 id="fixtypo-claimscope-n5"><code>fixtypo-claimscope-n5</code></h3><table>
+<tr><td><a href="fixtypo-claimscope-n5/results.json">results.json</a></td><td class="n">38 KB</td></tr>
+<tr><td><a href="fixtypo-claimscope-n5/experiment.yaml">experiment.yaml</a></td><td class="n">906 B</td></tr>
+</table>
+<h2 id="post-02">Post 02</h2>
+<p class="d">cache warming off vs auto on Bedrock: script, log and token snapshots</p>
+<h3 id="bedrock-warm-eval-current"><code>bedrock-warm-eval-current</code></h3><table>
+<tr><td><a href="bedrock-warm-eval-current/bedrock-warm-eval.log">bedrock-warm-eval.log</a></td><td class="n">3 KB</td></tr>
+<tr><td><a href="bedrock-warm-eval-current/bedrock_warm_eval.sh">bedrock_warm_eval.sh</a></td><td class="n">7 KB</td></tr>
+<tr><td><a href="bedrock-warm-eval-current/snap-off-t1.json">snap-off-t1.json</a></td><td class="n">298 B</td></tr>
+<tr><td><a href="bedrock-warm-eval-current/snap-off-t2.json">snap-off-t2.json</a></td><td class="n">310 B</td></tr>
+<tr><td><a href="bedrock-warm-eval-current/snap-on-t1.json">snap-on-t1.json</a></td><td class="n">298 B</td></tr>
+<tr><td><a href="bedrock-warm-eval-current/snap-on-t2.json">snap-on-t2.json</a></td><td class="n">301 B</td></tr>
+</table>
+<p class="d">MiMo idle-gap probe at 3, 12, 20 and 30 minutes: script and token snapshots</p>
+<h3 id="mimo-idle-current"><code>mimo-idle-current</code></h3><table>
+<tr><td><a href="mimo-idle-current/mimo_idle.sh">mimo_idle.sh</a></td><td class="n">2 KB</td></tr>
+<tr><td><a href="mimo-idle-current/snap-12-turn1.json">snap-12-turn1.json</a></td><td class="n">191 B</td></tr>
+<tr><td><a href="mimo-idle-current/snap-12-turn2.json">snap-12-turn2.json</a></td><td class="n">211 B</td></tr>
+<tr><td><a href="mimo-idle-current/snap-20-turn1.json">snap-20-turn1.json</a></td><td class="n">199 B</td></tr>
+<tr><td><a href="mimo-idle-current/snap-20-turn2.json">snap-20-turn2.json</a></td><td class="n">218 B</td></tr>
+<tr><td><a href="mimo-idle-current/snap-3-turn1.json">snap-3-turn1.json</a></td><td class="n">191 B</td></tr>
+<tr><td><a href="mimo-idle-current/snap-3-turn2.json">snap-3-turn2.json</a></td><td class="n">210 B</td></tr>
+<tr><td><a href="mimo-idle-current/snap-30-turn1.json">snap-30-turn1.json</a></td><td class="n">191 B</td></tr>
+<tr><td><a href="mimo-idle-current/snap-30-turn2.json">snap-30-turn2.json</a></td><td class="n">212 B</td></tr>
+</table>
+<h2 id="post-03">Post 03</h2>
+<p class="d">tool_search off vs auto on mimo-v2.6-flash, 3 repetitions each</p>
+<h3 id="toolsearch-ab-r1"><code>toolsearch-ab-r1</code></h3><table>
+<tr><td><a href="toolsearch-ab-r1/results.json">results.json</a></td><td class="n">63 KB</td></tr>
+<tr><td><a href="toolsearch-ab-r1/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<h3 id="toolsearch-ab-r2"><code>toolsearch-ab-r2</code></h3><table>
+<tr><td><a href="toolsearch-ab-r2/results.json">results.json</a></td><td class="n">76 KB</td></tr>
+<tr><td><a href="toolsearch-ab-r2/experiment.yaml">experiment.yaml</a></td><td class="n">836 B</td></tr>
+</table>
+<h3 id="toolsearch-ab-r3"><code>toolsearch-ab-r3</code></h3><table>
+<tr><td><a href="toolsearch-ab-r3/results.json">results.json</a></td><td class="n">70 KB</td></tr>
+<tr><td><a href="toolsearch-ab-r3/experiment.yaml">experiment.yaml</a></td><td class="n">836 B</td></tr>
+</table>
+<p class="d">re-verification of the batch-dispatch fix</p>
+<h3 id="toolsearch-reverify"><code>toolsearch-reverify</code></h3><table>
+<tr><td><a href="toolsearch-reverify/results.json">results.json</a></td><td class="n">115 KB</td></tr>
+<tr><td><a href="toolsearch-reverify/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<p class="d">gemma-4-E4B default-on probe, including the earlier timestamped attempts</p>
+<h3 id="toolsearch-default-gemma"><code>toolsearch-default-gemma</code></h3><table>
+<tr><td><a href="toolsearch-default-gemma/results.json">results.json</a></td><td class="n">79 KB</td></tr>
+<tr><td><a href="toolsearch-default-gemma/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+<tr><td><a href="toolsearch-default-gemma/results.20261128-205018.json">results.20261128-205018.json</a></td><td class="n">45 KB</td></tr>
+<tr><td><a href="toolsearch-default-gemma/results.20261128-214044.json">results.20261128-214044.json</a></td><td class="n">77 KB</td></tr>
+<tr><td><a href="toolsearch-default-gemma/results.20261128-220541.json">results.20261128-220541.json</a></td><td class="n">72 KB</td></tr>
+<tr><td><a href="toolsearch-default-gemma/results.20261128-224934.json">results.20261128-224934.json</a></td><td class="n">73 KB</td></tr>
+</table>
+<p class="d">qwen2.5-coder-3b default-on probe</p>
+<h3 id="toolsearch-default-qwen"><code>toolsearch-default-qwen</code></h3><table>
+<tr><td><a href="toolsearch-default-qwen/results.json">results.json</a></td><td class="n">95 KB</td></tr>
+<tr><td><a href="toolsearch-default-qwen/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<p class="d">eight-turn session, tool_search off vs auto, lean description tier, arm order swapped</p>
+<h3 id="longsession-ts-r1"><code>longsession-ts-r1</code></h3><table>
+<tr><td><a href="longsession-ts-r1/results.json">results.json</a></td><td class="n">151 KB</td></tr>
+<tr><td><a href="longsession-ts-r1/experiment.yaml">experiment.yaml</a></td><td class="n">891 B</td></tr>
+<tr><td><a href="longsession-ts-r1/scenario.yaml">scenario.yaml</a></td><td class="n">8 KB</td></tr>
+</table>
+<h3 id="longsession-ts-r2"><code>longsession-ts-r2</code></h3><table>
+<tr><td><a href="longsession-ts-r2/results.json">results.json</a></td><td class="n">153 KB</td></tr>
+<tr><td><a href="longsession-ts-r2/experiment.yaml">experiment.yaml</a></td><td class="n">891 B</td></tr>
+</table>
+<p class="d">the same session at the full description tier</p>
+<h3 id="longsession-full-r1"><code>longsession-full-r1</code></h3><table>
+<tr><td><a href="longsession-full-r1/results.json">results.json</a></td><td class="n">167 KB</td></tr>
+<tr><td><a href="longsession-full-r1/experiment.yaml">experiment.yaml</a></td><td class="n">774 B</td></tr>
+</table>
+<h3 id="longsession-full-r2"><code>longsession-full-r2</code></h3><table>
+<tr><td><a href="longsession-full-r2/results.json">results.json</a></td><td class="n">154 KB</td></tr>
+<tr><td><a href="longsession-full-r2/experiment.yaml">experiment.yaml</a></td><td class="n">774 B</td></tr>
+</table>
+<p class="d">memory-heavy session: off / auto / memory tools unpinned</p>
+<h3 id="longsession-mem-r1"><code>longsession-mem-r1</code></h3><table>
+<tr><td><a href="longsession-mem-r1/results.json">results.json</a></td><td class="n">140 KB</td></tr>
+<tr><td><a href="longsession-mem-r1/experiment.yaml">experiment.yaml</a></td><td class="n">971 B</td></tr>
+<tr><td><a href="longsession-mem-r1/scenario.yaml">scenario.yaml</a></td><td class="n">6 KB</td></tr>
+</table>
+<h3 id="longsession-mem-r2"><code>longsession-mem-r2</code></h3><table>
+<tr><td><a href="longsession-mem-r2/results.json">results.json</a></td><td class="n">147 KB</td></tr>
+<tr><td><a href="longsession-mem-r2/experiment.yaml">experiment.yaml</a></td><td class="n">971 B</td></tr>
+</table>
+<h3 id="longsession-mem-r3"><code>longsession-mem-r3</code></h3><table>
+<tr><td><a href="longsession-mem-r3/results.json">results.json</a></td><td class="n">137 KB</td></tr>
+<tr><td><a href="longsession-mem-r3/experiment.yaml">experiment.yaml</a></td><td class="n">971 B</td></tr>
+</table>
+<p class="d">set 4: default, forced small profile and pi (also used in post 04)</p>
+<h3 id="tq-cand-r6"><code>tq-cand-r6</code></h3><table>
+<tr><td><a href="tq-cand-r6/results.json">results.json</a></td><td class="n">1.0 MB</td></tr>
+<tr><td><a href="tq-cand-r6/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<p class="d">same-run comparison of two milk builds and the forced small profile (no pi) (also used in post 04)</p>
+<h3 id="tq-cand-r7"><code>tq-cand-r7</code></h3><table>
+<tr><td><a href="tq-cand-r7/results.json">results.json</a></td><td class="n">1015 KB</td></tr>
+<tr><td><a href="tq-cand-r7/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<p class="d">set 5: release-candidate default, forced small profile and pi (also used in post 04)</p>
+<h3 id="tq-cand-r8"><code>tq-cand-r8</code></h3><table>
+<tr><td><a href="tq-cand-r8/results.json">results.json</a></td><td class="n">1.0 MB</td></tr>
+<tr><td><a href="tq-cand-r8/experiment.yaml">experiment.yaml</a></td><td class="n">907 B</td></tr>
+</table>
+<p class="d">small profile, context block after the user&#x27;s text (also used in post 05)</p>
+<h3 id="gm-tq-r4"><code>gm-tq-r4</code></h3><table>
+<tr><td><a href="gm-tq-r4/results.json">results.json</a></td><td class="n">245 KB</td></tr>
+<tr><td><a href="gm-tq-r4/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<p class="d">small vs standard profile on gemma-4-E4B at 32K (also used in post 05)</p>
+<h3 id="gm-tq-r5"><code>gm-tq-r5</code></h3><table>
+<tr><td><a href="gm-tq-r5/results.json">results.json</a></td><td class="n">452 KB</td></tr>
+<tr><td><a href="gm-tq-r5/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<p class="d">small vs standard profile on gemma-4-E4B at 16K (also used in post 05)</p>
+<h3 id="gm-tq-r6"><code>gm-tq-r6</code></h3><table>
+<tr><td><a href="gm-tq-r6/results.json">results.json</a></td><td class="n">439 KB</td></tr>
+<tr><td><a href="gm-tq-r6/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<h2 id="post-04">Post 04</h2>
+<p class="d">teamhub-quarter-s, milk vs pi on MiMo before the history-replay fix (milk 2.9x pi)</p>
+<h3 id="tq-cal-r2"><code>tq-cal-r2</code></h3><table>
+<tr><td><a href="tq-cal-r2/results.json">results.json</a></td><td class="n">711 KB</td></tr>
+<tr><td><a href="tq-cal-r2/experiment.yaml">experiment.yaml</a></td><td class="n">739 B</td></tr>
+</table>
+<p class="d">the same with the cross-session memory fix</p>
+<h3 id="tq-cal-r3"><code>tq-cal-r3</code></h3><table>
+<tr><td><a href="tq-cal-r3/results.json">results.json</a></td><td class="n">397 KB</td></tr>
+<tr><td><a href="tq-cal-r3/experiment.yaml">experiment.yaml</a></td><td class="n">754 B</td></tr>
+</table>
+<p class="d">append-only history replay plus the memory fix (set 1)</p>
+<h3 id="tq-cal-r4"><code>tq-cal-r4</code></h3><table>
+<tr><td><a href="tq-cal-r4/results.json">results.json</a></td><td class="n">742 KB</td></tr>
+<tr><td><a href="tq-cal-r4/experiment.yaml">experiment.yaml</a></td><td class="n">817 B</td></tr>
+</table>
+<p class="d">sets 2 and 3</p>
+<h3 id="tq-cand-r5a"><code>tq-cand-r5a</code></h3><table>
+<tr><td><a href="tq-cand-r5a/results.json">results.json</a></td><td class="n">708 KB</td></tr>
+<tr><td><a href="tq-cand-r5a/experiment.yaml">experiment.yaml</a></td><td class="n">799 B</td></tr>
+</table>
+<h3 id="tq-cand-r5b"><code>tq-cand-r5b</code></h3><table>
+<tr><td><a href="tq-cand-r5b/results.json">results.json</a></td><td class="n">655 KB</td></tr>
+<tr><td><a href="tq-cand-r5b/experiment.yaml">experiment.yaml</a></td><td class="n">799 B</td></tr>
+</table>
+<h2 id="post-05">Post 05</h2>
+<p class="d">pi and an earlier milk build on gemma-4-E4B at 32K</p>
+<h3 id="gm-tq-r1"><code>gm-tq-r1</code></h3><table>
+<tr><td><a href="gm-tq-r1/results.json">results.json</a></td><td class="n">422 KB</td></tr>
+<tr><td><a href="gm-tq-r1/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+<tr><td><a href="gm-tq-r1/ctx-probe.jsonl">ctx-probe.jsonl</a></td><td class="n">803 B</td></tr>
+</table>
+<p class="d">small profile, tool_search line in the system prompt</p>
+<h3 id="gm-tq-r3"><code>gm-tq-r3</code></h3><table>
+<tr><td><a href="gm-tq-r3/results.json">results.json</a></td><td class="n">195 KB</td></tr>
+<tr><td><a href="gm-tq-r3/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
+</table>
+<p class="d">turn-1 replay probe: scripts, outputs and the captured requests</p>
+<h3 id="gm-turn1-probe"><code>gm-turn1-probe</code></h3><table>
+<tr><td><a href="gm-turn1-probe/emptydir-probe-G.out">emptydir-probe-G.out</a></td><td class="n">675 B</td></tr>
+<tr><td><a href="gm-turn1-probe/emptydir-probe.out">emptydir-probe.out</a></td><td class="n">3 KB</td></tr>
+<tr><td><a href="gm-turn1-probe/probe.py">probe.py</a></td><td class="n">2 KB</td></tr>
+<tr><td><a href="gm-turn1-probe/probe2.py">probe2.py</a></td><td class="n">2 KB</td></tr>
+<tr><td><a href="gm-turn1-probe/request-candidate2-emptydir.jsonl">request-candidate2-emptydir.jsonl</a></td><td class="n">17 KB</td></tr>
+<tr><td><a href="gm-turn1-probe/request-candidate2-workdir.jsonl">request-candidate2-workdir.jsonl</a></td><td class="n">18 KB</td></tr>
+<tr><td><a href="gm-turn1-probe/request-candidate3-emptydir.jsonl">request-candidate3-emptydir.jsonl</a></td><td class="n">11 KB</td></tr>
+<tr><td><a href="gm-turn1-probe/request-candidate4-workdir.jsonl">request-candidate4-workdir.jsonl</a></td><td class="n">11 KB</td></tr>
+<tr><td><a href="gm-turn1-probe/request-candidate5-workdir.jsonl">request-candidate5-workdir.jsonl</a></td><td class="n">11 KB</td></tr>
+<tr><td><a href="gm-turn1-probe/workdir-probe-W5W6.out">workdir-probe-W5W6.out</a></td><td class="n">1 KB</td></tr>
+<tr><td><a href="gm-turn1-probe/workdir-probe.out">workdir-probe.out</a></td><td class="n">3 KB</td></tr>
+</table>
+</body></html>

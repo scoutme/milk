@@ -26,13 +26,17 @@ hero/marketing markup, kept separate from the technical docs on purpose.
 ## Evaluation data
 
 `docs/eval-data/` holds the scrubbed per-run results behind the evaluation
-posts (one folder per run set, indexed by `README.txt`). It is not in the
-nav and nothing in the docs links to it: `mkdocs build` copies every non-Markdown
-file under `docs_dir`, so it is published at `/eval-data/` and `task site:deploy`
-uploads it with the rest of `website/site/`. It is not embedded in the binary
-(`docs/embed.go` lists its files explicitly).
+posts, one folder per run set. The host serves static files and has no
+directory listings, so `docs/eval-data/index.html` is the entry point: it lists
+every file with a direct link, grouped by post, and the posts link to its
+anchors (`/eval-data/#<folder>`). It is not in the nav. `mkdocs build` copies
+every non-Markdown file under `docs_dir`, so the folder is published at
+`/eval-data/` and `task site:deploy` uploads it with the rest of
+`website/site/`. It is not embedded in the binary (`docs/embed.go` lists its
+files explicitly).
 
 To add a run set: scrub it (OS user name, home paths, cloud ARNs and e-mail
-addresses must not appear), copy its folder under `docs/eval-data/`, add a line
-to `docs/eval-data/README.txt`, and keep Markdown out of the folder, because a
-`.md` file would become a site page.
+addresses must not appear), copy its folder under `docs/eval-data/`, add it to
+`docs/eval-data/sets.json` (folders, posts, one-line description), run
+`task site:eval-index`, and keep Markdown out of the folder, because a `.md`
+file would become a site page. The generator fails if a folder has no entry.

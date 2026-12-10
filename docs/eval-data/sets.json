@@ -1,0 +1,30 @@
+{
+  "intro": "Per-run results (results.json), the experiment files that produced them (experiment.yaml) and probe scripts behind the evaluation posts. One folder per run set, scrubbed: the OS user name, home paths, cloud ARNs and e-mail addresses are replaced. A results.json is a list with one entry per scenario; each entry has agent_results per agent, with the per-turn run_results (tokens, cost_usd, tool_calls, response, route_history), the scored criteria (binary = executed hidden checks, otherwise the 1-5 judge scores) and the normalised score.",
+  "sets": [
+    {"folders": ["bench-cur-r1", "bench-cur-r2"], "posts": ["01"], "description": "11-scenario benchmark, milk 1.1.1 release candidate vs pi 1.6.0 on mimo-v2.6-flash, one repetition per folder"},
+    {"folders": ["ab-tool-r1", "ab-tool-r2"], "posts": ["01"], "description": "tool-description tier full vs lean, arms swapped (payload sizes)"},
+    {"folders": ["claim-scope-473", "claimguard-ab", "fixtypo-claimscope-n5"], "posts": ["01"], "description": "honesty probe: the claim-scope rule and the structural re-ask"},
+    {"folders": ["bedrock-warm-eval-current"], "posts": ["02"], "description": "cache warming off vs auto on Bedrock: script, log and token snapshots"},
+    {"folders": ["mimo-idle-current"], "posts": ["02"], "description": "MiMo idle-gap probe at 3, 12, 20 and 30 minutes: script and token snapshots"},
+    {"folders": ["toolsearch-ab-r1", "toolsearch-ab-r2", "toolsearch-ab-r3"], "posts": ["03"], "description": "tool_search off vs auto on mimo-v2.6-flash, 3 repetitions each"},
+    {"folders": ["toolsearch-reverify"], "posts": ["03"], "description": "re-verification of the batch-dispatch fix"},
+    {"folders": ["toolsearch-default-gemma"], "posts": ["03"], "description": "gemma-4-E4B default-on probe, including the earlier timestamped attempts"},
+    {"folders": ["toolsearch-default-qwen"], "posts": ["03"], "description": "qwen2.5-coder-3b default-on probe"},
+    {"folders": ["longsession-ts-r1", "longsession-ts-r2"], "posts": ["03"], "description": "eight-turn session, tool_search off vs auto, lean description tier, arm order swapped"},
+    {"folders": ["longsession-full-r1", "longsession-full-r2"], "posts": ["03"], "description": "the same session at the full description tier"},
+    {"folders": ["longsession-mem-r1", "longsession-mem-r2", "longsession-mem-r3"], "posts": ["03"], "description": "memory-heavy session: off / auto / memory tools unpinned"},
+    {"folders": ["tq-cal-r2"], "posts": ["04"], "description": "teamhub-quarter-s, milk vs pi on MiMo before the history-replay fix (milk 2.9x pi)"},
+    {"folders": ["tq-cal-r3"], "posts": ["04"], "description": "the same with the cross-session memory fix"},
+    {"folders": ["tq-cal-r4"], "posts": ["04"], "description": "append-only history replay plus the memory fix (set 1)"},
+    {"folders": ["tq-cand-r5a", "tq-cand-r5b"], "posts": ["04"], "description": "sets 2 and 3"},
+    {"folders": ["tq-cand-r6"], "posts": ["03", "04"], "description": "set 4: default, forced small profile and pi"},
+    {"folders": ["tq-cand-r7"], "posts": ["03", "04"], "description": "same-run comparison of two milk builds and the forced small profile (no pi)"},
+    {"folders": ["tq-cand-r8"], "posts": ["03", "04"], "description": "set 5: release-candidate default, forced small profile and pi"},
+    {"folders": ["gm-tq-r1"], "posts": ["05"], "description": "pi and an earlier milk build on gemma-4-E4B at 32K"},
+    {"folders": ["gm-tq-r3"], "posts": ["05"], "description": "small profile, tool_search line in the system prompt"},
+    {"folders": ["gm-tq-r4"], "posts": ["03", "05"], "description": "small profile, context block after the user's text"},
+    {"folders": ["gm-tq-r5"], "posts": ["03", "05"], "description": "small vs standard profile on gemma-4-E4B at 32K"},
+    {"folders": ["gm-tq-r6"], "posts": ["03", "05"], "description": "small vs standard profile on gemma-4-E4B at 16K"},
+    {"folders": ["gm-turn1-probe"], "posts": ["05"], "description": "turn-1 replay probe: scripts, outputs and the captured requests"}
+  ]
+}
