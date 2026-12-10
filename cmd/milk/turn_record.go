@@ -136,7 +136,7 @@ func recordInterruptedTurn(sess *session.Session, agent session.Agent, agentName
 	if errors.Is(err, context.Canceled) {
 		cause = "interrupted by the user"
 	}
-	recordUserTurn(sess, agent, agentName, userContent, nNotices)
+	recordUserTurn(sess, agent, agentName, userContent, res.Sent, nNotices)
 	sess.AddTurn(session.Turn{Role: session.RoleAssistant, Agent: agent, AgentName: agentName,
 		Content: "Turn " + cause + " before finishing. Its effects are still in place (edited files, spawned jobs): check the current state and continue from it rather than starting over. " +
 			silentTurnContent(res, false),
@@ -159,9 +159,11 @@ func pendingEventsBlock(sess *session.Session) (string, int) {
 // model saw those lines at their boundary; this is the store catching up at
 // turn end, before this turn's assistant record. Pending lines left by a
 // turn that never reached its own record (interrupted-read-only) ride the
-// next one, rather than being dropped.
-func recordUserTurn(sess *session.Session, agent session.Agent, agentName, content string, nNotices int) {
-	sess.AddTurn(session.Turn{Role: session.RoleUser, Agent: agent, AgentName: agentName, Content: content})
+// next one, rather than being dropped. sent is the user message exactly as
+// the agent sent it ("" when unknown), replayed verbatim to that agent so its
+// next request extends this one (ADR-0112).
+func recordUserTurn(sess *session.Session, agent session.Agent, agentName, content, sent string, nNotices int) {
+	sess.AddTurn(session.Turn{Role: session.RoleUser, Agent: agent, AgentName: agentName, Content: content, Sent: sent})
 	for _, text := range sess.SteeredPending {
 		sess.AddTurn(session.Turn{Role: session.RoleUser, Agent: agent, AgentName: agentName, Content: text})
 	}

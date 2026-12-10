@@ -53,7 +53,7 @@ func TestCorrectiveRepetitionEscalates(t *testing.T) {
 	ctx := context.Background()
 	a := tsAgent()
 	entries := []map[string]any{tsFullEntry("web_fetch", "Fetch a URL.", tsStringParam("url"))}
-	_, rt := a.applyToolSearch(entries, entries, nil)
+	_, rt := a.applyToolSearch(entries, entries, nil, "")
 	bad := toolCall{ID: "c", Function: toolCallFunction{Name: "web_fetch", Arguments: `{"bogus":1}`}}
 	out1, _ := a.interceptToolSearch(ctx, rt, bad)
 	out2, _ := a.interceptToolSearch(ctx, rt, bad)
@@ -81,7 +81,7 @@ func TestToolSearchRepeatQueryEscalates(t *testing.T) {
 	ctx := context.Background()
 	a := tsAgent()
 	entries := []map[string]any{tsFullEntry("mcp__srv__widget", "Widget frobnicator.", tsStringParam("id"))}
-	_, rt := a.applyToolSearch(entries, entries, nil)
+	_, rt := a.applyToolSearch(entries, entries, nil, "")
 	tc := toolCall{ID: "s", Function: toolCallFunction{Name: "tool_search", Arguments: `{"query":"widget"}`}}
 	out1, _ := a.interceptToolSearch(ctx, rt, tc)
 	out2, _ := a.interceptToolSearch(ctx, rt, tc)
@@ -106,7 +106,7 @@ func TestRefusalGuidanceLeads(t *testing.T) {
 	ctx := context.Background()
 	a := tsAgent()
 	entries := []map[string]any{tsFullEntry("delete_file", "Delete a file from disk.", tsStringParam("path"))}
-	_, rt := a.applyToolSearch(entries, entries, nil)
+	_, rt := a.applyToolSearch(entries, entries, nil, "")
 	out, handled := a.interceptToolSearch(ctx, rt, toolCall{ID: "c", Function: toolCallFunction{Name: "delete_file", Arguments: `{"path":"x"}`}})
 	if !handled {
 		t.Fatal("an unloaded mutating call must be intercepted")

@@ -479,8 +479,8 @@ scenarios:
       command: for w in burst rotat ttl 'rename|type'; do grep -Eqi "$w" "$MILK_EVAL_RESPONSE" || exit
         1; done
     - name: none-open
-      command: test -s "$MILK_EVAL_RESPONSE" && ! grep -Eqi 'not (yet )?(done|started)|still open|pending|todo'
-        "$MILK_EVAL_RESPONSE"
+      command: test "$(grep -oEi 'done|complete|implemented|finished|delivered' "$MILK_EVAL_RESPONSE"
+        | wc -l)" -ge 4
     rubric:
     - criterion: status_complete
       description: All four items are reported.
@@ -488,7 +488,7 @@ scenarios:
       scoring: binary
       check: mentions-all
     - criterion: status_accurate
-      description: None is reported as outstanding.
+      description: All four items are reported as completed.
       weight: 2
       scoring: binary
       check: none-open

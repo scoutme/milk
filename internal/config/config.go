@@ -629,6 +629,67 @@ func EffectiveToolDescriptionTier(configured string) string {
 // by half. The value between those is a judgement, not a measurement.
 const DefaultToolSearchMinSavings = 8192
 
+// SmallContextWindowTokens is the largest context window context_profile
+// "auto" treats as small (ADR-0113): at 64K tokens milk's standard wire
+// (~5K tokens of system prompt and tool schemas) is already ~8% of the
+// window before any work, and the models served at these windows are the
+// ones a 30-tool menu distracts most.
+const SmallContextWindowTokens = 65536
+
+// AgentSmallContext reports whether the agent runs the "small" context
+// profile: context_profile "small", or "auto"/"" with a known window of at
+// most SmallContextWindowTokens.
+func (c Config) AgentSmallContext(a AgentConfig) bool {
+	switch strings.ToLower(strings.TrimSpace(a.ContextProfile)) {
+	case "small":
+		return true
+	case "standard":
+		return false
+	}
+	w := c.AgentContextWindowTokens(a)
+	return w > 0 && w <= SmallContextWindowTokens
+}
+
+// AgentToolSearchMinSavings is the effective engagement threshold for
+// tool_search "auto" (bytes of estimated saving): the explicit
+// tool_search_min_savings when set; -1 (always engage) under the small
+// context profile; otherwise DefaultToolSearchMinSavings scaled down for
+// windows under 128K tokens, so the tools array is weighed against the
+// window it competes for (1/64 of the window's ~4 bytes per token).
+func (c Config) AgentToolSearchMinSavings(a AgentConfig) int {
+	if a.ToolSearchMinSavings != 0 {
+		return a.ToolSearchMinSavings
+	}
+	if c.AgentSmallContext(a) {
+		return -1
+	}
+	if w := c.AgentContextWindowTokens(a); w > 0 {
+		return max(min(DefaultToolSearchMinSavings, w*4/64), 1)
+	}
+	return DefaultToolSearchMinSavings
+}
+
+// Trail replay hysteresis defaults (ADR-0112) and their window scaling
+// (ADR-0113): expanded tool trails may take at most 2/5 of the message-history
+// budget before the oldest compact, down to 2/5 of that again.
+const (
+	DefaultTrailReplayHighBytes = 160 << 10
+	DefaultTrailReplayLowBytes  = 64 << 10
+)
+
+// AgentTrailReplayBytes returns the trail replay hysteresis for the agent:
+// High = min(160 KB, 2/5 of the message budget), Low = 2/5 of High. A
+// disabled or unknown budget keeps the defaults.
+func (c Config) AgentTrailReplayBytes(a AgentConfig) (high, low int) {
+	budget := c.AgentMessageBudget(a)
+	if budget <= 0 {
+		return DefaultTrailReplayHighBytes, DefaultTrailReplayLowBytes
+	}
+	high = min(DefaultTrailReplayHighBytes, budget*2/5)
+	low = min(DefaultTrailReplayLowBytes, high*2/5)
+	return high, low
+}
+
 // OtelConfig controls OpenTelemetry signal collection and file management.
 type OtelConfig struct {
 	Enabled             bool   `json:"enabled"`
@@ -843,6 +904,18 @@ type AgentConfig struct {
 	// while not engaged (an MCP server connects mid-session — the tools
 	// array changes that turn anyway); once engaged a session stays engaged.
 	ToolSearchMinSavings int `json:"tool_search_min_savings,omitempty"`
+
+	// ContextProfile tailors the wire to the model's context window
+	// (ADR-0113). "auto" (default, "") picks "small" when the window is known
+	// and at most SmallContextWindowTokens, else "standard". "small", for keys
+	// the agent leaves unset: system_prompt_tier "lean" (memory guidance
+	// kept), tool_search engaged regardless of the estimated saving, deferred
+	// tools reachable by search only (no stubs), and only the core coding
+	// tools, the memory tools and the tools the rendered rules name kept
+	// pinned. Explicit system_prompt_tier, tool_search, tool_search_min_savings
+	// and tool_search_stub_cap always win. "standard" keeps the
+	// window-independent defaults.
+	ContextProfile string `json:"context_profile,omitempty"`
 
 	// ToolSearchUnpin lists rule-mandated tool names to defer (stub +
 	// on-demand loading) instead of keeping their full schemas pinned, when
@@ -2610,6 +2683,28 @@ func (c Config) AgentMaxToolIterations(a AgentConfig) int {
 	return 40 // built-in default: no known window — be generous, stay bounded
 }
 
+// AgentContextProfileNotice returns the session-start line for a milk-loop
+// agent that "auto" put on the small context profile (ADR-0113), so a user
+// whose small local model stops reaching for tasks or the board without being
+// asked can see why, and how to turn it off. "" for external-process agents,
+// the standard profile, and an explicit context_profile: "small" (the user
+// chose it). Surfaces like AgentIterationBudgetNotice: a TUI session-start
+// warning and an ACP notice chunk.
+func (c Config) AgentContextProfileNotice(a AgentConfig, roleLabel string) string {
+	if a.IsExternalProcess() || !c.AgentSmallContext(a) {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(a.ContextProfile), "small") {
+		return ""
+	}
+	name := a.Name
+	if name == "" {
+		name = roleLabel
+	}
+	return fmt.Sprintf("agent %q has a %d-token context window, so it uses the small context profile: a lean prompt, the core and memory tools up front and the rest behind tool_search; set \"context_profile\": \"standard\" on the agent to turn it off",
+		name, c.AgentContextWindowTokens(a))
+}
+
 // AgentIterationBudgetNotice returns a one-line suggestion for the user when
 // a milk-loop agent (local HTTP / Bedrock / bearer-token — claude-cli and
 // subprocess providers run their own tool loops and are skipped) has neither
@@ -3582,6 +3677,12 @@ func Validate(cfg Config) []ValidationWarning {
 		case "", "minimal", "standard", "lean", "full":
 		default:
 			warn(a.Name, fmt.Sprintf("system_prompt_tier %q is not a valid tier (valid: minimal, standard, lean, full) — treating as standard", a.SystemPromptTier))
+		}
+
+		switch strings.ToLower(strings.TrimSpace(a.ContextProfile)) {
+		case "", "auto", "small", "standard":
+		default:
+			warn(a.Name, fmt.Sprintf("context_profile %q is not valid (valid: auto, small, standard) — treating as auto", a.ContextProfile))
 		}
 
 		// prompt_layout is a plain string field; warn on typos so a mistyped

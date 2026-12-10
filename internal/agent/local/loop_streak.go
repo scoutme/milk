@@ -130,6 +130,20 @@ You MUST completely replan before continuing:
 Do NOT continue the same line of reasoning or reuse the same wording.
 </system-reminder>`
 
+// stripEscalateHint drops the "call escalate(reason)" point from a recovery
+// reminder, for turns where escalate is not on the tool list.
+func stripEscalateHint(text string) string {
+	lines := strings.Split(text, "\n")
+	out := lines[:0]
+	for _, l := range lines {
+		if strings.Contains(l, "call escalate(") {
+			continue
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\n")
+}
+
 // stepKeyFromIteration computes a deterministic key for the current tool-call
 // iteration. It prefers the reasoning content hash (the strongest loop signal
 // for reasoning models like mimo-v2.5); falls back to a tool-call signature.

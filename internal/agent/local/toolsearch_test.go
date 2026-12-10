@@ -195,7 +195,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 		tsFullEntry("agent_helper", "A helpful peer agent.", nil),
 	}
 	a := tsAgent()
-	wire, rt := a.applyToolSearch(entries, entries, nil)
+	wire, rt := a.applyToolSearch(entries, entries, nil, "")
 	got := tsWireNames(wire)
 	want := []string{"bash", "tool_search", "agent_helper", "mcp__alpha__a", "mcp__zeta__z"}
 	if !reflect.DeepEqual(got, want) {
@@ -206,7 +206,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 	}
 	// Deterministic: a second assembly produces byte-identical wire JSON.
 	a2 := tsAgent()
-	wire2, _ := a2.applyToolSearch(entries, entries, nil)
+	wire2, _ := a2.applyToolSearch(entries, entries, nil, "")
 	j1, _ := json.Marshal(wire)
 	j2, _ := json.Marshal(wire2)
 	if string(j1) != string(j2) {
@@ -215,7 +215,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 
 	// Cap: only the first stub-cap (name-sorted) deferred tools are stubbed.
 	ac := &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearchStubCap: 1, toolSearch: newToolSearchStore()}
-	wirec, rtc := ac.applyToolSearch(entries, entries, nil)
+	wirec, rtc := ac.applyToolSearch(entries, entries, nil, "")
 	if got := tsWireNames(wirec); !reflect.DeepEqual(got, []string{"bash", "tool_search", "agent_helper"}) {
 		t.Fatalf("stub cap 1 wire = %v", got)
 	}
@@ -228,7 +228,7 @@ func TestToolSearchStubOrderCapAndNegativeCap(t *testing.T) {
 
 	// Negative cap: no stubs at all, everything stays discoverable.
 	an := &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearchStubCap: -1, toolSearch: newToolSearchStore()}
-	wiren, rtn := an.applyToolSearch(entries, entries, nil)
+	wiren, rtn := an.applyToolSearch(entries, entries, nil, "")
 	if got := tsWireNames(wiren); !reflect.DeepEqual(got, []string{"bash", "tool_search"}) {
 		t.Fatalf("negative cap must leave no stubs, got %v", got)
 	}
@@ -330,7 +330,7 @@ func TestToolSearchInterceptMatrix(t *testing.T) {
 			tsFullEntry("mcp__s2__gadget", "Gadget inspection helper.", tsStringParam("id")),
 		}
 		a := tsAgent()
-		_, rt := a.applyToolSearch(entries, entries, nil)
+		_, rt := a.applyToolSearch(entries, entries, nil, "")
 		return a, rt
 	}
 	ctx := context.Background()
@@ -411,7 +411,7 @@ func TestToolSearchInterceptMatrix(t *testing.T) {
 		big = append(big, tsFullEntry(fmt.Sprintf("mcp__srv__widget%02d", i), "Frobnicates widgets on the frob service.", tsStringParam("id")))
 	}
 	a4 := tsAgent()
-	_, rt4 := a4.applyToolSearch(big, big, nil)
+	_, rt4 := a4.applyToolSearch(big, big, nil, "")
 	got := tsToolResultText(t, a4.runToolSearch(ctx, rt4, `{"query":"widget"}`))
 	// Contains, not HasPrefix: these three repeat the same query on
 	// purpose (limit handling), and the repeat-escalation note prepends
@@ -534,7 +534,7 @@ func TestToolSearchWireCeiling(t *testing.T) {
 
 	fullWire := applyToolDescDiet(fixture, "")
 	a := tsAgent()
-	autoWire, rt := a.applyToolSearch(fullWire, fixture, nil)
+	autoWire, rt := a.applyToolSearch(fullWire, fixture, nil, "")
 	if rt == nil {
 		t.Fatal("fixture must produce deferred tools")
 	}
@@ -552,7 +552,7 @@ func TestToolSearchWireCeiling(t *testing.T) {
 	// regression that flips the sign is visible.
 	fullLean := applyToolDescDiet(fixture, "lean")
 	alean := tsAgent()
-	autoLean, _ := alean.applyToolSearch(fullLean, fixture, nil)
+	autoLean, _ := alean.applyToolSearch(fullLean, fixture, nil, "")
 	fullLeanBytes := tsWireBytes(t, fullLean)
 	autoLeanBytes := tsWireBytes(t, autoLean)
 	t.Logf("lean tier: full=%d B auto=%d B (%.0f%%)", fullLeanBytes, autoLeanBytes, 100*float64(autoLeanBytes)/float64(fullLeanBytes))
@@ -573,7 +573,7 @@ func TestToolSearchOffPathUnchanged(t *testing.T) {
 	// TestToolSearchDefaultModeIsAuto.)
 	for _, mode := range []string{"off", "OFF", "aut"} {
 		a := &Agent{toolSearchMode: mode, toolSearch: newToolSearchStore()}
-		out, rt := a.applyToolSearch(entries, entries, nil)
+		out, rt := a.applyToolSearch(entries, entries, nil, "")
 		if rt != nil {
 			t.Fatalf("mode %q: runtime must be nil", mode)
 		}
@@ -603,7 +603,7 @@ func TestToolSearchOffPathUnchanged(t *testing.T) {
 			spb := a.newSystemPromptBuilder(context.Background(), sess, entries)
 			got := spb.render(contextreduce.LevelNone, contextreduce.DefaultPolicy())
 			owned := a.ownsConversationFromStart(sess)
-			want := buildSystemPromptOpts(sess.CWD, a.selfName, role.esc, role.workflow, tier, false, 0, owned)
+			want := buildSystemPromptOpts(sess.CWD, a.selfName, role.esc, role.workflow, tier, false, 0, owned, false)
 			if got != want {
 				t.Errorf("%s/%s: mode-off system prompt diverged from the baseline\n got: %.200q\nwant: %.200q", role.name, tier, got, want)
 			}
@@ -642,7 +642,7 @@ func TestToolSearchDefaultModeIsAuto(t *testing.T) {
 		tsFullEntry("mcp__srv__thing", "A deferred tool.", nil),
 	}
 	a := &Agent{toolSearch: newToolSearchStore(), toolSearchMinSavings: -1} // mode omitted (threshold is covered separately)
-	out, rt := a.applyToolSearch(entries, entries, nil)
+	out, rt := a.applyToolSearch(entries, entries, nil, "")
 	if rt == nil {
 		t.Fatal("omitted tool_search mode must default to auto (runtime non-nil)")
 	}
@@ -686,7 +686,7 @@ func tsBulk(n, descLen int) []map[string]any {
 func TestToolSearchThreshold_SmallSavingsLeavesWireUntouched(t *testing.T) {
 	entries := tsBulk(3, 200) // a few small deferred tools: nowhere near 8 KB
 	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
-	out, rt := a.applyToolSearch(entries, entries, nil)
+	out, rt := a.applyToolSearch(entries, entries, nil, "")
 	if rt != nil {
 		t.Fatal("below the threshold the runtime must be nil (wire identical to off)")
 	}
@@ -698,7 +698,7 @@ func TestToolSearchThreshold_SmallSavingsLeavesWireUntouched(t *testing.T) {
 func TestToolSearchThreshold_LargeSavingsEngages(t *testing.T) {
 	entries := tsBulk(60, 600) // dozens of fat tools: well above 8 KB
 	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
-	out, rt := a.applyToolSearch(entries, entries, nil)
+	out, rt := a.applyToolSearch(entries, entries, nil, "")
 	if rt == nil {
 		t.Fatal("a large deferrable set must engage under the default threshold")
 	}
@@ -710,7 +710,7 @@ func TestToolSearchThreshold_LargeSavingsEngages(t *testing.T) {
 func TestToolSearchThreshold_NegativeAlwaysEngagesZeroIsDefault(t *testing.T) {
 	entries := tsBulk(3, 200)
 	always := &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearch: newToolSearchStore()}
-	if _, rt := always.applyToolSearch(entries, entries, nil); rt == nil {
+	if _, rt := always.applyToolSearch(entries, entries, nil, ""); rt == nil {
 		t.Error("a negative threshold must always engage")
 	}
 	if got := effectiveToolSearchMinSavings(0); got != config.DefaultToolSearchMinSavings {
@@ -725,7 +725,7 @@ func TestToolSearchThreshold_NegativeAlwaysEngagesZeroIsDefault(t *testing.T) {
 	// A tiny explicit threshold engages the small set.
 	bulk := tsBulk(20, 300)
 	low := &Agent{toolSearchMode: "auto", toolSearchMinSavings: 1, toolSearch: newToolSearchStore()}
-	if _, rt := low.applyToolSearch(bulk, bulk, nil); rt == nil {
+	if _, rt := low.applyToolSearch(bulk, bulk, nil, ""); rt == nil {
 		t.Error("savings above an explicit small threshold must engage")
 	}
 }
@@ -733,18 +733,18 @@ func TestToolSearchThreshold_NegativeAlwaysEngagesZeroIsDefault(t *testing.T) {
 func TestToolSearchThreshold_EngagesWhenTheToolSetGrowsMidSession(t *testing.T) {
 	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
 	small := tsBulk(3, 200)
-	if _, rt := a.applyToolSearch(small, small, nil); rt != nil {
+	if _, rt := a.applyToolSearch(small, small, nil, ""); rt != nil {
 		t.Fatal("small set must not engage")
 	}
 	// Same set again: the decision is stable, wire byte-identical.
-	if out, rt := a.applyToolSearch(small, small, nil); rt != nil || !reflect.DeepEqual(out, small) {
+	if out, rt := a.applyToolSearch(small, small, nil, ""); rt != nil || !reflect.DeepEqual(out, small) {
 		t.Fatal("an unchanged tool set must keep the same decision")
 	}
 	// An MCP server connects mid-session. The tools array changes on this
 	// turn regardless (new schemas or new stubs), so the cached prefix is lost
 	// either way; engaging stops every new full schema riding every request.
 	big := tsBulk(60, 600)
-	out, rt := a.applyToolSearch(big, big, nil)
+	out, rt := a.applyToolSearch(big, big, nil, "")
 	if rt == nil {
 		t.Fatal("a tool set that grew past the threshold must engage mid-session")
 	}
@@ -756,13 +756,13 @@ func TestToolSearchThreshold_EngagesWhenTheToolSetGrowsMidSession(t *testing.T) 
 func TestToolSearchThreshold_OnceEngagedStaysEngaged(t *testing.T) {
 	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
 	big := tsBulk(60, 600)
-	if _, rt := a.applyToolSearch(big, big, nil); rt == nil {
+	if _, rt := a.applyToolSearch(big, big, nil, ""); rt == nil {
 		t.Fatal("large set must engage")
 	}
 	// The servers go away: the session's history now carries tool_search
 	// results, so it must not disengage even if the saving falls below the bar.
 	small := tsBulk(3, 200)
-	if _, rt := a.applyToolSearch(small, small, nil); rt == nil {
+	if _, rt := a.applyToolSearch(small, small, nil, ""); rt == nil {
 		t.Error("an engaged session must stay engaged when the tool set shrinks")
 	}
 }
@@ -793,9 +793,9 @@ func TestToolSearchThreshold_MidSessionEngagementKeepsTaughtToolsLoaded(t *testi
 		{Role: "assistant", ToolCalls: []toolCall{{Function: toolCallFunction{Name: "mcp__svc__tool_001", Arguments: `{"id":"x"}`}}}},
 		{Role: "tool", Content: "ok"},
 	}
-	a.applyToolSearch(small, small, hist)
+	a.applyToolSearch(small, small, hist, "")
 	big := tsBulk(60, 600)
-	_, rt := a.applyToolSearch(big, big, hist)
+	_, rt := a.applyToolSearch(big, big, hist, "")
 	if rt == nil {
 		t.Fatal("must engage")
 	}
@@ -812,7 +812,7 @@ func TestToolSearchThreshold_StubsNoSmallerThanSchemasStaysOff(t *testing.T) {
 		entries = append(entries, tsFullEntry(fmt.Sprintf("mcp__svc__t%d", i), "Short.", nil))
 	}
 	a := &Agent{toolSearchMode: "auto", toolSearch: newToolSearchStore()}
-	if _, rt := a.applyToolSearch(entries, entries, nil); rt != nil {
+	if _, rt := a.applyToolSearch(entries, entries, nil, ""); rt != nil {
 		t.Error("tools already smaller than their stubs must not engage")
 	}
 }
@@ -846,7 +846,7 @@ func TestApplyToolSearch_UnpinnedToolBecomesStub(t *testing.T) {
 	wire := []map[string]any{full("bash"), full("record_memory"), full("forget_memory"), full("web_fetch")}
 	run := func(unpin []string) (pinned, stubbed map[string]bool) {
 		a := &Agent{toolSearchMode: "auto", toolSearchMinSavings: -1, toolSearchUnpin: unpin}
-		out, rt := a.applyToolSearch(wire, wire, nil)
+		out, rt := a.applyToolSearch(wire, wire, nil, "")
 		if rt == nil {
 			t.Fatal("nothing deferred")
 		}

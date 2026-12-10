@@ -34,6 +34,18 @@ Everything merged since `v1.1.0` (2026-12-06).
 - **A closing "nothing remains" claim is checked.** After a turn that edited
   files, an absolute claim of absence (or "I searched case-insensitively")
   with no case-insensitive search after the last edit is re-asked once.
+- **Agents with a window of 64K tokens or less get the small context
+  profile** (ADR-0113): the `lean` system prompt (memory guidance kept),
+  `tool_search` always engaged with no stubs, and only the core coding tools,
+  the memory tools and the tools the prompt's rules name sent up front. The
+  per-turn `<milk-context>` block follows the user's text instead of leading
+  it, and a one-line `current_need` rule replaces the standard tier's
+  mandate. The TUI and ACP sessions say so once at session start. Set
+  `"context_profile": "standard"` to keep the earlier behavior; an explicit
+  `system_prompt_tier` or `tool_search*` key still wins. Measured effect: a
+  smaller first request (about 2.9K tokens against 4.5K). End-to-end scores on
+  a 4B model at 16K and 32K, and on a hosted model with the profile forced,
+  were not better than with the standard profile (ADR-0113).
 - **Eval scores are not comparable with earlier versions** (see below).
 
 ### Added
@@ -44,11 +56,23 @@ Everything merged since `v1.1.0` (2026-12-06).
   `$MILK_EVAL_RESPONSE`; `sandbox: mode: fresh` now also gives `pi` a
   throwaway agent dir. First scenario: `session-memory` (memory across three
   sessions, graded by exact-fact checks and hidden tests).
+- **Eval: `pi --pi-models <file>`** (adapter pseudo-flag, never forwarded to
+  pi) seeds `<file>` as `models.json` into pi's sandboxed agent directory, so
+  pi can run against a custom provider such as a local `llama-server` without
+  editing the live `~/.pi`. It requires `sandbox: mode: fresh` and is refused
+  without it.
 - **`tool_search_min_savings`** (per agent): the engagement threshold above.
   The estimate is stable while the deferred tool set is unchanged; if the
   set grows while `auto` is not engaged (an MCP server connects mid-session)
   it is re-made, and engagement is one-way for the session. Logged as
   `tool_search engagement decided`.
+- **`context_profile`** (per agent: `auto`, `small`, `standard`; ADR-0113).
+  `auto` picks `small` for a known window of 64K tokens or less. Thresholds
+  now scale with the window in every profile: `tool_search_min_savings`
+  defaults to `min(8192, window × 4 / 64)` bytes, and the trail-replay
+  hysteresis to `min(160 KB, 2/5 of the message budget)` / 2/5 of that, so
+  a 1M-window agent is unchanged and a 32K one compacts tool trails at 39 KB
+  instead of 160 KB.
 - **`tool_search_unpin`** (per agent, opt-in): defers rule-pinned tools
   (memory, tasks, board, background agents) when `tool_search` is engaged.
   Core coding tools cannot be unpinned. Worth it only at the `full` tier.
@@ -66,6 +90,48 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Fixed
 
+- **Pasting an image from the clipboard now gives immediate feedback.** The
+  TUI printed nothing until the clipboard read and the image shrink had both
+  finished (seconds), and the shrink ran on the UI thread, so the TUI stalled
+  and users pasted again. It now shows "reading clipboard…" at once and "got
+  an image (N KB) — preparing…" when the read ends, shrinks the image off the
+  UI thread, and declines a second paste while one is in flight.
+- **The `lean` tool-description diet no longer drops parameters named
+  `description`.** It stripped the `description` keyword at every level of a
+  tool's parameters, including the keys of `properties`, so a parameter
+  itself called `description` (common in MCP tools such as `create_issue`)
+  vanished from the schema while `required` still listed it. No built-in tool
+  has one; MCP and plugin tools did. Names inside `properties`,
+  `patternProperties`, `$defs`, `definitions` and `dependentSchemas` are now
+  kept, and only the descriptions inside their schemas are dropped.
+- **No more tools that could only fail.** A primary run headless (single-prompt
+  mode without a terminal) with no escalation agent configured was offered
+  `escalate`, whose only target, the implicit Claude CLI default, refuses
+  without consent; single-prompt mode was also offered `start_workflow` with no
+  workflow host. Both are now left off the tool list, and with `escalate` gone
+  the role text, the loop-recovery reminders and the repeated-prompt check no
+  longer point to it (ADR-0113). Interactive sessions keep `escalate`: they ask
+  before handing off.
+- **Memory across sessions** (ADR-0111): `get_memory` now also searches the
+  project's earlier sessions (hits labelled `other session`), and when the
+  user explicitly asks to remember or keep track of something, `record_memory`
+  calls of that turn are filed as `producer: user` whatever the model passed,
+  so the fact reaches global memory. Before, a backlog recorded as the
+  model's own inference stayed session-scoped and a new session answered "no
+  relevant memories found" (2 of 3 runs of a long-session benchmark).
+
+- **Turn boundaries no longer miss the prompt cache.** milk rebuilt each
+  turn's history differently from what it had sent: user messages lost their
+  `<milk-context>` block and gained a `[user to …]` label, assistant messages
+  lost their `reasoning_content`, and the window of expanded tool trails slid
+  by one turn on every tool-using turn. A provider that caches only requests
+  extending an earlier one (MiMo, measured) then re-read the whole history at
+  full price on every turn. The agent's own turns are now replayed exactly as
+  sent (`Turn.Sent`, `TrailStep.Reasoning`, `Turn.SentReasoning`), trail
+  capture caps sit above the live limits, and old trails are compacted by
+  hysteresis (expand until 160 KB, collapse to 64 KB) instead of every turn
+  (ADR-0112). Session files grow by the stored reasoning; `--no-reasoning`
+  exports strip it.
 - **An omitted `tool_search` now means `auto`, as documented.** The run loop
   only applied deferred-tool handling when the value was literally `"auto"`, so
   an agent that left the key out — the documented default since #480 — silently

@@ -44,7 +44,7 @@ func includeFamilyGuidance(tier string) bool { return tier != "lean" }
 // directives) around the lean rules block. The environment tail (date line,
 // working directory, project instructions) is shared with the other tiers and
 // appended by buildSystemPromptOpts.
-func buildLeanBase(selfName, escalationName string, workflowRole, ownedFromStart bool) string {
+func buildLeanBase(selfName, escalationName string, workflowRole, ownedFromStart bool, primaryTail string) string {
 	sharedBlock := "\n\n" + systemPromptSharedLean
 	switch {
 	case workflowRole:
@@ -55,6 +55,6 @@ func buildLeanBase(selfName, escalationName string, workflowRole, ownedFromStart
 		}
 		return fmt.Sprintf(escalationHandoffFraming, selfName) + sharedBlock + escalationHandoffRoleTail
 	default:
-		return fmt.Sprintf(primaryFraming, selfName) + sharedBlock + primaryRoleTail
+		return fmt.Sprintf(primaryFraming, selfName) + sharedBlock + primaryTail
 	}
 }

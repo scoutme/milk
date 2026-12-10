@@ -346,6 +346,9 @@ func run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	ctx = withClaudeConsent(ctx, consent.escalate)
+	if cfg.EscalationAgentIsImplicit() && (!consent.interactive || !escalationAvail) {
+		ctx = withEscalationUnavailable(ctx)
+	}
 
 	targetLabel := string(target)
 	sourceLabel := turnSourceLabel(flagEscalate, flagPrimary)
@@ -1176,12 +1179,19 @@ func buildAgentHistory(sess *session.Session, start int, selfAgent session.Agent
 // or none, so the index can only be read off while building; the trim uses it
 // to stop spending head budget on requests the need superseded (#362).
 func buildAgentHistoryWithBoundary(sess *session.Session, start int, selfAgent session.Agent, selfName string, skipOtherAgents bool) ([]local.Message, int) {
+	return buildAgentHistoryWithBoundaryR(sess, start, selfAgent, selfName, skipOtherAgents, local.DefaultTrailRetention)
+}
+
+// buildAgentHistoryWithBoundaryR is buildAgentHistoryWithBoundary under trail
+// retention r (config.AgentTrailReplayBytes — scaled to the receiving
+// agent's window, ADR-0113).
+func buildAgentHistoryWithBoundaryR(sess *session.Session, start int, selfAgent session.Agent, selfName string, skipOtherAgents bool, r local.TrailRetention) ([]local.Message, int) {
 	turns := sess.History[start:]
-	replays := ownTrailReplays(turns, selfAgent, selfName)
+	replays := ownTrailReplays(turns, selfAgent, selfName, r)
 	offs := make([]int, len(turns))
 	var msgs []local.Message
 	if !skipOtherAgents {
-		msgs = buildAgentHistoryFull(turns, selfAgent, selfName, replays, offs)
+		msgs = buildAgentHistoryFull(turns, selfAgent, selfName, replays, offs, r)
 	} else {
 		msgs = buildAgentHistoryLazy(turns, selfAgent, selfName, replays, offs)
 	}
@@ -1223,7 +1233,7 @@ func buildAgentHistoryLazy(turns []session.Turn, selfAgent session.Agent, selfNa
 			if t.Role == session.RoleAssistant && t.Content == "" {
 				continue
 			}
-			msgs = append(msgs, formatOwnTurn(t, selfAgent, replays[i])...)
+			msgs = append(msgs, formatOwnTurn(t, selfAgent, selfName, replays[i])...)
 		} else {
 			offs[i] = len(msgs)
 			skipped++
@@ -1246,14 +1256,14 @@ func buildAgentHistoryLazy(turns []session.Turn, selfAgent session.Agent, selfNa
 // issued would be nonsense. The evidence itself is not dropped — other
 // agents' trails are narrated instead (otherTrailNarrations), under the same
 // retention plan, so the receiving agent still sees what was run and found.
-func ownTrailReplays(turns []session.Turn, selfAgent session.Agent, selfName string) []local.TrailReplay {
+func ownTrailReplays(turns []session.Turn, selfAgent session.Agent, selfName string, r local.TrailRetention) []local.TrailReplay {
 	trails := make([][]session.TrailStep, len(turns))
 	for i, t := range turns {
 		if turnIsOwn(t, selfAgent, selfName) {
 			trails[i] = t.Trail
 		}
 	}
-	return local.ReplayTrails(trails)
+	return local.ReplayTrailsWith(trails, r)
 }
 
 // turnIsOwn reports whether a turn was made by the receiving agent itself.
@@ -1266,7 +1276,7 @@ func turnIsOwn(t session.Turn, selfAgent session.Agent, selfName string) bool {
 // ownTrailReplays. Retention selection runs per agent (keyed by name), so each
 // agent's newest tool-using turns keep exactly the evidence it replays for
 // itself: retention parity with the originating agent, bounded cost.
-func otherTrailNarrations(turns []session.Turn, selfAgent session.Agent, selfName string) []local.TrailReplay {
+func otherTrailNarrations(turns []session.Turn, selfAgent session.Agent, selfName string, r local.TrailRetention) []local.TrailReplay {
 	out := make([]local.TrailReplay, len(turns))
 	var order []string
 	byName := map[string][]int{}
@@ -1289,7 +1299,7 @@ func otherTrailNarrations(turns []session.Turn, selfAgent session.Agent, selfNam
 		for k, i := range idxs {
 			trails[k] = turns[i].Trail
 		}
-		narrations := local.NarrateTrails(trails, name)
+		narrations := local.NarrateTrailsWith(trails, name, r)
 		for k, i := range idxs {
 			out[i] = narrations[k]
 		}
@@ -1301,8 +1311,8 @@ func otherTrailNarrations(turns []session.Turn, selfAgent session.Agent, selfNam
 // agents' tool evidence is narrated (local.NarrateTrails) rather than dropped:
 // the receiving agent gets at least the evidence retention the originating
 // agent keeps for itself (docs/internal/analysis/escalation-context-parity.md).
-func buildAgentHistoryFull(turns []session.Turn, selfAgent session.Agent, selfName string, replays []local.TrailReplay, offs []int) []local.Message {
-	narrations := otherTrailNarrations(turns, selfAgent, selfName)
+func buildAgentHistoryFull(turns []session.Turn, selfAgent session.Agent, selfName string, replays []local.TrailReplay, offs []int, r local.TrailRetention) []local.Message {
+	narrations := otherTrailNarrations(turns, selfAgent, selfName, r)
 	var msgs []local.Message
 	for i, t := range turns {
 		offs[i] = len(msgs)
@@ -1312,14 +1322,18 @@ func buildAgentHistoryFull(turns []session.Turn, selfAgent session.Agent, selfNa
 			if agentName == "" {
 				agentName = string(t.Agent)
 			}
-			msgs = append(msgs, local.Message{Role: "user", Speaker: "user", Content: "[user to " + agentName + "] " + t.Content})
+			content := "[user to " + agentName + "] " + t.Content
+			if turnIsOwn(t, selfAgent, selfName) && t.Sent != "" {
+				content = t.Sent
+			}
+			msgs = append(msgs, local.Message{Role: "user", Speaker: "user", Content: content})
 		case session.RoleAssistant:
 			speaker := string(t.Agent)
 			if turnIsOwn(t, selfAgent, selfName) {
 				if t.Content == "" && len(replays[i].Messages) == 0 && replays[i].Note == "" {
 					continue
 				}
-				msgs = append(msgs, formatOwnTurn(t, selfAgent, replays[i])...)
+				msgs = append(msgs, formatOwnTurn(t, selfAgent, selfName, replays[i])...)
 			} else {
 				name := t.AgentName
 				if name == "" {
@@ -1366,9 +1380,19 @@ func turnIsForAgent(t session.Turn, agent session.Agent) bool {
 // formatOwnTurn formats a turn that belongs to the current agent. An assistant
 // turn with a replayed tool trail yields the trail's tool-call and
 // tool-result messages followed by the turn's final text.
-func formatOwnTurn(t session.Turn, selfAgent session.Agent, replay local.TrailReplay) []local.Message {
+//
+// Turns this very agent took are replayed as they went over the wire — the
+// user message as sent (Turn.Sent, context block included) and the final
+// reply with its reasoning — so the request that opens the next turn extends
+// the last one of this turn and prefix caches keep hitting (ADR-0112). Turns
+// recorded before that (no Sent) keep the "[user to <agent>]" label.
+func formatOwnTurn(t session.Turn, selfAgent session.Agent, selfName string, replay local.TrailReplay) []local.Message {
+	own := turnIsOwn(t, selfAgent, selfName)
 	switch t.Role {
 	case session.RoleUser:
+		if own && t.Sent != "" {
+			return []local.Message{{Role: "user", Speaker: "user", Content: t.Sent}}
+		}
 		agentName := t.AgentName
 		if agentName == "" {
 			agentName = string(t.Agent)
@@ -1379,7 +1403,11 @@ func formatOwnTurn(t session.Turn, selfAgent session.Agent, replay local.TrailRe
 		if t.Content == "" && replay.Note == "" {
 			return msgs
 		}
-		return append(msgs, local.Message{Role: "assistant", Speaker: string(t.Agent), Content: t.Content + replay.Note})
+		m := local.Message{Role: "assistant", Speaker: string(t.Agent), Content: t.Content + replay.Note}
+		if own {
+			m.ReasoningContent = t.SentReasoning
+		}
+		return append(msgs, m)
 	case session.RoleToolResult:
 		return []local.Message{{Role: "tool", Speaker: string(t.Agent), Content: t.Content}}
 	default:
@@ -1415,7 +1443,11 @@ func escalationLocalHistory(sess *session.Session, selfName string, skipOtherAge
 // escalationLocalHistoryWithBoundary also reports where the current need's turn
 // begins (-1 when none) so the trim can stop pinning superseded requests.
 func escalationLocalHistoryWithBoundary(sess *session.Session, selfName string, skipOtherAgents bool) ([]local.Message, int) {
-	return buildAgentHistoryWithBoundary(sess, 0, session.AgentEscalation, selfName, skipOtherAgents)
+	return escalationLocalHistoryWithBoundaryR(sess, selfName, skipOtherAgents, local.DefaultTrailRetention)
+}
+
+func escalationLocalHistoryWithBoundaryR(sess *session.Session, selfName string, skipOtherAgents bool, r local.TrailRetention) ([]local.Message, int) {
+	return buildAgentHistoryWithBoundaryR(sess, 0, session.AgentEscalation, selfName, skipOtherAgents, r)
 }
 
 // escalationLocalHistoryFresh returns only turns since the last escalation
@@ -1426,7 +1458,11 @@ func escalationLocalHistoryFresh(sess *session.Session, selfName string, skipOth
 }
 
 func escalationLocalHistoryFreshWithBoundary(sess *session.Session, selfName string, skipOtherAgents bool) ([]local.Message, int) {
-	return buildAgentHistoryWithBoundary(sess, session.LastEscalationBoundary(sess), session.AgentEscalation, selfName, skipOtherAgents)
+	return escalationLocalHistoryFreshWithBoundaryR(sess, selfName, skipOtherAgents, local.DefaultTrailRetention)
+}
+
+func escalationLocalHistoryFreshWithBoundaryR(sess *session.Session, selfName string, skipOtherAgents bool, r local.TrailRetention) ([]local.Message, int) {
+	return buildAgentHistoryWithBoundaryR(sess, session.LastEscalationBoundary(sess), session.AgentEscalation, selfName, skipOtherAgents, r)
 }
 
 // applyPersistedGrants loads previously-approved tools and directories from
@@ -2260,7 +2296,11 @@ func sessionToUnifiedMessages(sess *session.Session, selfName string, skipOtherA
 // sessionToUnifiedMessagesWithBoundary is sessionToUnifiedMessages plus the
 // message index where the current need's turn begins (-1 when none).
 func sessionToUnifiedMessagesWithBoundary(sess *session.Session, selfName string, skipOtherAgents bool) ([]local.Message, int) {
-	return buildAgentHistoryWithBoundary(sess, 0, session.AgentLocal, selfName, skipOtherAgents)
+	return sessionToUnifiedMessagesWithBoundaryR(sess, selfName, skipOtherAgents, local.DefaultTrailRetention)
+}
+
+func sessionToUnifiedMessagesWithBoundaryR(sess *session.Session, selfName string, skipOtherAgents bool, r local.TrailRetention) ([]local.Message, int) {
+	return buildAgentHistoryWithBoundaryR(sess, 0, session.AgentLocal, selfName, skipOtherAgents, r)
 }
 
 func runList(all bool) error {

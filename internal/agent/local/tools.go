@@ -198,13 +198,26 @@ func stripParameterDescriptions(tools []map[string]any) []map[string]any {
 	return tools
 }
 
-// deleteDescriptions recursively strips the "description" key from a schema
-// fragment (the parameters subtree only — never called on function level).
+// deleteDescriptions recursively strips the "description" keyword from a
+// schema fragment (the parameters subtree only — never called on function
+// level). The keys of a name→schema map (properties, patternProperties,
+// $defs, definitions, dependentSchemas) are names, not keywords: a parameter
+// that is itself called "description" (an MCP create_issue's body, say) is
+// kept, and only the descriptions inside its schema go. Before this, the
+// parameter vanished from the schema while "required" still listed it.
 func deleteDescriptions(v any) {
 	switch n := v.(type) {
 	case map[string]any:
 		delete(n, "description")
-		for _, child := range n {
+		for k, child := range n {
+			if schemaNameMaps[k] {
+				if names, ok := child.(map[string]any); ok {
+					for _, sub := range names {
+						deleteDescriptions(sub)
+					}
+					continue
+				}
+			}
 			deleteDescriptions(child)
 		}
 	case []any:
@@ -212,6 +225,12 @@ func deleteDescriptions(v any) {
 			deleteDescriptions(child)
 		}
 	}
+}
+
+// schemaNameMaps are the JSON Schema keywords whose value maps names (not
+// keywords) to subschemas.
+var schemaNameMaps = map[string]bool{
+	"properties": true, "patternProperties": true, "$defs": true, "definitions": true, "dependentSchemas": true,
 }
 
 // schemas returns the OpenAI function schemas for all built-in tools,
@@ -865,6 +884,28 @@ func exportSessionSchema() map[string]any {
 	}
 }
 
+// siblingSessionFilter limits get_memory's cross-session lookup to sessions of
+// the same project (working directory): memory files of unrelated projects'
+// sessions sit in the same store directory and must not answer this project's
+// questions. Without a session (no cwd to match) no sibling qualifies.
+func siblingSessionFilter(sess *session.Session) func(string) bool {
+	if sess == nil || sess.CWD == "" {
+		return func(string) bool { return false }
+	}
+	var ids map[string]bool
+	return func(id string) bool {
+		if ids == nil {
+			ids = map[string]bool{}
+			if idx, err := session.List(sess.CWD); err == nil {
+				for _, e := range idx[sess.CWD] {
+					ids[e.ID] = true
+				}
+			}
+		}
+		return ids[id]
+	}
+}
+
 func dispatchTool(ctx context.Context, name, argsJSON string, sess *session.Session, mem *memory.Store, memCaller memory.Consumer, otelDir string, ts TaskStore) (string, bool) {
 	var args map[string]any
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
@@ -930,7 +971,7 @@ func dispatchTool(ctx context.Context, name, argsJSON string, sess *session.Sess
 		return toolResult{Error: errMemUnavailable}.String(), false
 	case "get_memory":
 		if mem != nil {
-			return memory.DispatchGetMemory(ctx, mem, argsJSON, memCaller), false
+			return memory.DispatchGetMemory(ctx, mem, argsJSON, memCaller, siblingSessionFilter(sess)), false
 		}
 		return toolResult{Error: errMemUnavailable}.String(), false
 	case "list_memory":

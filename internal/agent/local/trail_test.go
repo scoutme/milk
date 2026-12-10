@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -95,7 +96,10 @@ func steps(n int, resultBytes int) []session.TrailStep {
 }
 
 func TestReplayTrails_RecentExpandedOlderBecomeManifest(t *testing.T) {
-	trails := [][]session.TrailStep{steps(2, 100), nil, steps(2, 100), steps(2, 100)}
+	// Three tool turns of 60 KB each pass the 160 KB high-water mark: the
+	// oldest collapses to a manifest; the newest two stay expanded even
+	// though they exceed the low-water mark (trailRecentTurns floor).
+	trails := [][]session.TrailStep{steps(2, 30<<10), nil, steps(2, 30<<10), steps(2, 30<<10)}
 	got := ReplayTrails(trails)
 	if got[0].Messages != nil || !strings.Contains(got[0].Note, "read_file ×2") || !strings.Contains(got[0].Note, "f0.go (read)") {
 		t.Errorf("oldest tool turn must shrink to a manifest, got %+v", got[0])
@@ -110,15 +114,64 @@ func TestReplayTrails_RecentExpandedOlderBecomeManifest(t *testing.T) {
 	}
 }
 
+// TestReplayTrails_SmallTrailsAllStayExpanded: below the high-water mark no
+// turn is compacted, however many there are — the window no longer slides
+// with every new turn.
+func TestReplayTrails_SmallTrailsAllStayExpanded(t *testing.T) {
+	trails := [][]session.TrailStep{steps(2, 100), steps(2, 100), steps(2, 100), steps(2, 100), steps(2, 100)}
+	for i, r := range ReplayTrails(trails) {
+		if len(r.Messages) != 4 || r.Note != "" {
+			t.Fatalf("turn %d must stay expanded below the high-water mark, got %+v", i, r)
+		}
+	}
+}
+
+// TestReplayTrails_AppendOnlyBetweenCompactions pins the prompt-cache
+// property (ADR-0112): adding a turn leaves every earlier turn's replay
+// byte-identical unless it trips a compaction, and compactions are rare.
+func TestReplayTrails_AppendOnlyBetweenCompactions(t *testing.T) {
+	var trails [][]session.TrailStep
+	var prev []TrailReplay
+	compactions := 0
+	for n := 0; n < 40; n++ {
+		trails = append(trails, steps(3, 4<<10)) // ~12 KB of output per turn
+		got := ReplayTrails(trails)
+		same := true
+		for i := range prev {
+			if !reflect.DeepEqual(prev[i], got[i]) {
+				same = false
+				break
+			}
+		}
+		if !same {
+			compactions++
+		}
+		prev = got
+	}
+	// 40 turns × 12 KB = 480 KB; each compaction frees ~96 KB → about 4.
+	if compactions == 0 || compactions > 6 {
+		t.Fatalf("earlier turns' replay changed on %d of 40 turns, want a few compactions", compactions)
+	}
+}
+
+func TestReplayTrails_ReasoningReplayed(t *testing.T) {
+	tr := steps(1, 10)
+	tr[0].Reasoning = "think first"
+	got := ReplayTrails([][]session.TrailStep{tr})
+	if got[0].Messages[0].ReasoningContent != "think first" {
+		t.Fatalf("step reasoning must be replayed as reasoning_content, got %+v", got[0].Messages[0])
+	}
+}
+
 func TestReplayTrails_PairsAreValidAndOldResultsClearedByBudget(t *testing.T) {
-	// Two recent turns of 100 KB results each: only the newest fits the
-	// 160 KB protect window, so the older turn's results become placeholders.
-	trails := [][]session.TrailStep{steps(1, 100<<10), steps(1, 100<<10)}
+	// One turn with two 100 KB results: only the newest fits the 160 KB
+	// per-trail window, so the older result becomes a placeholder.
+	trails := [][]session.TrailStep{steps(2, 100<<10)}
 	got := ReplayTrails(trails)
 	if !strings.Contains(got[0].Messages[1].Content, clearedResultPlaceholder) {
 		t.Errorf("older result must be cleared, got %.80q", got[0].Messages[1].Content)
 	}
-	if strings.Contains(got[1].Messages[1].Content, clearedResultPlaceholder) {
+	if strings.Contains(got[0].Messages[3].Content, clearedResultPlaceholder) {
 		t.Error("newest result must stay verbatim")
 	}
 	for _, r := range got {

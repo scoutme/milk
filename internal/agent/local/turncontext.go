@@ -41,36 +41,70 @@ func turnContextFromContext(ctx context.Context) string {
 // "" when there is nothing to say; otherwise the block ends with a blank line
 // so the user's own text follows directly.
 func turnContextBlock(segments ...string) string {
+	inner := joinTurnSegments(segments)
+	if inner == "" {
+		return ""
+	}
+	return "<milk-context>\n" +
+		"[Context from milk for this turn — not typed by the user. The user's message follows the closing tag.]\n" +
+		inner + "\n" +
+		"</milk-context>\n\n"
+}
+
+// turnContextBlockTrailing is turnContextBlock placed after the user's text,
+// for the small context profile (ADR-0113). A small model reads whatever
+// leads the message as the task: on gemma-4-E4B a leading block (project
+// orientation alone) cut record_memory on a "keep these notes in mind" turn
+// to 0/10 seeds, against 10/10 with the same block after the user's text.
+// Starts with a blank line so it follows the user's text directly.
+func turnContextBlockTrailing(segments ...string) string {
+	inner := joinTurnSegments(segments)
+	if inner == "" {
+		return ""
+	}
+	return "\n\n<milk-context>\n" +
+		"[Context from milk for this turn — not typed by the user. The user's message precedes this block.]\n" +
+		inner + "\n" +
+		"</milk-context>"
+}
+
+func joinTurnSegments(segments []string) string {
 	parts := make([]string, 0, len(segments))
 	for _, s := range segments {
 		if s = strings.TrimSpace(s); s != "" {
 			parts = append(parts, s)
 		}
 	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "<milk-context>\n" +
-		"[Context from milk for this turn — not typed by the user. The user's message follows the closing tag.]\n" +
-		strings.Join(parts, "\n\n") + "\n" +
-		"</milk-context>\n\n"
+	return strings.Join(parts, "\n\n")
 }
 
-// swapUserBlock replaces the leading full context block of a user message with
-// the reduced one (context-reduction ladder: the optional project orientation
-// is shed under pressure while percepts and the goal stay). Messages that don't
-// start with the full block are returned unchanged.
+// swapUserBlock replaces the full context block of a user message — leading,
+// or trailing under the small profile — with the reduced one
+// (context-reduction ladder: the optional project orientation is shed under
+// pressure while percepts and the goal stay). Messages that carry neither are
+// returned unchanged.
 func swapUserBlock(m Message, full, reduced string) Message {
 	if full == "" || full == reduced {
 		return m
 	}
-	if strings.HasPrefix(m.Content, full) {
-		m.Content = reduced + strings.TrimPrefix(m.Content, full)
+	swap := func(text string) (string, bool) {
+		switch {
+		case strings.HasPrefix(text, full):
+			return reduced + strings.TrimPrefix(text, full), true
+		case strings.HasSuffix(text, full):
+			return strings.TrimSuffix(text, full) + reduced, true
+		}
+		return text, false
 	}
-	if len(m.ContentParts) > 0 && m.ContentParts[0].Type == "text" && strings.HasPrefix(m.ContentParts[0].Text, full) {
-		parts := append([]ContentPart(nil), m.ContentParts...)
-		parts[0].Text = reduced + strings.TrimPrefix(parts[0].Text, full)
-		m.ContentParts = parts
+	if t, ok := swap(m.Content); ok {
+		m.Content = t
+	}
+	if len(m.ContentParts) > 0 && m.ContentParts[0].Type == "text" {
+		if t, ok := swap(m.ContentParts[0].Text); ok {
+			parts := append([]ContentPart(nil), m.ContentParts...)
+			parts[0].Text = t
+			m.ContentParts = parts
+		}
 	}
 	return m
 }

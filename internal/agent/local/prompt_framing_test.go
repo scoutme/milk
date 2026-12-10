@@ -13,7 +13,7 @@ import (
 // model at the primary's work. That false hand-off framing is what makes the
 // model present its own earlier turns as received material to recap.
 func TestBuildSystemPromptOpts_EscalationOwnedFromStart(t *testing.T) {
-	owned := buildSystemPromptOpts("", "mimo-pro", "mimo-pro", false, "standard", false, 0, true)
+	owned := buildSystemPromptOpts("", "mimo-pro", "mimo-pro", false, "standard", false, 0, true, false)
 	for _, banned := range []string{
 		"has handed off",
 		"shared session history",
@@ -31,7 +31,7 @@ func TestBuildSystemPromptOpts_EscalationOwnedFromStart(t *testing.T) {
 	}
 
 	// The hand-off variant keeps its narrative (regression guard).
-	handoff := buildSystemPromptOpts("", "mimo-pro", "mimo-pro", false, "standard", false, 0, false)
+	handoff := buildSystemPromptOpts("", "mimo-pro", "mimo-pro", false, "standard", false, 0, false, false)
 	if !strings.Contains(handoff, "The primary agent has handed off this task") {
 		t.Error("hand-off framing must keep the hand-off narrative")
 	}
@@ -43,7 +43,7 @@ func TestBuildSystemPromptOpts_EscalationOwnedFromStart(t *testing.T) {
 // TestBuildSystemPromptOpts_EscalationOwnedMinimal: the minimal tier drops the
 // hand-off claim too, and keeps the role framing.
 func TestBuildSystemPromptOpts_EscalationOwnedMinimal(t *testing.T) {
-	owned := buildSystemPromptOpts("", "mimo-pro", "mimo-pro", false, "minimal", false, 0, true)
+	owned := buildSystemPromptOpts("", "mimo-pro", "mimo-pro", false, "minimal", false, 0, true, false)
 	if strings.Contains(owned, "has handed off") {
 		t.Error("owned minimal must not claim a hand-off")
 	}
@@ -58,8 +58,8 @@ func TestBuildSystemPromptOpts_EscalationOwnedMinimal(t *testing.T) {
 // TestBuildSystemPromptOpts_OwnedIgnoredForPrimaryRole: the flag only shapes
 // the escalation branch; the primary prompt is unchanged by it.
 func TestBuildSystemPromptOpts_OwnedIgnoredForPrimaryRole(t *testing.T) {
-	a := buildSystemPromptOpts("", "mimo-local", "", false, "standard", false, 0, true)
-	b := buildSystemPromptOpts("", "mimo-local", "", false, "standard", false, 0, false)
+	a := buildSystemPromptOpts("", "mimo-local", "", false, "standard", false, 0, true, false)
+	b := buildSystemPromptOpts("", "mimo-local", "", false, "standard", false, 0, false, false)
 	if a != b {
 		t.Error("primary-role prompt must not vary with ownedFromStart")
 	}
