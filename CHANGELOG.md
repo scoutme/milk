@@ -56,6 +56,11 @@ Everything merged since `v1.1.0` (2026-12-06).
   `$MILK_EVAL_RESPONSE`; `sandbox: mode: fresh` now also gives `pi` a
   throwaway agent dir. First scenario: `session-memory` (memory across three
   sessions, graded by exact-fact checks and hidden tests).
+- **Eval: `pi --pi-models <file>`** (adapter pseudo-flag, never forwarded to
+  pi) seeds `<file>` as `models.json` into pi's sandboxed agent directory, so
+  pi can run against a custom provider such as a local `llama-server` without
+  editing the live `~/.pi`. It requires `sandbox: mode: fresh` and is refused
+  without it.
 - **`tool_search_min_savings`** (per agent): the engagement threshold above.
   The estimate is stable while the deferred tool set is unchanged; if the
   set grows while `auto` is not engaged (an MCP server connects mid-session)
@@ -85,6 +90,12 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Fixed
 
+- **Pasting an image from the clipboard now gives immediate feedback.** The
+  TUI printed nothing until the clipboard read and the image shrink had both
+  finished (seconds), and the shrink ran on the UI thread, so the TUI stalled
+  and users pasted again. It now shows "reading clipboard…" at once and "got
+  an image (N KB) — preparing…" when the read ends, shrinks the image off the
+  UI thread, and declines a second paste while one is in flight.
 - **The `lean` tool-description diet no longer drops parameters named
   `description`.** It stripped the `description` keyword at every level of a
   tool's parameters, including the keys of `properties`, so a parameter
