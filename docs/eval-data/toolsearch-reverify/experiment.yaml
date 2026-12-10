@@ -1,0 +1,23 @@
+# MACHINE-LOCAL (docs/internal/eval-artifacts.md) — tool_search Phase 2
+# RE-VERIFY after the batch-cancel × corrective-refusal fix (ADR-0062 note).
+# Only the discovery scenario (calibrated: tmp/empty.log non-empty, stats
+# criterion matches the tool's actual output) × 3 reps × 2 arms, same seeds
+# and binary as toolsearch-ab (rebuilt with the fix).
+#
+# Watch: zero "skipped: ... cancelled" results from guidance refusals, zero
+# runaway-guard terminations, tool_search calls per deferred use, parity.
+name: toolsearch-reverify
+description: >-
+  tool_search off vs auto on mimo-v2.6-flash — re-verify the discovery
+  scenario after the batch-cancel fix (3 reps).
+
+agents:
+  - "milk-tui[--label,ts-off,--sandbox-seed,~/.milk/eval/configs/ts-off-config.json,--allow-tools,--turn-timeout,30m,--agent,mimo-local,--primary,--milk-bin,~/.milk/eval/bins/milk-tool-search]"
+  - "milk-tui[--label,ts-on,--sandbox-seed,~/.milk/eval/configs/ts-on-config.json,--allow-tools,--turn-timeout,30m,--agent,mimo-local,--primary,--milk-bin,~/.milk/eval/bins/milk-tool-search]"
+
+scenarios: ~/.milk/eval/scenarios-discovery
+
+repetitions: 3
+judge_agent: mimo-pro-local
+
+results: ~/.milk/eval/results/toolsearch-reverify

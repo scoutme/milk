@@ -1,0 +1,16 @@
+{
+ "tokens": {
+  "arn:aws:REDACTED\u0000primary": {
+   "model": "arn:aws:REDACTED",
+   "agent": "primary",
+   "prompt": 12,
+   "completion": 328,
+   "cache_read": 25325,
+   "cache_creation": 8841,
+   "decode_seconds": 0.255822577,
+   "ttft_seconds": 13.875032526,
+   "requests": 4
+  }
+ },
+ "hist": 4
+}

@@ -1,0 +1,11 @@
+# memory-tool deferral A/B at the shipped full tier: off / auto / auto+unpin
+name: longsession-mem-r3
+description: "memory-tool deferral A/B at the shipped full tier: off / auto / auto+unpin (order unpin off auto)"
+agents:
+  - "milk-tui[--label,ts-unpin,--sandbox-seed,~/.milk/eval/configs/lf-unpin-config.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-unpin]"
+  - "milk-tui[--label,ts-off,--sandbox-seed,~/.milk/eval/configs/lf-off-config.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-unpin]"
+  - "milk-tui[--label,ts-auto,--sandbox-seed,~/.milk/eval/configs/lf-auto-config.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-unpin]"
+scenarios: /home/user/.milk/eval/scenarios-longsession-mem
+repetitions: 1
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/longsession-mem-r3

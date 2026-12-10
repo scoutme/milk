@@ -1,0 +1,12 @@
+# tool_search over a long session: off vs auto, milk's own deferred built-ins only
+# (no MCP). 8 turns, same session. Arm order swapped between r1 and r2 so neither
+# arm always runs second. Same binary (current main) on both arms.
+name: longsession-ts-r1
+description: long-session tool_search cost, off vs auto (rep 1, order off then auto)
+agents:
+  - "milk-tui[--label,ts-off,--sandbox-seed,~/.milk/eval/configs/ls-off-config.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-main2]"
+  - "milk-tui[--label,ts-auto,--sandbox-seed,~/.milk/eval/configs/ls-auto-config.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-main2]"
+scenarios: /home/user/.milk/eval/scenarios-longsession
+repetitions: 1
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/longsession-ts-r1

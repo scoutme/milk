@@ -1,0 +1,17 @@
+# MACHINE-LOCAL — tool_search A/B rep 2. Identical to toolsearch-ab-r1;
+# separate results dir so a mid-run loss costs one rep (hardened pattern).
+name: toolsearch-ab-r2
+description: >-
+  tool_search off vs auto at tool_description_tier full on mimo-v2.6-flash —
+  repetition 2 of the Phase 2 A/B for PR #486.
+
+agents:
+  - "milk-tui[--label,ts-off,--sandbox-seed,~/.milk/eval/configs/ts-off-config.json,--allow-tools,--turn-timeout,30m,--agent,mimo-local,--primary,--milk-bin,~/.milk/eval/bins/milk-tool-search]"
+  - "milk-tui[--label,ts-on,--sandbox-seed,~/.milk/eval/configs/ts-on-config.json,--allow-tools,--turn-timeout,30m,--agent,mimo-local,--primary,--milk-bin,~/.milk/eval/bins/milk-tool-search]"
+
+scenarios: ~/.milk/eval/scenarios
+
+repetitions: 1
+judge_agent: mimo-pro-local
+
+results: ~/.milk/eval/results/toolsearch-ab-r2

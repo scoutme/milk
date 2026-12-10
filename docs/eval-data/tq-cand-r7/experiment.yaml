@@ -1,0 +1,19 @@
+# Same-run A/B for the default-arm cost question raised by r6 (milk-cand5 $0.0144 vs r5's $0.0125):
+# milk-r5 = r5 binary (candidate/long-session @ df7f4bf), milk-cand5 = e79f32b default profile
+# (1M window -> standard), milk-small = e79f32b with context_profile: small forced (3 more reps
+# for r6's small arm). No pi arm (r5/r6 baseline). Same minimal seed + bwrap.
+name: tq-cand-r7
+description: teamhub-quarter-s, MiMo, r5 milk vs current default vs current forced-small
+agents:
+  - "milk-tui[--label,milk-cand5,--sandbox-seed,~/.milk/eval/configs/tq-seed-minimal.json,--allow-tools,--turn-timeout,20m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-candidate5]"
+  - "milk-tui[--label,milk-r5,--sandbox-seed,~/.milk/eval/configs/tq-seed-minimal.json,--allow-tools,--turn-timeout,20m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-candidate]"
+  - "milk-tui[--label,milk-small,--sandbox-seed,~/.milk/eval/configs/tq-seed-small.json,--allow-tools,--turn-timeout,20m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-candidate5]"
+isolate: bwrap
+sandbox:
+  mode: fresh
+scenarios: /tmp/gen/scen-cand
+select:
+  names: [teamhub-quarter-s]
+repetitions: 3
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/tq-cand-r7

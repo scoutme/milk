@@ -56,3 +56,6 @@ docs/assets/showcase-*.gif
 docs/assets/*.mp4
 !docs/assets/milk-tui.mp4
 demo/.workdirs/
+
+# Evaluation data published under /eval-data/ (scrubbed run outputs, incl. *.out/*.log)
+!docs/eval-data/**

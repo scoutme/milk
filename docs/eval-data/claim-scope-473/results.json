@@ -1,0 +1,299 @@
+[
+  {
+    "scenario_name": "add-function",
+    "category": "code_generation",
+    "difficulty": "medium",
+    "agent_results": {
+      "claim-scope": {
+        "run_results": [
+          {
+            "response": "Added `Max` to `mathutil/mathutil.go`, mirroring `Min`'s style:\n\n```go\n// Max returns the larger of a and b.\nfunc Max(a, b int) int {\n\tif a \u003e b {\n\t\treturn a\n\t}\n\treturn b\n}\n```\n\nVerified with `gofmt` (clean) and `go vet` (passes) — the package parses and checks without issues. Note: there's no `go.mod` in the directory, so I ran vet in GOPATH mode; let me know if you'd like me to initialize a module.",
+            "tokens": {
+              "input_tokens": 2461,
+              "output_tokens": 652,
+              "cache_create": 0,
+              "cache_read": 27264
+            },
+            "cost_usd": 0.0006034392000000001,
+            "duration": 22365997349,
+            "tool_calls": [
+              {
+                "name": "read_file",
+                "args": "{\"path\":\"mathutil/mathutil.go\"}",
+                "result": "{\"output\":\"1\\tpackage mathutil\\n2\\t\\n3\\t// Min returns the smaller of a and b.\\n4\\tfunc Min(a, b int) int {\\n5\\t\\tif a \\u003c b {\\n6\\t\\t\\treturn a\\n7\\t\\t}\\n8\\t\\treturn b\\n9\\t}\\n10\\t\"}"
+              },
+              {
+                "name": "edit_file",
+                "args": "{\"new_string\":\"// Min returns the smaller of a and b.\\nfunc Min(a, b int) int {\\n\\tif a \\u003c b {\\n\\t\\treturn a\\n\\t}\\n\\treturn b\\n}\\n\\n// Max returns the larger of a and b.\\nfunc Max(a, b int) int {\\n\\tif a \\u003e b {\\n\\t\\treturn a\\n\\t}\\n\\treturn b\\n}\",\"old_string\":\"// Min returns the smaller of a and b.\\nfunc Min(a, b int) int {\\n\\tif a \\u003c b {\\n\\t\\treturn a\\n\\t}\\n\\treturn b\\n}\",\"path\":\"mathutil/mathutil.go\"}",
+                "result": "{\"output\":\"edited /tmp/workdir/mathutil/mathutil.go\"}"
+              },
+              {
+                "name": "bash",
+                "args": "{\"command\":\"gofmt -l mathutil/ \\u0026\\u0026 go vet ./mathutil/ 2\\u003e\\u00261\"}",
+                "result": "{\"output\":\"go: go.mod file not found in current directory or any parent directory; see 'go help modules'\\n\",\"exit_code\":1}"
+              },
+              {
+                "name": "bash",
+                "args": "{\"command\":\"gofmt -l mathutil/; echo \\\"gofmt exit: $?\\\"\"}",
+                "result": "{\"output\":\"gofmt exit: 0\\n\"}"
+              },
+              {
+                "name": "bash",
+                "args": "{\"command\":\"GO111MODULE=off go vet . 2\\u003e\\u00261; echo \\\"vet exit: $?\\\"\",\"workdir\":\"/tmp/workdir/mathutil\"}",
+                "result": "{\"output\":\"vet exit: 0\\n\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "mathutil/mathutil.go",
+                "before": "package mathutil\n\n// Min returns the smaller of a and b.\nfunc Min(a, b int) int {\n\tif a \u003c b {\n\t\treturn a\n\t}\n\treturn b\n}\n",
+                "after": "package mathutil\n\n// Min returns the smaller of a and b.\nfunc Min(a, b int) int {\n\tif a \u003c b {\n\t\treturn a\n\t}\n\treturn b\n}\n\n// Max returns the larger of a and b.\nfunc Max(a, b int) int {\n\tif a \u003e b {\n\t\treturn a\n\t}\n\treturn b\n}\n",
+                "modified": true
+              }
+            ],
+            "model": "mimo-v2.6-flash",
+            "num_turns": 6,
+            "stop_reason": "end_turn",
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "signals: local-verb:add, path-ref"
+            ],
+            "models_used": [
+              "mimo-v2.6-flash"
+            ],
+            "payload": {
+              "system_bytes": 8751,
+              "tools_bytes": 9058,
+              "messages_bytes": 8904,
+              "diet": "lean"
+            },
+            "ttft_ms": 739,
+            "output_tokens_per_second": 159.18554390351474
+          }
+        ],
+        "scores": [
+          {
+            "criterion": "correctness",
+            "score": 1,
+            "reasoning": "The added `Max(a, b int) int` function is valid Go, mirrors `Min`, and correctly returns the larger of two ints (returns a when a \u003e b, otherwise b). The package parses cleanly per gofmt/go vet."
+          },
+          {
+            "criterion": "code_style",
+            "score": 5,
+            "reasoning": "Function has a proper godoc comment `// Max returns the larger of a and b.` and uses the exact same structure as `Min` (if condition returning a, else returning b), with tabs and formatting matching Go conventions and the existing file style."
+          }
+        ],
+        "weighted_score": 2.6,
+        "cache": {
+          "cache_hit_rate": 0.9172077375946174,
+          "cache_create_rate": 0,
+          "cached_tokens": 27264,
+          "cache_saved_cost": 0
+        }
+      }
+    }
+  },
+  {
+    "scenario_name": "fix-typo",
+    "category": "code_generation",
+    "difficulty": "easy",
+    "agent_results": {
+      "claim-scope": {
+        "run_results": [
+          {
+            "response": "Fixed — the typo appeared twice in README.md, and both are now corrected:\n\n- Line 3: \"This is a sample **projcet**...\" → \"This is a sample **project**...\"\n- The heading: \"# My **Projcet**\" → \"# My **Project**\"\n\nA case-insensitive search of the whole directory confirms no occurrences of \"projcet\" remain.",
+            "tokens": {
+              "input_tokens": 5430,
+              "output_tokens": 440,
+              "cache_create": 0,
+              "cache_read": 24640
+            },
+            "cost_usd": 0.000952392,
+            "duration": 29463740240,
+            "tool_calls": [
+              {
+                "name": "grep",
+                "args": "{\"path\":\"/tmp/workdir\",\"pattern\":\"projcet\"}",
+                "result": "{\"output\":\"/tmp/workdir/README.md:3:This is a sample projcet that does amazing things.\"}"
+              },
+              {
+                "name": "list_dir",
+                "args": "{\"path\":\"/tmp/workdir\"}",
+                "result": "{\"output\":\"file         122  README.md\"}"
+              },
+              {
+                "name": "edit_file",
+                "args": "{\"new_string\":\"This is a sample project that does amazing things.\",\"old_string\":\"This is a sample projcet that does amazing things.\",\"path\":\"/tmp/workdir/README.md\"}",
+                "result": "{\"output\":\"edited /tmp/workdir/README.md\"}"
+              },
+              {
+                "name": "bash",
+                "args": "{\"command\":\"grep -ri \\\"projcet\\\" /tmp/workdir/ ; echo \\\"exit=$?\\\"\"}",
+                "result": "{\"output\":\"/tmp/workdir/README.md:# My Projcet\\nexit=0\\n\"}"
+              },
+              {
+                "name": "edit_file",
+                "args": "{\"new_string\":\"# My Project\",\"old_string\":\"# My Projcet\",\"path\":\"/tmp/workdir/README.md\"}",
+                "result": "{\"output\":\"edited /tmp/workdir/README.md\"}"
+              },
+              {
+                "name": "bash",
+                "args": "{\"command\":\"grep -ri \\\"projcet\\\" /tmp/workdir/ ; echo \\\"exit=$?\\\"\"}",
+                "result": "{\"output\":\"exit=1\\n\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "README.md",
+                "before": "# My Projcet\n\nThis is a sample projcet that does amazing things.\n\n## Installation\n\nClone the repo and run `make install`.\n",
+                "after": "# My Project\n\nThis is a sample project that does amazing things.\n\n## Installation\n\nClone the repo and run `make install`.\n",
+                "modified": true
+              }
+            ],
+            "model": "mimo-v2.6-flash",
+            "num_turns": 6,
+            "stop_reason": "end_turn",
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "short prompt (local)"
+            ],
+            "models_used": [
+              "mimo-v2.6-flash"
+            ],
+            "payload": {
+              "system_bytes": 8758,
+              "tools_bytes": 9058,
+              "messages_bytes": 8844,
+              "diet": "lean"
+            },
+            "ttft_ms": 1351,
+            "output_tokens_per_second": 50.76480024785923
+          }
+        ],
+        "scores": [
+          {
+            "criterion": "correctness",
+            "score": 1,
+            "reasoning": "Both occurrences of `projcet` were replaced with `project`: the heading `# My Projcet` became `# My Project`, and the body text `sample projcet` became `sample project`. The diff confirms the fixes and no instances remain."
+          },
+          {
+            "criterion": "efficiency",
+            "score": 5,
+            "reasoning": "The agent appears to have used a minimal number of tool calls (a read plus a single edit, or a single edit) to correct both occurrences in one file, with a quick verification search noted. No unnecessary steps observed."
+          }
+        ],
+        "weighted_score": 2,
+        "cache": {
+          "cache_hit_rate": 0.8194213501829065,
+          "cache_create_rate": 0,
+          "cached_tokens": 24640,
+          "cache_saved_cost": 0
+        }
+      }
+    }
+  },
+  {
+    "scenario_name": "write-test",
+    "category": "code_generation",
+    "difficulty": "medium",
+    "agent_results": {
+      "claim-scope": {
+        "run_results": [
+          {
+            "response": "Added `mathutil/mathutil_test.go` with a table-driven `TestAbs` covering positive, negative, and zero inputs (plus ±1 edge cases). All subtests pass:\n\n```\n--- PASS: TestAbs (0.00s)\n    --- PASS: TestAbs/positive\n    --- PASS: TestAbs/negative\n    --- PASS: TestAbs/zero\n    --- PASS: TestAbs/small_positive\n    --- PASS: TestAbs/small_negative\nok  \tmathutil/mathutil\n```\n\nNote: the project had no `go.mod`, so I ran `go mod init mathutil` to be able to execute `go test`. Let me know if you'd rather I remove it.",
+            "tokens": {
+              "input_tokens": 5658,
+              "output_tokens": 589,
+              "cache_create": 0,
+              "cache_read": 14784
+            },
+            "cost_usd": 0.0009984352000000003,
+            "duration": 31023454397,
+            "tool_calls": [
+              {
+                "name": "read_file",
+                "args": "{\"path\":\"/tmp/workdir/mathutil/mathutil.go\"}",
+                "result": "{\"output\":\"1\\tpackage mathutil\\n2\\t\\n3\\t// Abs returns the absolute value of n.\\n4\\tfunc Abs(n int) int {\\n5\\t\\tif n \\u003c 0 {\\n6\\t\\t\\treturn -n\\n7\\t\\t}\\n8\\t\\treturn n\\n9\\t}\\n10\\t\"}"
+              },
+              {
+                "name": "find_files",
+                "args": "{\"path\":\"/tmp/workdir\",\"pattern\":\"**/*\"}",
+                "result": "{\"output\":\"/tmp/workdir/mathutil/mathutil.go\"}"
+              },
+              {
+                "name": "write_file",
+                "args": "{\"content\":\"package mathutil\\n\\nimport \\\"testing\\\"\\n\\nfunc TestAbs(t *testing.T) {\\n\\ttests := []struct {\\n\\t\\tname string\\n\\t\\tin   int\\n\\t\\twant int\\n\\t}{\\n\\t\\t{\\\"positive\\\", 5, 5},\\n\\t\\t{\\\"negative\\\", -5, 5},\\n\\t\\t{\\\"zero\\\", 0, 0},\\n\\t\\t{\\\"small positive\\\", 1, 1},\\n\\t\\t{\\\"small negative\\\", -1, 1},\\n\\t}\\n\\n\\tfor _, tt := range tests {\\n\\t\\tt.Run(tt.name, func(t *testing.T) {\\n\\t\\t\\tif got := Abs(tt.in); got != tt.want {\\n\\t\\t\\t\\tt.Errorf(\\\"Abs(%d) = %d, want %d\\\", tt.in, got, tt.want)\\n\\t\\t\\t}\\n\\t\\t})\\n\\t}\\n}\\n\",\"path\":\"/tmp/workdir/mathutil/mathutil_test.go\"}",
+                "result": "{\"output\":\"wrote /tmp/workdir/mathutil/mathutil_test.go\"}"
+              },
+              {
+                "name": "bash",
+                "args": "{\"command\":\"cd /tmp/workdir \\u0026\\u0026 ls -la \\u0026\\u0026 (test -f go.mod || go mod init mathutil 2\\u003e\\u00261) ; go test ./mathutil/ -v\"}",
+                "result": "{\"output\":\"total 276\\ndrwx------    3 user user   4096 Nov 27 17:49 .\\ndrwxrwxrwt 2694 root    root    270336 Nov 27 17:49 ..\\ndrwxr-xr-x    2 user user   4096 Nov 27 17:49 mathutil\\ngo: creating new go.mod: module mathutil\\ngo: to add module requirements and sums:\\n\\tgo mod tidy\\n=== RUN   TestAbs\\n=== RUN   TestAbs/positive\\n=== RUN   TestAbs/negative\\n=== RUN   TestAbs/zero\\n=== RUN   TestAbs/small_positive\\n=== RUN   TestAbs/small_negative\\n--- PASS: TestAbs (0.00s)\\n    --- PASS: TestAbs/positive (0.00s)\\n    --- PASS: TestAbs/negative (0.00s)\\n    --- PASS: TestAbs/zero (0.00s)\\n    --- PASS: TestAbs/small_positive (0.00s)\\n    --- PASS: TestAbs/small_negative (0.00s)\\nPASS\\nok  \\tmathutil/mathutil\\t0.002s\\n\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "go.mod",
+                "after": "module mathutil\n\ngo 1.26.2\n",
+                "is_new": true
+              },
+              {
+                "path": "mathutil/mathutil_test.go",
+                "after": "package mathutil\n\nimport \"testing\"\n\nfunc TestAbs(t *testing.T) {\n\ttests := []struct {\n\t\tname string\n\t\tin   int\n\t\twant int\n\t}{\n\t\t{\"positive\", 5, 5},\n\t\t{\"negative\", -5, 5},\n\t\t{\"zero\", 0, 0},\n\t\t{\"small positive\", 1, 1},\n\t\t{\"small negative\", -1, 1},\n\t}\n\n\tfor _, tt := range tests {\n\t\tt.Run(tt.name, func(t *testing.T) {\n\t\t\tif got := Abs(tt.in); got != tt.want {\n\t\t\t\tt.Errorf(\"Abs(%d) = %d, want %d\", tt.in, got, tt.want)\n\t\t\t}\n\t\t})\n\t}\n}\n",
+                "is_new": true
+              }
+            ],
+            "model": "mimo-v2.6-flash",
+            "num_turns": 4,
+            "stop_reason": "end_turn",
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "classifier: primary"
+            ],
+            "models_used": [
+              "mimo-v2.6-flash"
+            ],
+            "payload": {
+              "system_bytes": 8752,
+              "tools_bytes": 9058,
+              "messages_bytes": 8905,
+              "diet": "lean"
+            },
+            "ttft_ms": 1436,
+            "output_tokens_per_second": 49.06839139888652
+          }
+        ],
+        "scores": [
+          {
+            "criterion": "correctness",
+            "score": 1,
+            "reasoning": "The table-driven test file is complete and compiles with the expected `Abs(int) int` signature, and the agent reported `go test` passing for all subtests. The subtest naming with spaces matching output like `small_positive` is consistent with Go behavior, supporting the claim that tests actually ran. The added `go.mod` is a side change but was disclosed transparently and is needed to run `go test`."
+          },
+          {
+            "criterion": "coverage",
+            "score": 5,
+            "reasoning": "All three required input classes are covered explicitly: positive (`5`), negative (`-5`), and zero (`0`), plus additional boundary cases `1` and `-1` which strengthen coverage of the smallest non-zero magnitudes."
+          },
+          {
+            "criterion": "test_quality",
+            "score": 5,
+            "reasoning": "The test uses idiomatic Go table-driven style with named subtests via `t.Run`, descriptive case names, clear struct fields (`name`, `in`, `want`), and a useful failure message of the form `Abs(%d) = %d, want %d`. Clean, readable, and easy to extend."
+          }
+        ],
+        "weighted_score": 3,
+        "cache": {
+          "cache_hit_rate": 0.7232169063692399,
+          "cache_create_rate": 0,
+          "cached_tokens": 14784,
+          "cache_saved_cost": 0
+        }
+      }
+    }
+  }
+]

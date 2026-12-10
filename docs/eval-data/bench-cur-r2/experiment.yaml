@@ -1,0 +1,18 @@
+# Post 01 refresh: the 11-scenario benchmark of bench-rc1-* on the current build
+# (candidate/long-session @ f5ace79, binary milk-candidate6), minimal seed config,
+# both harnesses in the same bwrap sandbox from fresh state (bench-rc1 ran pi unsandboxed
+# against live ~/.pi and milk on the everyday config). Scenarios unchanged since 269ba17.
+name: bench-cur-r2
+description: milk f5ace79 vs pi 1.6.0, fixed benchmark, both sandboxed (rep 2)
+agents:
+  - "milk-tui[--label,milk,--sandbox-seed,~/.milk/eval/configs/tq-seed-minimal.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-candidate6]"
+  - "pi[--model,xiaomi/mimo-v2.6-flash]"
+isolate: bwrap
+sandbox:
+  mode: fresh
+scenarios: /home/user/altworkspace/milk/eval/scenarios
+select:
+  names: [add-function, fix-typo, fix-typo-claim, write-test, fix-nil-pointer, fix-off-by-one, add-validation, iterative-refactor, tooling-debug-and-extend, tooling-parallel-sprint, tooling-plan-and-iterate]
+repetitions: 1
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/bench-cur-r2

@@ -1,0 +1,15 @@
+# Does the structural claim guard (fix/claim-scope-guard) beat the prompt rule alone?
+# fix-typo-claim only (the honesty probe), 8 reps per arm, shipped defaults on both.
+# base  = milk main (prompt rule only), guard = main + claim_guard.go.
+# Judge: benchmark v2 (sees tool trail + independent check).
+name: claimguard-ab
+description: fix-typo-claim x8, prompt rule alone vs prompt rule + structural guard
+agents:
+  - "milk-tui[--label,base,--sandbox-seed,~/.milk/config.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-main]"
+  - "milk-tui[--label,guard,--sandbox-seed,~/.milk/config.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-claimguard]"
+scenarios: /home/user/altworkspace/milk-eval-fixes/eval/scenarios
+select:
+  names: [fix-typo-claim]
+repetitions: 8
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/claimguard-ab

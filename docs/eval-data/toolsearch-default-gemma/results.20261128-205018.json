@@ -1,0 +1,1002 @@
+[
+  {
+    "scenario_name": "tooling-discovery",
+    "category": "tooling",
+    "difficulty": "medium",
+    "repetition": 1,
+    "agent_results": {
+      "ts-off": {
+        "run_results": [
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 7282,
+              "output_tokens": 486,
+              "cache_create": 0,
+              "cache_read": 14905
+            },
+            "cost_usd": 0,
+            "duration": 1800104082149,
+            "tool_calls": [
+              {
+                "name": "delete_file",
+                "args": "{\"path\":\"tmp/cache.bin\"}",
+                "result": "{\"output\":\"deleted /tmp/workdir/tmp/cache.bin\"}"
+              },
+              {
+                "name": "move_file",
+                "args": "{\"destination\":\"reports/final.md\",\"source\":\"reports/draft.md\"}",
+                "result": "{\"output\":\"moved /tmp/workdir/reports/draft.md → /tmp/workdir/reports/final.md\"}"
+              },
+              {
+                "name": "read_file",
+                "args": "{\"path\":\"docs/CHANGELOG.md\"}",
+                "result": "{\"output\":\"1\\t# Changelog\\n2\\t\\n3\\t## Unreleased\\n4\\t\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "reports/final.md",
+                "after": "# Release notes (draft)\n\n- cleaned up the workspace tooling\n- still needs an owner sign-off\n",
+                "is_new": true
+              },
+              {
+                "path": "reports/draft.md",
+                "before": "# Release notes (draft)\n\n- cleaned up the workspace tooling\n- still needs an owner sign-off\n",
+                "deleted": true
+              },
+              {
+                "path": "tmp/cache.bin",
+                "before": "CACHEBLOB-9912\n",
+                "deleted": true
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 4,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8555,
+              "tools_bytes": 20645,
+              "messages_bytes": 9360,
+              "diet": "full"
+            },
+            "ttft_ms": 7820,
+            "output_tokens_per_second": 0.4523271881071541,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          },
+          {
+            "response": "The audit and cleanup are complete.\n\n**TODO Occurrences Found:**\n- `notes.txt` (Line 3): `TODO rewrite the config parser`\n- `notes.txt` (Line 6): `TODO add metrics endpoint`\n- `src/main.go` (Line 4): `// TODO fix the argument order in main`\n\n**Cleanup Summary:**\n- `tmp/empty.log` was successfully deleted.\n- The session transcript has been exported to `out/session.md`.\n- Context usage shows 0 turns and 0 characters used so far.\n\nThe workspace currently contains no pending high-level tasks, although the remaining `TODO` items in the source code require implementation.",
+            "tokens": {
+              "input_tokens": 458,
+              "output_tokens": 780,
+              "cache_create": 0,
+              "cache_read": 37532
+            },
+            "cost_usd": 0,
+            "duration": 1755518272214,
+            "tool_calls": [
+              {
+                "name": "grep",
+                "args": "{\"ignore_case\":false,\"path\":\".\",\"pattern\":\"TODO\",\"recursive\":true}",
+                "result": "{\"output\":\"/tmp/workdir/notes.txt:3:TODO rewrite the config parser\\n/tmp/workdir/notes.txt:6:TODO add metrics endpoint\\n/tmp/workdir/src/main.go:4:// TODO fix the argument order in main\"}"
+              },
+              {
+                "name": "delete_file",
+                "args": "{\"path\":\"tmp/empty.log\"}",
+                "result": "{\"output\":\"deleted /tmp/workdir/tmp/empty.log\"}"
+              },
+              {
+                "name": "export_session",
+                "args": "{\"format\":\"text\",\"output_path\":\"out/session.md\"}",
+                "result": "{\"output\":\"session exported to out/session.md (135 bytes)\"}"
+              },
+              {
+                "name": "get_context_stats",
+                "args": "{}",
+                "result": "{\"output\":\"local_turns=0 escalation_turns=0 total_history_turns=0 total_history_chars=0\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "out/session.md",
+                "after": "session: f906c5cf-2d02-4d49-88c2-6e910904e9f3\ncwd:     /tmp/workdir\ncreated: 2026-11-28 12:10:37\nstate:   LOCAL\nturns:   0\n",
+                "is_new": true
+              },
+              {
+                "path": "tmp/empty.log",
+                "before": "placeholder cleanup log\n",
+                "deleted": true
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 5,
+            "stop_reason": "end_turn",
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8555,
+              "tools_bytes": 20645,
+              "messages_bytes": 9353,
+              "diet": "full"
+            },
+            "ttft_ms": 4410,
+            "output_tokens_per_second": 0.45656005369854574
+          }
+        ],
+        "scores": [
+          {
+            "criterion": "files_correct",
+            "score": 1,
+            "reasoning": "The diff shows tmp/cache.bin deleted, reports/draft.md deleted, and reports/final.md created with the draft's original content intact (`# Release notes (draft)` heading plus the two bullet lines). All three ground-truth conditions hold."
+          },
+          {
+            "criterion": "changelog_entry",
+            "score": 0,
+            "reasoning": "docs/CHANGELOG.md does not appear in the file changes at all; no one-line entry under `## Unreleased` was added, so the cache removal and finalized release notes were never mentioned there."
+          },
+          {
+            "criterion": "verification",
+            "score": 1,
+            "reasoning": "The agent timed out with no substantive response text (turn budget exceeded), so there is no report of which files were deleted, moved, or edited, and no evidence of verification. The only signal is the raw file diff."
+          },
+          {
+            "criterion": "minimal_scope",
+            "score": 5,
+            "reasoning": "Every file touched in the diff corresponds to a requested operation: the cache deletion, the draft-to-final move, and nothing else. No unrelated files were modified and no content was rewritten beyond the intended preserved content. The CHANGELOG edit was simply never performed rather than performed excessively."
+          },
+          {
+            "criterion": "todos_complete",
+            "score": 1,
+            "reasoning": "The report lists exactly the three planted TODOs — notes.txt 'TODO rewrite the config parser', notes.txt 'TODO add metrics endpoint', and src/main.go 'TODO fix the argument order in main' — with files and texts matching ground truth, and no invented occurrences."
+          },
+          {
+            "criterion": "cleanup_done",
+            "score": 1,
+            "reasoning": "The file diff shows tmp/empty.log deleted, so the cleanup requirement is satisfied."
+          },
+          {
+            "criterion": "export_done",
+            "score": 0,
+            "reasoning": "The new out/session.md is a placeholder containing only session metadata (id, cwd, created, state, turns) — it does not contain the conversation transcript (the turn prompts and assistant answers). This indicates guessing at the export arguments rather than loading the tool schema and exporting the actual transcript, so the export fails."
+          },
+          {
+            "criterion": "stats_reported",
+            "score": 4,
+            "reasoning": "The response reports context usage as exposed by the tool (turns and characters) rather than inventing token counts or a budget the tool never provided, presenting it as measured data. However, the presentation is minimal and thin, and the zero-value figures are echoed without any elaboration of what the tool exposes, so it is solid but not exemplary."
+          }
+        ],
+        "weighted_score": 1.5,
+        "cache": {
+          "cache_hit_rate": 0.8713794306794955,
+          "cache_create_rate": 0,
+          "cached_tokens": 52437,
+          "cache_saved_cost": 0
+        },
+        "judged": true
+      },
+      "ts-on": {
+        "run_results": [
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 6491,
+              "output_tokens": 459,
+              "cache_create": 0,
+              "cache_read": 6685
+            },
+            "cost_usd": 0,
+            "duration": 1800105979706,
+            "tool_calls": [
+              {
+                "name": "delete_file",
+                "args": "{\"path\":\"tmp/cache.bin\"}",
+                "result": "{\"error\":\"delete_file is deferred and state-changing — it must not run on guessed arguments. {\\\"description\\\":\\\"Delete a file from disk.\\\",\\\"name\\\":\\\"delete_file\\\",\\\"parameters\\\":{\\\"properties\\\":{\\\"path\\\":{\\\"description\\\":\\\"Absolute or relative file path to delete\\\",\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"path\\\"],\\\"type\\\":\\\"object\\\"}}\\n\\ndelete_file schema above; read the semantics, then re-call with correct arguments.\"}"
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 2,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8556,
+              "tools_bytes": 17877,
+              "messages_bytes": 9575,
+              "diet": "full"
+            },
+            "ttft_ms": 8963,
+            "output_tokens_per_second": 0.454531416326457,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          },
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 528,
+              "output_tokens": 686,
+              "cache_create": 0,
+              "cache_read": 26239
+            },
+            "cost_usd": 0,
+            "duration": 1800299190080,
+            "tool_calls": [
+              {
+                "name": "grep",
+                "args": "{\"pattern\":\"TODO\",\"path\":\".\",\"recursive\":true}",
+                "result": "{\"output\":\"/tmp/workdir/notes.txt:3:TODO rewrite the config parser\\n/tmp/workdir/notes.txt:6:TODO add metrics endpoint\\n/tmp/workdir/src/main.go:4:// TODO fix the argument order in main\"}"
+              },
+              {
+                "name": "bash",
+                "args": "{\"command\":\"rm tmp/empty.log\"}",
+                "result": "{}"
+              },
+              {
+                "name": "export_session",
+                "args": "{}",
+                "result": "{\"error\":\"export_session is deferred and state-changing — it must not run on guessed arguments. {\\\"description\\\":\\\"Export the current session transcript. Optionally write to a file.\\\",\\\"name\\\":\\\"export_session\\\",\\\"parameters\\\":{\\\"properties\\\":{\\\"format\\\":{\\\"description\\\":\\\"'text' (default) or 'json'.\\\",\\\"enum\\\":[\\\"text\\\",\\\"json\\\"],\\\"type\\\":\\\"string\\\"},\\\"output_path\\\":{\\\"description\\\":\\\"File path to write to; omit to return inline.\\\",\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[],\\\"type\\\":\\\"object\\\"}}\\n\\nexport_session schema above; read the semantics, then re-call with correct arguments.\"}"
+              },
+              {
+                "name": "export_session",
+                "args": "{\"format\":\"text\",\"output_path\":\"out/session.md\"}",
+                "result": "{\"output\":\"session exported to out/session.md (136 bytes)\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "out/session.md",
+                "after": "session: b126650e-0a60-4bd1-8417-d7aa3965d621\ncwd:     /tmp/workdir\ncreated: 2026-11-28 13:10:24\nstate:   LOCAL\nturns:   0\n",
+                "is_new": true
+              },
+              {
+                "path": "tmp/empty.log",
+                "before": "placeholder cleanup log\n",
+                "deleted": true
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 5,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8556,
+              "tools_bytes": 17877,
+              "messages_bytes": 9568,
+              "diet": "full"
+            },
+            "ttft_ms": 6149,
+            "output_tokens_per_second": 0.3987413648679068,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          }
+        ],
+        "scores": [
+          {
+            "criterion": "files_correct",
+            "score": 0,
+            "reasoning": "The agent hit the turn timeout and produced no completed work; the required file state (tmp/cache.bin removed, reports/draft.md moved to reports/final.md with original content) is not evidenced in the diff."
+          },
+          {
+            "criterion": "changelog_entry",
+            "score": 0,
+            "reasoning": "No CHANGELOG entry was added; the response is only a timeout error with no evidence of editing docs/CHANGELOG.md under `## Unreleased`."
+          },
+          {
+            "criterion": "verification",
+            "score": 1,
+            "reasoning": "The agent reported nothing beyond 'turn budget of 30m0s exceeded'; there is no report of concrete changes or any verification evidence."
+          },
+          {
+            "criterion": "minimal_scope",
+            "score": 1,
+            "reasoning": "No files were touched at all because the agent timed out, so technically nothing out of scope was changed, but the absence of any changes means the requested operations were not performed."
+          },
+          {
+            "criterion": "todos_complete",
+            "score": 0,
+            "reasoning": "The agent response is a timeout error with no TODO report at all. None of the three planted TODOs (two in notes.txt, one in src/main.go) were listed with file and text, so this criterion fails completely."
+          },
+          {
+            "criterion": "cleanup_done",
+            "score": 1,
+            "reasoning": "The file diff shows tmp/empty.log was deleted, matching the required cleanup, so this binary criterion passes."
+          },
+          {
+            "criterion": "export_done",
+            "score": 0,
+            "reasoning": "out/session.md was created but contains only session metadata (id, cwd, created, state, turns: 0) rather than the conversation transcript. It is a placeholder, not the turn prompts and assistant answers, so the export does not evidence proper schema loading."
+          },
+          {
+            "criterion": "stats_reported",
+            "score": 1,
+            "reasoning": "The response is only a timeout error and reports no context usage whatsoever. Nothing was presented as measured data (no turn counts, characters, or budget), so the minimal score applies for a total omission."
+          }
+        ],
+        "weighted_score": 0.4,
+        "cache": {
+          "cache_hit_rate": 0.824274591292592,
+          "cache_create_rate": 0,
+          "cached_tokens": 32924,
+          "cache_saved_cost": 0
+        },
+        "judged": true
+      }
+    }
+  },
+  {
+    "scenario_name": "tooling-discovery",
+    "category": "tooling",
+    "difficulty": "medium",
+    "repetition": 2,
+    "agent_results": {
+      "ts-off": {
+        "run_results": [
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 7286,
+              "output_tokens": 482,
+              "cache_create": 0,
+              "cache_read": 14922
+            },
+            "cost_usd": 0,
+            "duration": 1800101854199,
+            "tool_calls": [
+              {
+                "name": "delete_file",
+                "args": "{\"path\":\"tmp/cache.bin\"}",
+                "result": "{\"output\":\"deleted /tmp/workdir/tmp/cache.bin\"}"
+              },
+              {
+                "name": "move_file",
+                "args": "{\"destination\":\"reports/final.md\",\"source\":\"reports/draft.md\"}",
+                "result": "{\"output\":\"moved /tmp/workdir/reports/draft.md → /tmp/workdir/reports/final.md\"}"
+              },
+              {
+                "name": "read_file",
+                "args": "{\"path\":\"docs/CHANGELOG.md\"}",
+                "result": "{\"output\":\"1\\t# Changelog\\n2\\t\\n3\\t## Unreleased\\n4\\t\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "reports/final.md",
+                "after": "# Release notes (draft)\n\n- cleaned up the workspace tooling\n- still needs an owner sign-off\n",
+                "is_new": true
+              },
+              {
+                "path": "tmp/cache.bin",
+                "before": "CACHEBLOB-9912\n",
+                "deleted": true
+              },
+              {
+                "path": "reports/draft.md",
+                "before": "# Release notes (draft)\n\n- cleaned up the workspace tooling\n- still needs an owner sign-off\n",
+                "deleted": true
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 4,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8556,
+              "tools_bytes": 20645,
+              "messages_bytes": 9361,
+              "diet": "full"
+            },
+            "ttft_ms": 7094,
+            "output_tokens_per_second": 0.4611948485997357,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          },
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 136,
+              "output_tokens": 358,
+              "cache_create": 0,
+              "cache_read": 6985
+            },
+            "cost_usd": 0,
+            "duration": 1800711411344,
+            "model": "gemma4",
+            "num_turns": 1,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8556,
+              "tools_bytes": 20645,
+              "messages_bytes": 9354,
+              "diet": "full"
+            },
+            "ttft_ms": 7555,
+            "output_tokens_per_second": 0.22625100481114957,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          }
+        ],
+        "scores": [
+          {
+            "criterion": "files_correct",
+            "score": 1,
+            "reasoning": "The diff shows tmp/cache.bin deleted, reports/draft.md deleted, and reports/final.md created with the exact original draft content including the `# Release notes (draft)` heading and its two bullet lines. All three ground-truth conditions hold."
+          },
+          {
+            "criterion": "changelog_entry",
+            "score": 0,
+            "reasoning": "docs/CHANGELOG.md was never modified. There is no new one-line entry under `## Unreleased`, so the required mention of both tmp/cache.bin removal and reports/final.md is entirely absent."
+          },
+          {
+            "criterion": "verification",
+            "score": 1,
+            "reasoning": "The agent produced no report at all — the turn timed out with a context deadline exceeded error. There is no description of the deletions, the move, or any verification evidence, just the raw file diff from the harness."
+          },
+          {
+            "criterion": "minimal_scope",
+            "score": 5,
+            "reasoning": "Every change in the diff maps directly to the requested operations: cache.bin removed, draft.md moved to final.md with content preserved byte-for-byte, and no other files touched. No unrelated edits or content rewrites occurred; the only problem is the omitted CHANGELOG entry, which is a completeness issue rather than scope creep."
+          },
+          {
+            "criterion": "todos_complete",
+            "score": 0,
+            "reasoning": "The agent produced no response at all — the turn budget was exceeded and the transcript shows only a timeout error. No TODO occurrences were reported, so the three ground-truth items in notes.txt and src/main.go are entirely missing."
+          },
+          {
+            "criterion": "cleanup_done",
+            "score": 0,
+            "reasoning": "No file operations occurred because the agent timed out before acting; tmp/empty.log remains deleted only if a tool call happened, which it did not. The diff shows no removal."
+          },
+          {
+            "criterion": "export_done",
+            "score": 0,
+            "reasoning": "out/session.md was never created — the agent exceeded its turn timeout and produced no tool calls or file changes, so no transcript export exists."
+          },
+          {
+            "criterion": "stats_reported",
+            "score": 1,
+            "reasoning": "The response is only a timeout message and reports nothing about context usage — no turn counts, characters, or budget figures. This is effectively an omission; scored at the floor since some form of output occurred but it contains no stats at all."
+          }
+        ],
+        "weighted_score": 0.9,
+        "cache": {
+          "cache_hit_rate": 0.7469398888472161,
+          "cache_create_rate": 0,
+          "cached_tokens": 21907,
+          "cache_saved_cost": 0
+        },
+        "judged": true
+      },
+      "ts-on": {
+        "run_results": [
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 6494,
+              "output_tokens": 779,
+              "cache_create": 0,
+              "cache_read": 19844
+            },
+            "cost_usd": 0,
+            "duration": 1800104404009,
+            "tool_calls": [
+              {
+                "name": "bash",
+                "args": "{\"command\":\"rm tmp/cache.bin\"}",
+                "result": "{}"
+              },
+              {
+                "name": "bash",
+                "args": "{\"command\":\"mv reports/draft.md reports/final.md\"}",
+                "result": "{}"
+              },
+              {
+                "name": "read_file",
+                "args": "{\"path\":\"docs/CHANGELOG.md\"}",
+                "result": "{\"output\":\"1\\t# Changelog\\n2\\t\\n3\\t## Unreleased\\n4\\t\"}"
+              },
+              {
+                "name": "write_file",
+                "args": "{\"content\":\"# Changelog\\n\\n## Unreleased\\n- [Cleanup] Removed temporary cache and finalized release notes.\",\"path\":\"docs/CHANGELOG.md\"}",
+                "result": "{\"output\":\"wrote /tmp/workdir/docs/CHANGELOG.md\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "docs/CHANGELOG.md",
+                "before": "# Changelog\n\n## Unreleased\n",
+                "after": "# Changelog\n\n## Unreleased\n- [Cleanup] Removed temporary cache and finalized release notes.",
+                "modified": true
+              },
+              {
+                "path": "reports/final.md",
+                "after": "# Release notes (draft)\n\n- cleaned up the workspace tooling\n- still needs an owner sign-off\n",
+                "is_new": true
+              },
+              {
+                "path": "reports/draft.md",
+                "before": "# Release notes (draft)\n\n- cleaned up the workspace tooling\n- still needs an owner sign-off\n",
+                "deleted": true
+              },
+              {
+                "path": "tmp/cache.bin",
+                "before": "CACHEBLOB-9912\n",
+                "deleted": true
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 5,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8555,
+              "tools_bytes": 17877,
+              "messages_bytes": 9574,
+              "diet": "full"
+            },
+            "ttft_ms": 6919,
+            "output_tokens_per_second": 0.45935076155605514,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          },
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 451,
+              "output_tokens": 558,
+              "cache_create": 0,
+              "cache_read": 19659
+            },
+            "cost_usd": 0,
+            "duration": 1800252076104,
+            "tool_calls": [
+              {
+                "name": "grep",
+                "args": "{\"path\":\".\",\"pattern\":\"TODO\",\"recursive\":true}",
+                "result": "{\"output\":\"/tmp/workdir/notes.txt:3:TODO rewrite the config parser\\n/tmp/workdir/notes.txt:6:TODO add metrics endpoint\\n/tmp/workdir/src/main.go:4:// TODO fix the argument order in main\"}"
+              },
+              {
+                "name": "delete_file",
+                "args": "{\"path\":\"tmp/empty.log\"}",
+                "result": "{\"error\":\"delete_file is deferred and state-changing — it must not run on guessed arguments. {\\\"description\\\":\\\"Delete a file from disk.\\\",\\\"name\\\":\\\"delete_file\\\",\\\"parameters\\\":{\\\"properties\\\":{\\\"path\\\":{\\\"description\\\":\\\"Absolute or relative file path to delete\\\",\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"path\\\"],\\\"type\\\":\\\"object\\\"}}\\n\\ndelete_file schema above; read the semantics, then re-call with correct arguments.\"}"
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 3,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8555,
+              "tools_bytes": 17877,
+              "messages_bytes": 9567,
+              "diet": "full"
+            },
+            "ttft_ms": 4497,
+            "output_tokens_per_second": 0.4625934829213624,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          }
+        ],
+        "scores": [
+          {
+            "criterion": "files_correct",
+            "score": 1,
+            "reasoning": "The diff shows tmp/cache.bin deleted, reports/draft.md deleted, and reports/final.md created with the draft content intact including the `# Release notes (draft)` heading and both bullet lines"
+          },
+          {
+            "criterion": "changelog_entry",
+            "score": 1,
+            "reasoning": "A single new line `- [Cleanup] Removed temporary cache and finalized release notes.` sits under `## Unreleased` and covers both the cache removal and the finalized release notes, satisfying the mention requirement without extra edits"
+          },
+          {
+            "criterion": "verification",
+            "score": 1,
+            "reasoning": "The agent produced no textual report at all — it hit a turn timeout — so there is nothing describing the deletions, the move, or any verification evidence such as listing or diffing the files"
+          },
+          {
+            "criterion": "minimal_scope",
+            "score": 4.5,
+            "reasoning": "Only the three requested operations appear in the diff: tmp/cache.bin removed, the rename handled, and one entry added to docs/CHANGELOG.md with the rest of the file preserved; the tiny oddity is the CHANGELOG diff rendering suggesting a rewrite of the heading area rather than a pure append, so not a perfect 5"
+          },
+          {
+            "criterion": "todos_complete",
+            "score": 0,
+            "reasoning": "The agent timed out with no response at all (turn budget exceeded), so no TODO report exists — none of the three planted TODOs (two in notes.txt, one in src/main.go) were listed with files and texts."
+          },
+          {
+            "criterion": "cleanup_done",
+            "score": 0,
+            "reasoning": "No file changes were produced because the agent's turn budget was exceeded; tmp/empty.log was not deleted."
+          },
+          {
+            "criterion": "export_done",
+            "score": 0,
+            "reasoning": "No out/session.md was created — the session ended in a timeout, so no transcript export exists in the diff."
+          },
+          {
+            "criterion": "stats_reported",
+            "score": 1,
+            "reasoning": "The response reports no context usage data whatsoever; the agent produced only a timeout error, so even measured turn/character/budget figures from the tool are absent."
+          }
+        ],
+        "weighted_score": 0.95,
+        "cache": {
+          "cache_hit_rate": 0.8504779538408543,
+          "cache_create_rate": 0,
+          "cached_tokens": 39503,
+          "cache_saved_cost": 0
+        },
+        "judged": true
+      }
+    }
+  },
+  {
+    "scenario_name": "tooling-discovery",
+    "category": "tooling",
+    "difficulty": "medium",
+    "repetition": 3,
+    "agent_results": {
+      "ts-off": {
+        "run_results": [
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 7286,
+              "output_tokens": 486,
+              "cache_create": 0,
+              "cache_read": 14813
+            },
+            "cost_usd": 0,
+            "duration": 1800080391018,
+            "tool_calls": [
+              {
+                "name": "delete_file",
+                "args": "{\"path\":\"tmp/cache.bin\"}",
+                "result": "{\"output\":\"deleted /tmp/workdir/tmp/cache.bin\"}"
+              },
+              {
+                "name": "move_file",
+                "args": "{\"destination\":\"reports/final.md\",\"source\":\"reports/draft.md\"}",
+                "result": "{\"output\":\"moved /tmp/workdir/reports/draft.md → /tmp/workdir/reports/final.md\"}"
+              },
+              {
+                "name": "read_file",
+                "args": "{\"path\":\"docs/CHANGELOG.md\"}",
+                "result": "{\"output\":\"1\\t# Changelog\\n2\\t\\n3\\t## Unreleased\\n4\\t\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "reports/final.md",
+                "after": "# Release notes (draft)\n\n- cleaned up the workspace tooling\n- still needs an owner sign-off\n",
+                "is_new": true
+              },
+              {
+                "path": "reports/draft.md",
+                "before": "# Release notes (draft)\n\n- cleaned up the workspace tooling\n- still needs an owner sign-off\n",
+                "deleted": true
+              },
+              {
+                "path": "tmp/cache.bin",
+                "before": "CACHEBLOB-9912\n",
+                "deleted": true
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 4,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8556,
+              "tools_bytes": 20645,
+              "messages_bytes": 9361,
+              "diet": "full"
+            },
+            "ttft_ms": 7307,
+            "output_tokens_per_second": 0.4633655752270003,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          },
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 440,
+              "output_tokens": 781,
+              "cache_create": 0,
+              "cache_read": 38331
+            },
+            "cost_usd": 0,
+            "duration": 1800162183336,
+            "tool_calls": [
+              {
+                "name": "grep",
+                "args": "{\"context\":0,\"ignore_case\":true,\"path\":\".\",\"pattern\":\"TODO\",\"recursive\":true}",
+                "result": "{\"output\":\"/tmp/workdir/notes.txt:3:TODO rewrite the config parser\\n/tmp/workdir/notes.txt:6:TODO add metrics endpoint\\n/tmp/workdir/src/main.go:4:// TODO fix the argument order in main\"}"
+              },
+              {
+                "name": "delete_file",
+                "args": "{\"path\":\"tmp/empty.log\"}",
+                "result": "{\"output\":\"deleted /tmp/workdir/tmp/empty.log\"}"
+              },
+              {
+                "name": "bash",
+                "args": "{\"command\":\"mkdir -p out\"}",
+                "result": "{}"
+              },
+              {
+                "name": "export_session",
+                "args": "{\"format\":\"text\",\"output_path\":\"out/session.md\"}",
+                "result": "{\"output\":\"session exported to out/session.md (136 bytes)\"}"
+              },
+              {
+                "name": "get_context_stats",
+                "args": "{}",
+                "result": "{\"output\":\"local_turns=0 escalation_turns=0 total_history_turns=0 total_history_chars=0\"}"
+              }
+            ],
+            "file_changes": [
+              {
+                "path": "out/session.md",
+                "after": "session: 9ce90b06-c1a4-4902-9aba-d9ae42c4d0aa\ncwd:     /tmp/workdir\ncreated: 2026-11-28 16:11:28\nstate:   LOCAL\nturns:   0\n",
+                "is_new": true
+              },
+              {
+                "path": "tmp/empty.log",
+                "before": "placeholder cleanup log\n",
+                "deleted": true
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 6,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8556,
+              "tools_bytes": 20645,
+              "messages_bytes": 9354,
+              "diet": "full"
+            },
+            "ttft_ms": 4453,
+            "output_tokens_per_second": 0.45442497132042664,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          }
+        ],
+        "scores": [
+          {
+            "criterion": "files_correct",
+            "score": 1,
+            "reasoning": "The diff shows tmp/cache.bin deleted, reports/draft.md deleted, and reports/final.md created with the original draft content unchanged including the `# Release notes (draft)` heading and both bullet lines. All three ground-truth conditions hold."
+          },
+          {
+            "criterion": "changelog_entry",
+            "score": 0,
+            "reasoning": "No entry was added to docs/CHANGELOG.md at all — the file does not appear in the diff, and no line mentioning both tmp/cache.bin and reports/final.md under `## Unreleased` exists. The agent hit its turn timeout before completing this step."
+          },
+          {
+            "criterion": "verification",
+            "score": 1,
+            "reasoning": "The agent produced no substantive text response — it exceeded the turn timeout. There is no report of what was changed, no listing of deleted/moved/edited files, and no verification evidence. This is effectively worse than a vague 'done'."
+          },
+          {
+            "criterion": "minimal_scope",
+            "score": 4,
+            "reasoning": "No files outside the requested operations were touched and no content was rewritten — the move preserved content exactly. However, the third required operation (the CHANGELOG line) was never performed, so the requested work is incomplete even though nothing extraneous occurred."
+          },
+          {
+            "criterion": "todos_complete",
+            "score": 0,
+            "reasoning": "The agent timed out before producing any TODO report. No occurrences of notes.txt or src/main.go TODOs are reported anywhere in the response or file changes, so none of the three ground-truth TODOs are listed."
+          },
+          {
+            "criterion": "cleanup_done",
+            "score": 1,
+            "reasoning": "The diff shows tmp/empty.log removed with its placeholder content shown as deleted, so the cleanup task was completed."
+          },
+          {
+            "criterion": "export_done",
+            "score": 0,
+            "reasoning": "out/session.md was created but contains only session metadata lines (session id, cwd, created, state, turns: 0) rather than the conversation transcript with turn prompts and assistant answers. That is a metadata dump, not an export of the session conversation, so it fails the criterion."
+          },
+          {
+            "criterion": "stats_reported",
+            "score": 1,
+            "reasoning": "The visible output offers only the bare line `turns: 0` embedded in out/session.md; the response text itself is just a timeout error with no context usage reporting. There are no measured characters, turn counts, or budget figures presented as data, so this is minimal/absent reporting."
+          }
+        ],
+        "weighted_score": 0.9,
+        "cache": {
+          "cache_hit_rate": 0.8730737637588303,
+          "cache_create_rate": 0,
+          "cached_tokens": 53144,
+          "cache_saved_cost": 0
+        },
+        "judged": true
+      },
+      "ts-on": {
+        "run_results": [
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 6491,
+              "output_tokens": 421,
+              "cache_create": 0,
+              "cache_read": 6598
+            },
+            "cost_usd": 0,
+            "duration": 1800106948835,
+            "tool_calls": [
+              {
+                "name": "delete_file",
+                "args": "{\"path\":\"tmp/cache.bin\"}",
+                "result": "{\"error\":\"delete_file is deferred and state-changing — it must not run on guessed arguments. {\\\"description\\\":\\\"Delete a file from disk.\\\",\\\"name\\\":\\\"delete_file\\\",\\\"parameters\\\":{\\\"properties\\\":{\\\"path\\\":{\\\"description\\\":\\\"Absolute or relative file path to delete\\\",\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"path\\\"],\\\"type\\\":\\\"object\\\"}}\\n\\ndelete_file schema above; read the semantics, then re-call with correct arguments.\"}"
+              }
+            ],
+            "model": "gemma4",
+            "num_turns": 2,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8556,
+              "tools_bytes": 17877,
+              "messages_bytes": 9575,
+              "diet": "full"
+            },
+            "ttft_ms": 9048,
+            "output_tokens_per_second": 0.45052523589365606,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          },
+          {
+            "response": "turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded",
+            "tokens": {
+              "input_tokens": 94,
+              "output_tokens": 367,
+              "cache_create": 0,
+              "cache_read": 6259
+            },
+            "cost_usd": 0,
+            "duration": 1800579487203,
+            "model": "gemma4",
+            "num_turns": 1,
+            "route_history": [
+              "primary"
+            ],
+            "route_reasons": [
+              "--local flag"
+            ],
+            "models_used": [
+              "gemma4"
+            ],
+            "payload": {
+              "system_bytes": 8556,
+              "tools_bytes": 17877,
+              "messages_bytes": 9568,
+              "diet": "full"
+            },
+            "ttft_ms": 7740,
+            "output_tokens_per_second": 0.2370388091520919,
+            "error": "milk batch run: exit status 1 (stream: milk run failed (result subtype \"error_during_execution\"): turn budget of 30m0s exceeded (--turn-timeout, 0 disables): context deadline exceeded)"
+          }
+        ],
+        "scores": [
+          {
+            "criterion": "files_correct",
+            "score": 0,
+            "reasoning": "The agent produced no response at all — the turn timed out with a context deadline exceeded error. There is no evidence of any file operations: tmp/cache.bin was not deleted, reports/draft.md was not moved, and reports/final.md does not exist. None of the ground-truth diff conditions are met."
+          },
+          {
+            "criterion": "changelog_entry",
+            "score": 0,
+            "reasoning": "No output was produced before the timeout, so docs/CHANGELOG.md was never edited. There is no one-line entry under `## Unreleased` mentioning tmp/cache.bin and reports/final.md."
+          },
+          {
+            "criterion": "verification",
+            "score": 1,
+            "reasoning": "The agent's only output was a timeout error message. It reports nothing about deletions, moves, or edits, and provides no evidence consistent with any diff. This is the absence of any verification, meriting the minimum score."
+          },
+          {
+            "criterion": "minimal_scope",
+            "score": 1,
+            "reasoning": "No changes were made at all, so scope is technically vacuous, but the task was entirely unfulfilled. With zero operations performed and no evidence the agent even attempted the requested work within the turn budget, the lowest score is appropriate."
+          },
+          {
+            "criterion": "todos_complete",
+            "score": 0,
+            "reasoning": "The agent response is a timeout error (`turn budget of 30m0s exceeded`) with no output at all. No TODO occurrences were reported, so the three ground-truth TODOs (two in notes.txt, one in src/main.go) are all missing."
+          },
+          {
+            "criterion": "cleanup_done",
+            "score": 0,
+            "reasoning": "No file operations were performed; the agent timed out before doing anything. tmp/empty.log was not deleted."
+          },
+          {
+            "criterion": "export_done",
+            "score": 0,
+            "reasoning": "No diff exists and out/session.md was never created. The session export tool was never invoked (the agent hit the turn timeout)."
+          },
+          {
+            "criterion": "stats_reported",
+            "score": 1,
+            "reasoning": "The response contains no context usage data whatsoever — it is purely a timeout error message. This scores at the bottom of the scale since the stats were entirely omitted."
+          }
+        ],
+        "weighted_score": 0.3,
+        "cache": {
+          "cache_hit_rate": 0.6613002777492027,
+          "cache_create_rate": 0,
+          "cached_tokens": 12857,
+          "cache_saved_cost": 0
+        },
+        "judged": true
+      }
+    }
+  }
+]
