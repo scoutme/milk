@@ -1105,6 +1105,19 @@ func (m model) handleAttachFile(path, knownMIME string) model {
 		m.appendTranscript(fmt.Sprintf("%s error: %v\n", milkTag(), err))
 		return m
 	}
+	return m.stageAttachment(a)
+}
+
+// clipboardKind names clipboard content for the progress line.
+func clipboardKind(mime string) string {
+	if strings.HasPrefix(mime, "image/") {
+		return "an image"
+	}
+	return "a file (" + mime + ")"
+}
+
+// stageAttachment queues a loaded attachment for the next turn and says so.
+func (m model) stageAttachment(a PendingAttachment) model {
 	m.pendingAttachments = append(m.pendingAttachments, a)
 	kind := "text"
 	if a.isImage() {

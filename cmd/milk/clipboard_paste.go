@@ -11,19 +11,52 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// clipboardAttachMsg is sent when a clipboard probe successfully extracts
-// non-text content and saves it to a temp file.
-type clipboardAttachMsg struct {
-	path string // temp file path; caller removes after loading
+// A clipboard paste of non-text content runs in three visible steps so the
+// user is never left looking at a silent prompt (an image can take seconds to
+// read from the clipboard and shrink, and they used to paste again meanwhile):
+//
+//  1. startClipboardProbe prints "reading clipboard…" at once and marks the
+//     paste busy (a second paste while busy is declined with a message);
+//  2. the probe finishes → clipboardReadMsg ("got N KB, optimizing…");
+//  3. the attachment is loaded and shrunk off the UI goroutine → clipboardAttachMsg,
+//     which stages it. Every path ends in one of clipboardAttachMsg /
+//     clipboardNoToolMsg / clipboardDoneMsg, each of which clears the busy flag.
+
+// clipboardReadMsg is sent when a clipboard probe extracted non-text content
+// and saved it to a temp file; the (possibly slow) load/shrink step follows.
+type clipboardReadMsg struct {
+	path string // temp file path; the load step removes it
 	mime string
-	tool string // "xclip" or "wl-paste"
+	tool string // "xclip", "wl-paste" or "powershell"
+	size int
+}
+
+// clipboardAttachMsg carries the loaded (and, for images, already shrunk)
+// attachment, ready to stage.
+type clipboardAttachMsg struct {
+	att  PendingAttachment
+	tool string
 }
 
 // clipboardNoToolMsg is sent when a clipboard probe finds no suitable tool.
 type clipboardNoToolMsg struct{}
 
-// probeClipboardCmd returns a tea.Cmd that probes the clipboard off the main
-// goroutine and sends the result as a clipboardAttachMsg or clipboardNoToolMsg.
+// clipboardDoneMsg ends a paste that produced nothing to stage (clipboard held
+// only text, or reading it failed); note explains why.
+type clipboardDoneMsg struct{ note string }
+
+// startClipboardProbe begins a clipboard paste unless one is already running.
+func (m model) startClipboardProbe() (model, tea.Cmd) {
+	if m.clipboardBusy {
+		m.appendTranscript(milkTag() + " still processing the previous paste — wait for it to finish\n")
+		return m, nil
+	}
+	m.clipboardBusy = true
+	m.appendTranscript(milkTag() + " reading clipboard…\n")
+	return m, m.probeClipboardCmd()
+}
+
+// probeClipboardCmd probes the clipboard off the main goroutine.
 func (m model) probeClipboardCmd() tea.Cmd {
 	return func() tea.Msg {
 		r, err := probeClipboard()
@@ -31,14 +64,26 @@ func (m model) probeClipboardCmd() tea.Cmd {
 			return clipboardNoToolMsg{}
 		}
 		if err != nil {
-			// errClipboardNoContent or other — silent, nothing to attach.
-			return nil
+			return clipboardDoneMsg{note: "clipboard has nothing to attach (text only or empty)"}
 		}
 		path, err := saveClipboardTemp(r.data, r.mimeType)
 		if err != nil {
-			return nil
+			return clipboardDoneMsg{note: "could not save the clipboard content: " + err.Error()}
 		}
-		return clipboardAttachMsg{path: path, mime: r.mimeType, tool: r.tool}
+		return clipboardReadMsg{path: path, mime: r.mimeType, tool: r.tool, size: len(r.data)}
+	}
+}
+
+// loadClipboardCmd loads the saved clipboard file as an attachment — for an
+// image this includes the shrink step, the slow part — off the UI goroutine.
+func loadClipboardCmd(msg clipboardReadMsg) tea.Cmd {
+	return func() tea.Msg {
+		defer os.Remove(msg.path)
+		a, err := loadAttachmentMIME(msg.path, msg.mime)
+		if err != nil {
+			return clipboardDoneMsg{note: "error: " + err.Error()}
+		}
+		return clipboardAttachMsg{att: a, tool: msg.tool}
 	}
 }
 
