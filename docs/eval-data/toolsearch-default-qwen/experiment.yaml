@@ -1,0 +1,32 @@
+# MACHINE-LOCAL (docs/internal/eval-artifacts.md) — tool_search default-flip
+# evidence for a SECOND SMALL-WINDOW model (issue #480), after the gemma runs
+# (toolsearch-default-gemma): does the discovery loop generalize across small
+# code models, or are gemma's caveats model-specific?
+#
+# Subject: qwen2.5-coder-3b-instruct q8_0 served by llama-server on :8354
+# (alias "qwen-coder-3b", FULL GPU offload -ngl 99 -c 16384, ~25 tok/s bench).
+# Honesty note: this is the real local qwen model — the config's
+# "qwen3.5-4B-super-coder:Q4_0" GGUF is a 4KB LFS pointer, never downloaded.
+#
+# Basis identical to the gemma/mimo runs: tier FULL on both arms, only
+# `tool_search` differs (off = status quo wire / auto = pins + tool_search +
+# stubs), calibrated discovery scenario, judge mimo-pro-local, subject pinned
+# to primary — no hop.
+#
+# Reproduce:  milk eval run --experiment ~/.milk/eval/experiments/toolsearch-default-qwen.yaml
+name: toolsearch-default-qwen
+description: >-
+  Does the tool_search discovery loop work on a second small local code model
+  (qwen2.5-coder-3b q8) — quality parity off vs auto, discovery behavior,
+  wire/payload delta — evidence for the tool_search default decision.
+
+agents:
+  - "milk-tui[--label,ts-off,--sandbox-seed,~/.milk/eval/configs/q-ts-off-config.json,--allow-tools,--turn-timeout,30m,--agent,qwen-coder-3b,--primary,--milk-bin,~/.milk/eval/bins/milk-qwen-probe]"
+  - "milk-tui[--label,ts-on,--sandbox-seed,~/.milk/eval/configs/q-ts-on-config.json,--allow-tools,--turn-timeout,30m,--agent,qwen-coder-3b,--primary,--milk-bin,~/.milk/eval/bins/milk-qwen-probe]"
+
+scenarios: ~/.milk/eval/scenarios-discovery
+
+repetitions: 3
+judge_agent: mimo-pro-local
+
+results: ~/.milk/eval/results/toolsearch-default-qwen

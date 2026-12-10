@@ -1,0 +1,14 @@
+# Arms-swapped repeat of the payload-diet / lean-prompt A/B on the current benchmark
+# (hidden-test checks). Same binary for both arms, config-only difference; the
+# arm order is the only thing that differs between -r1 and -r2.
+name: ab-tool-r1
+description: "tool_description_tier full vs lean, order full→lean"
+agents:
+  - "milk-tui[--label,tool-full,--sandbox-seed,~/.milk/eval/configs/ab-tool-full.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-main3]"
+  - "milk-tui[--label,tool-lean,--sandbox-seed,~/.milk/eval/configs/ab-tool-lean.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-main3]"
+scenarios: /home/user/altworkspace/milk/eval/scenarios
+select:
+  exclude_tags: [smoke, milk-regression]
+repetitions: 1
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/ab-tool-r1

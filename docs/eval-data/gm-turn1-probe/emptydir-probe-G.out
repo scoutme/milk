@@ -1,0 +1,12 @@
+G_small_line_in_system 695425565 ['record_memory']
+G_small_line_in_system 2035525363 ['record_memory']
+G_small_line_in_system 323946140 ['record_memory']
+G_small_line_in_system 847877000 ['record_memory']
+G_small_line_in_system 1397871145 ['record_memory']
+G_small_line_in_system 103694313 ['record_memory', 'record_memory', 'record_memory', 'record_memory']
+G_small_line_in_system 155555738 ['record_memory']
+G_small_line_in_system 1763673107 ['record_memory']
+G_small_line_in_system 1150797846 ['record_memory']
+G_small_line_in_system 202142729 ['record_memory', 'record_memory', 'record_memory', 'record_memory']
+SUMMARY {"G_small_line_in_system": "10/10"}
+server stopped

@@ -1,0 +1,20 @@
+# teamhub-quarter-s on a small LOCAL model, milk vs plain pi, one at a time
+# (the workstation serves one model; experiment runs are sequential).
+# Server: ~/llama.cpp/build/bin/llama-server -m ~/models/gemma-4-E4B-qat/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf
+#         --host 127.0.0.1 --port 8080 -ngl 99 -c 32768 -np 1 --jinja --flash-attn on   (f16 KV; probe: same decode speed as 16K, see /tmp/gen/ctxprobe)
+# milk: candidate/long-session binary, minimal seed with only the gemma agent (no escalation,
+#       no MCP); pi: plain, models.json seeded into its fresh sandbox (--pi-models).
+name: gm-tq-r1
+description: teamhub-quarter-s, gemma-4-E4B local, candidate milk vs plain pi
+agents:
+  - "milk-tui[--label,milk-cand,--sandbox-seed,~/.milk/eval/configs/gm-seed-minimal.json,--allow-tools,--turn-timeout,45m,--agent,gemma,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-candidate2]"
+  - "pi[--pi-models,~/.milk/eval/configs/pi-llamacpp.json,--model,llamacpp/gemma4]"
+isolate: bwrap
+sandbox:
+  mode: fresh
+scenarios: /tmp/gen/scen-cand
+select:
+  names: [teamhub-quarter-s]
+repetitions: 3
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/gm-tq-r1

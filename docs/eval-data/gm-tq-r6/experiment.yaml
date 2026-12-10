@@ -1,0 +1,17 @@
+# teamhub-quarter-s on gemma-4-E4B (16K window, local), current build f5ace79 (milk-candidate6):
+# milk-small = auto profile (window 16K -> small), milk-std = context_profile: standard (same agent otherwise).
+# One agent, no escalation, no MCP. Server: llama-server -c 16384 -np 1 --jinja --flash-attn on (see /tmp/gen/run-gemma5.sh).
+name: gm-tq-r6
+description: teamhub-quarter-s, gemma-4-E4B local, f5ace79 small vs standard profile at a 16K window
+agents:
+  - "milk-tui[--label,milk-small,--sandbox-seed,~/.milk/eval/configs/gm-seed-16k.json,--allow-tools,--turn-timeout,45m,--agent,gemma,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-candidate6]"
+  - "milk-tui[--label,milk-std,--sandbox-seed,~/.milk/eval/configs/gm-seed-16k-standard.json,--allow-tools,--turn-timeout,45m,--agent,gemma,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-candidate6]"
+isolate: bwrap
+sandbox:
+  mode: fresh
+scenarios: /tmp/gen/scen-cand
+select:
+  names: [teamhub-quarter-s]
+repetitions: 3
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/gm-tq-r6

@@ -1,0 +1,17 @@
+# teamhub-quarter-s, MiMo, current build f5ace79 (milk-candidate6): default profile, forced small profile, and pi,
+# same run, same minimal seed + bwrap, 3 reps.
+name: tq-cand-r8
+description: teamhub-quarter-s, MiMo, f5ace79 default vs forced-small vs pi
+agents:
+  - "milk-tui[--label,milk-c6,--sandbox-seed,~/.milk/eval/configs/tq-seed-minimal.json,--allow-tools,--turn-timeout,20m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-candidate6]"
+  - "milk-tui[--label,milk-c6-small,--sandbox-seed,~/.milk/eval/configs/tq-seed-small.json,--allow-tools,--turn-timeout,20m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-candidate6]"
+  - "pi[--model,xiaomi/mimo-v2.6-flash]"
+isolate: bwrap
+sandbox:
+  mode: fresh
+scenarios: /tmp/gen/scen-cand
+select:
+  names: [teamhub-quarter-s]
+repetitions: 3
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/tq-cand-r8

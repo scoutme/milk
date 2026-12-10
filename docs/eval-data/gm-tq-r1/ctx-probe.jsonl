@@ -1,0 +1,5 @@
+{"ctx": 16384, "kv": "f16", "loaded": true, "vram_mib": 3463, "probe": {"prompt_n": 9612, "prompt_tps": 1339.3, "gen_n": 128, "gen_tps": 28.4, "wall_s": 11.7}}
+{"ctx": 32768, "kv": "f16", "loaded": true, "vram_mib": 3751, "probe": {"prompt_n": 9612, "prompt_tps": 1313.0, "gen_n": 128, "gen_tps": 28.3, "wall_s": 11.9}}
+{"ctx": 32768, "kv": "q8_0", "loaded": true, "vram_mib": 3533, "probe": {"prompt_n": 9612, "prompt_tps": 1276.6, "gen_n": 128, "gen_tps": 26.5, "wall_s": 12.4}}
+{"ctx": 65536, "kv": "q8_0", "loaded": true, "vram_mib": 3837, "probe": {"prompt_n": 9612, "prompt_tps": 1270.0, "gen_n": 128, "gen_tps": 26.5, "wall_s": 12.4}}
+{"ctx": 131072, "kv": "q8_0", "loaded": true, "vram_mib": 3853, "probe": {"prompt_n": 9612, "prompt_tps": 708.4, "gen_n": 128, "gen_tps": 15.9, "wall_s": 21.7}}

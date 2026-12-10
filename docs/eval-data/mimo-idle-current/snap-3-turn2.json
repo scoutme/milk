@@ -1,0 +1,1 @@
+{"mimo-v2.6-flash\u0000primary": {"model": "mimo-v2.6-flash", "agent": "primary", "prompt": 8188, "completion": 27, "cache_read": 7936, "decode_seconds": 0.444642173, "ttft_seconds": 3.75087925, "requests": 2}}

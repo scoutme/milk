@@ -1,0 +1,13 @@
+# Does the claim-scope rule (e6defaa, in v1.0.0) work on mimo-v2.6-flash?
+# fix-typo only, 5 reps per arm, main build. Arms differ in ONE knob:
+#   ts-auto = shipped defaults (system_prompt_tier standard, tool_search auto)
+#   ts-off  = the claim-scope-473 config (standard, tool_search off)
+name: fixtypo-claimscope-n5
+description: fix-typo x5 on main, tool_search auto vs off
+agents:
+  - "milk-tui[--label,ts-auto,--sandbox-seed,~/.milk/config.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-main]"
+  - "milk-tui[--label,ts-off,--sandbox-seed,~/.milk/eval/configs/sys-off-config.json,--allow-tools,--turn-timeout,45m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-main]"
+scenarios: /home/user/.milk/eval/scenarios-fixtypo
+repetitions: 5
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/fixtypo-claimscope-n5

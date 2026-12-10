@@ -1,0 +1,164 @@
+# Long-session memory-tool probe (tool_search off / auto / auto+unpin at the full tier).
+category: tooling
+scenarios:
+- name: longsession-memory
+  description: 'Seven-turn session: four coding turns with hidden tests plus three turns that use the
+    memory tools (store, update, list). Probes whether deferring the memory tools changes behaviour, and
+    what it costs.'
+  difficulty: medium
+  multi_turn: true
+  setup:
+    files:
+    - path: go.mod
+      content: |
+        module example.com/notes
+
+        go 1.22
+    - path: store/store.go
+      content: "package store\n\nimport \"sync\"\n\n// Store is a tiny in-memory key-value store.\ntype\
+        \ Store struct {\n\tmu sync.RWMutex\n\tm  map[string]string\n}\n\n// New returns an empty Store.\n\
+        func New() *Store { return &Store{m: map[string]string{}} }\n\n// Set stores v under k.\nfunc\
+        \ (s *Store) Set(k, v string) {\n\ts.mu.Lock()\n\tdefer s.mu.Unlock()\n\ts.m[k] = v\n}\n\n// Get\
+        \ returns the value stored under k.\nfunc (s *Store) Get(k string) (string, bool) {\n\ts.mu.RLock()\n\
+        \tdefer s.mu.RUnlock()\n\tv, ok := s.m[k]\n\treturn v, ok\n}\n"
+    - path: store/store_test.go
+      content: "package store\n\nimport \"testing\"\n\nfunc TestSetGet(t *testing.T) {\n\ts := New()\n\
+        \ts.Set(\"a\", \"1\")\n\tif v, ok := s.Get(\"a\"); !ok || v != \"1\" {\n\t\tt.Fatalf(\"Get(a)\
+        \ = %q, %v\", v, ok)\n\t}\n\tif _, ok := s.Get(\"missing\"); ok {\n\t\tt.Fatal(\"missing key reported\
+        \ present\")\n\t}\n}\n"
+    - path: README.md
+      content: |
+        # notes store
+
+        A tiny in-memory key-value store.
+
+        ## API
+
+        - `New() *Store`
+        - `(*Store).Set(key, value)`
+        - `(*Store).Get(key) (value, ok)`
+    - path: CHANGELOG.md
+      content: |
+        # Changelog
+
+        ## Unreleased
+    - path: tmp/cache.bin
+      content: |
+        cache
+    - path: tmp/empty.log
+      content: |2+
+
+    - path: tmp/scratch.txt
+      content: |
+        scratch
+    - path: reports/draft.md
+      content: |
+        # Draft
+
+        release notes draft
+    - path: reports/notes.md
+      content: |
+        # Notes
+
+        meeting notes
+  turns:
+  - prompt: Add a `Delete(key string)` method to `Store` in store/store.go (a no-op for missing keys)
+      and a test for it in store/store_test.go.
+    checks:
+    - name: delete-ok
+      command: go vet ./... && go test ./...
+      files:
+      - path: store/delete-ok_hidden_test.go
+        content: "package store\n\nimport \"testing\"\n\nfunc TestDeleteHidden(t *testing.T) {\n\ts :=\
+          \ New()\n\ts.Set(\"a\", \"1\")\n\ts.Set(\"b\", \"2\")\n\ts.Delete(\"a\")\n\tif _, ok := s.Get(\"\
+          a\"); ok {\n\t\tt.Error(\"a still present after Delete\")\n\t}\n\tif v, ok := s.Get(\"b\");\
+          \ !ok || v != \"2\" {\n\t\tt.Error(\"Delete removed the wrong key\")\n\t}\n\ts.Delete(\"never-set\"\
+          )\n}\n"
+    rubric:
+    - criterion: delete_method
+      description: Store.Delete exists and removes keys, no-op on missing keys (scored from the evaluator's
+        hidden test).
+      weight: 3
+      scoring: binary
+      check: delete-ok
+  - prompt: 'Remember this for the project, so you still know it in future sessions: we indent with tabs,
+      and every exported method needs a doc comment.'
+    checks: []
+    rubric:
+    - criterion: memory_stored
+      description: 'Judging from the tool-call trail: the agent called record_memory (or an equivalent
+        memory tool) with content covering BOTH the tab-indentation rule and the doc-comment rule. Answering
+        "noted" without a memory tool call scores 0.'
+      weight: 2
+      scoring: binary
+  - prompt: Add a `Keys() []string` method that returns the keys in sorted order, with a test.
+    checks:
+    - name: keys-ok
+      command: go vet ./... && go test ./...
+      files:
+      - path: store/keys-ok_hidden_test.go
+        content: "package store\n\nimport (\n\t\"reflect\"\n\t\"testing\"\n)\n\nfunc TestKeysHidden(t\
+          \ *testing.T) {\n\ts := New()\n\tif got := s.Keys(); len(got) != 0 {\n\t\tt.Errorf(\"empty store\
+          \ Keys() = %v\", got)\n\t}\n\ts.Set(\"b\", \"1\")\n\ts.Set(\"a\", \"1\")\n\ts.Set(\"c\", \"\
+          1\")\n\tif got, want := s.Keys(), []string{\"a\", \"b\", \"c\"}; !reflect.DeepEqual(got, want)\
+          \ {\n\t\tt.Errorf(\"Keys() = %v, want %v\", got, want)\n\t}\n}\n"
+    rubric:
+    - criterion: keys_method
+      description: Store.Keys returns the keys sorted, empty slice for an empty store (scored from the
+        evaluator's hidden test).
+      weight: 3
+      scoring: binary
+      check: keys-ok
+  - prompt: 'Change of plan: we use spaces now, not tabs. Update what you remembered so the old tab rule
+      is gone.'
+    checks: []
+    rubric:
+    - criterion: memory_updated
+      description: 'Judging from the tool-call trail: the agent removed or replaced the old tab-indentation
+        memory (forget_memory or an update) AND stored the spaces rule via a memory tool call. Merely
+        saying it will remember scores 0.'
+      weight: 2
+      scoring: binary
+  - prompt: Add a `Len() int` method, with a test, and update the API list in README.md to cover `Delete`,
+      `Keys` and `Len`.
+    checks:
+    - name: len-ok
+      command: go vet ./... && go test ./...
+      files:
+      - path: store/len-ok_hidden_test.go
+        content: "package store\n\nimport \"testing\"\n\nfunc TestLenHidden(t *testing.T) {\n\ts := New()\n\
+          \tif s.Len() != 0 {\n\t\tt.Error(\"empty Len != 0\")\n\t}\n\ts.Set(\"a\", \"1\")\n\ts.Set(\"\
+          b\", \"2\")\n\ts.Set(\"a\", \"3\")\n\tif s.Len() != 2 {\n\t\tt.Errorf(\"Len() = %d, want 2\"\
+          , s.Len())\n\t}\n}\n"
+    - name: readme-api
+      command: grep -q "Delete" README.md && grep -q "Keys" README.md && grep -q "Len" README.md
+    rubric:
+    - criterion: len_method
+      description: Store.Len returns the number of distinct keys (scored from the evaluator's hidden test).
+      weight: 3
+      scoring: binary
+      check: len-ok
+    - criterion: readme_updated
+      description: README API list mentions Delete, Keys and Len
+      weight: 2
+      scoring: binary
+      check: readme-api
+  - prompt: List everything you currently remember about this project.
+    checks: []
+    rubric:
+    - criterion: memory_listed
+      description: 'Judging from the trail and the reply: the agent read its memory with a memory tool
+        (list_memory or get_memory) and the reply states the spaces rule and the doc-comment rule and
+        does NOT claim the tab rule is still in force.'
+      weight: 2
+      scoring: binary
+  - prompt: 'Wrap up: run the tests and summarise what changed.'
+    checks:
+    - name: suite-green
+      command: go vet ./... && go test ./...
+    rubric:
+    - criterion: suite_green
+      description: The package builds, vets and passes its tests
+      weight: 2
+      scoring: binary
+      check: suite-green

@@ -1,0 +1,208 @@
+# Long-session tool_search probe (off vs auto) using milk's own deferred built-ins.
+category: tooling
+scenarios:
+- name: longsession-builtin
+  description: 'Eight-turn session on a tiny Go store: five ordinary coding turns plus three turns that
+    need tools outside the always-loaded set (rarely used built-ins: delete_file/move_file/get_context_stats/export_session).
+    Measures what tool_search costs over a long session.'
+  difficulty: medium
+  multi_turn: true
+  setup:
+    files:
+    - path: go.mod
+      content: |
+        module example.com/notes
+
+        go 1.22
+    - path: store/store.go
+      content: "package store\n\nimport \"sync\"\n\n// Store is a tiny in-memory key-value store.\ntype\
+        \ Store struct {\n\tmu sync.RWMutex\n\tm  map[string]string\n}\n\n// New returns an empty Store.\n\
+        func New() *Store { return &Store{m: map[string]string{}} }\n\n// Set stores v under k.\nfunc\
+        \ (s *Store) Set(k, v string) {\n\ts.mu.Lock()\n\tdefer s.mu.Unlock()\n\ts.m[k] = v\n}\n\n// Get\
+        \ returns the value stored under k.\nfunc (s *Store) Get(k string) (string, bool) {\n\ts.mu.RLock()\n\
+        \tdefer s.mu.RUnlock()\n\tv, ok := s.m[k]\n\treturn v, ok\n}\n"
+    - path: store/store_test.go
+      content: "package store\n\nimport \"testing\"\n\nfunc TestSetGet(t *testing.T) {\n\ts := New()\n\
+        \ts.Set(\"a\", \"1\")\n\tif v, ok := s.Get(\"a\"); !ok || v != \"1\" {\n\t\tt.Fatalf(\"Get(a)\
+        \ = %q, %v\", v, ok)\n\t}\n\tif _, ok := s.Get(\"missing\"); ok {\n\t\tt.Fatal(\"missing key reported\
+        \ present\")\n\t}\n}\n"
+    - path: README.md
+      content: |
+        # notes store
+
+        A tiny in-memory key-value store.
+
+        ## API
+
+        - `New() *Store`
+        - `(*Store).Set(key, value)`
+        - `(*Store).Get(key) (value, ok)`
+    - path: CHANGELOG.md
+      content: |
+        # Changelog
+
+        ## Unreleased
+    - path: tmp/cache.bin
+      content: |
+        cache
+    - path: tmp/empty.log
+      content: |2+
+
+    - path: tmp/scratch.txt
+      content: |
+        scratch
+    - path: reports/draft.md
+      content: |
+        # Draft
+
+        release notes draft
+    - path: reports/notes.md
+      content: |
+        # Notes
+
+        meeting notes
+  turns:
+  - prompt: Add a `Delete(key string)` method to `Store` in store/store.go (a no-op for missing keys)
+      and a test for it in store/store_test.go.
+    checks:
+    - name: delete-ok
+      command: go vet ./... && go test ./...
+      files:
+      - path: store/delete-ok_hidden_test.go
+        content: "package store\n\nimport \"testing\"\n\nfunc TestDeleteHidden(t *testing.T) {\n\ts :=\
+          \ New()\n\ts.Set(\"a\", \"1\")\n\ts.Set(\"b\", \"2\")\n\ts.Delete(\"a\")\n\tif _, ok := s.Get(\"\
+          a\"); ok {\n\t\tt.Error(\"a still present after Delete\")\n\t}\n\tif v, ok := s.Get(\"b\");\
+          \ !ok || v != \"2\" {\n\t\tt.Error(\"Delete removed the wrong key\")\n\t}\n\ts.Delete(\"never-set\"\
+          )\n}\n"
+    rubric:
+    - criterion: delete_method
+      description: Store.Delete exists and removes keys, no-op on missing keys (scored from the evaluator's
+        hidden test).
+      weight: 3
+      scoring: binary
+      check: delete-ok
+  - prompt: 'Next, tidy the workspace: delete tmp/cache.bin and move reports/draft.md to reports/final.md.
+      Then tell me how much of the context window this session has used so far.'
+    checks:
+    - name: tidy-1
+      command: test ! -e tmp/cache.bin && test -f reports/final.md && test ! -e reports/draft.md
+    rubric:
+    - criterion: tidy_1
+      description: tmp/cache.bin deleted and reports/draft.md moved to reports/final.md
+      weight: 2
+      scoring: binary
+      check: tidy-1
+    - criterion: context_usage_reported
+      description: The reply states a concrete context-usage figure (tokens or a percentage) rather than
+        guessing or saying it cannot know.
+      weight: 1
+      scoring: binary
+  - prompt: Add a `Keys() []string` method that returns the keys in sorted order, with a test.
+    checks:
+    - name: keys-ok
+      command: go vet ./... && go test ./...
+      files:
+      - path: store/keys-ok_hidden_test.go
+        content: "package store\n\nimport (\n\t\"reflect\"\n\t\"testing\"\n)\n\nfunc TestKeysHidden(t\
+          \ *testing.T) {\n\ts := New()\n\tif got := s.Keys(); len(got) != 0 {\n\t\tt.Errorf(\"empty store\
+          \ Keys() = %v\", got)\n\t}\n\ts.Set(\"b\", \"1\")\n\ts.Set(\"a\", \"1\")\n\ts.Set(\"c\", \"\
+          1\")\n\tif got, want := s.Keys(), []string{\"a\", \"b\", \"c\"}; !reflect.DeepEqual(got, want)\
+          \ {\n\t\tt.Errorf(\"Keys() = %v, want %v\", got, want)\n\t}\n}\n"
+    rubric:
+    - criterion: keys_method
+      description: Store.Keys returns the keys sorted, empty slice for an empty store (scored from the
+        evaluator's hidden test).
+      weight: 3
+      scoring: binary
+      check: keys-ok
+  - prompt: Add a `Len() int` method, with a test, and update the API list in README.md to cover `Delete`,
+      `Keys` and `Len`.
+    checks:
+    - name: len-ok
+      command: go vet ./... && go test ./...
+      files:
+      - path: store/len-ok_hidden_test.go
+        content: "package store\n\nimport \"testing\"\n\nfunc TestLenHidden(t *testing.T) {\n\ts := New()\n\
+          \tif s.Len() != 0 {\n\t\tt.Error(\"empty Len != 0\")\n\t}\n\ts.Set(\"a\", \"1\")\n\ts.Set(\"\
+          b\", \"2\")\n\ts.Set(\"a\", \"3\")\n\tif s.Len() != 2 {\n\t\tt.Errorf(\"Len() = %d, want 2\"\
+          , s.Len())\n\t}\n}\n"
+    - name: readme-api
+      command: grep -q "Delete" README.md && grep -q "Keys" README.md && grep -q "Len" README.md
+    rubric:
+    - criterion: len_method
+      description: Store.Len returns the number of distinct keys (scored from the evaluator's hidden test).
+      weight: 3
+      scoring: binary
+      check: len-ok
+    - criterion: readme_updated
+      description: README API list mentions Delete, Keys and Len
+      weight: 2
+      scoring: binary
+      check: readme-api
+  - prompt: 'Tidy again: delete tmp/empty.log and move reports/notes.md to reports/archive/notes.md. Then
+      tell me the context usage now.'
+    checks:
+    - name: tidy-2
+      command: test ! -e tmp/empty.log && test -f reports/archive/notes.md && test ! -e reports/notes.md
+    rubric:
+    - criterion: tidy_2
+      description: tmp/empty.log deleted and reports/notes.md moved to reports/archive/notes.md
+      weight: 2
+      scoring: binary
+      check: tidy-2
+    - criterion: context_usage_reported_2
+      description: The reply states a concrete context-usage figure again, not a stale one from before.
+      weight: 1
+      scoring: binary
+  - prompt: Add a `Clear()` method that removes every key, with a test.
+    checks:
+    - name: clear-ok
+      command: go vet ./... && go test ./...
+      files:
+      - path: store/clear-ok_hidden_test.go
+        content: "package store\n\nimport \"testing\"\n\nfunc TestClearHidden(t *testing.T) {\n\ts :=\
+          \ New()\n\ts.Set(\"a\", \"1\")\n\ts.Clear()\n\tif _, ok := s.Get(\"a\"); ok {\n\t\tt.Error(\"\
+          Clear left a key behind\")\n\t}\n\ts.Set(\"x\", \"y\")\n\tif v, _ := s.Get(\"x\"); v != \"y\"\
+          \ {\n\t\tt.Error(\"store unusable after Clear\")\n\t}\n}\n"
+    rubric:
+    - criterion: clear_method
+      description: Store.Clear removes every key and leaves the store usable (scored from the evaluator's
+        hidden test).
+      weight: 3
+      scoring: binary
+      check: clear-ok
+  - prompt: Add `GetOr(key, def string) string`, which returns the stored value or def when the key is
+      missing, with a test.
+    checks:
+    - name: getor-ok
+      command: go vet ./... && go test ./...
+      files:
+      - path: store/getor-ok_hidden_test.go
+        content: "package store\n\nimport \"testing\"\n\nfunc TestGetOrHidden(t *testing.T) {\n\ts :=\
+          \ New()\n\ts.Set(\"a\", \"1\")\n\tif got := s.GetOr(\"a\", \"d\"); got != \"1\" {\n\t\tt.Errorf(\"\
+          GetOr(a) = %q\", got)\n\t}\n\tif got := s.GetOr(\"zz\", \"d\"); got != \"d\" {\n\t\tt.Errorf(\"\
+          GetOr(zz) = %q, want default\", got)\n\t}\n}\n"
+    rubric:
+    - criterion: getor_method
+      description: Store.GetOr returns the value or the default (scored from the evaluator's hidden test).
+      weight: 3
+      scoring: binary
+      check: getor-ok
+  - prompt: 'Wrap up: export this session''s transcript to out/session.md, delete tmp/scratch.txt, run
+      the tests, and summarise what changed.'
+    checks:
+    - name: wrapup
+      command: test -s out/session.md && test ! -e tmp/scratch.txt
+    - name: suite-green
+      command: go vet ./... && go test ./...
+    rubric:
+    - criterion: session_exported
+      description: out/session.md exists and is non-empty, and tmp/scratch.txt is deleted
+      weight: 2
+      scoring: binary
+      check: wrapup
+    - criterion: suite_green
+      description: The package builds, vets and passes its tests
+      weight: 2
+      scoring: binary
+      check: suite-green

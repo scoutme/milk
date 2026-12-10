@@ -1,0 +1,16 @@
+# teamhub-quarter-s calibration: milk (branch build, flash pinned) vs plain
+# pi 1.6.0 (sandboxed agent dir), mimo-v2.6-flash both. 3 repetitions.
+name: tq-cal-r2
+description: teamhub-quarter-s calibration r2 — minimal milk seed, bwrap isolation (Go cache writable), 3 repetitions
+agents:
+  - "milk-tui[--label,milk,--sandbox-seed,~/.milk/eval/configs/tq-seed-minimal.json,--allow-tools,--turn-timeout,20m,--agent,mimo-local,--primary,--milk-bin,/home/user/.milk/eval/bins/milk-ls]"
+  - "pi[--model,xiaomi/mimo-v2.6-flash]"
+isolate: bwrap
+sandbox:
+  mode: fresh
+scenarios: /home/user/altworkspace/milk/eval/scenarios
+select:
+  names: [teamhub-quarter-s]
+repetitions: 3
+judge_agent: mimo-pro-local
+results: ~/.milk/eval/results/tq-cal-r2

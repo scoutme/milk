@@ -1,0 +1,32 @@
+# MACHINE-LOCAL (docs/internal/eval-artifacts.md) — tool_search A/B, Phase 2
+# (issue #480, PR #486). Arms share the feature binary and run at
+# tool_description_tier FULL (where stubs actually shrink the wire — at lean
+# stubs ≈ lean schemas, documented in the design): only `tool_search` differs.
+#
+#   ts-off = tool_search absent (off): all schemas on the wire (status quo)
+#   ts-on  = tool_search: auto: pinned full schemas + tool_search + stubs
+#
+# Subject: mimo-v2.6-flash via --agent,mimo-local --primary (no escalation
+# hop). Judge: mimo-pro-local. Scenarios: the deferred-tool discovery probe
+# (tooling_discovery.yaml, external per user preference) + code_generation
+# + smoke copies for core-tool parity.
+#
+# Reproduce:  milk eval run --experiment ~/.milk/eval/experiments/toolsearch-ab-r1.yaml
+name: toolsearch-ab-r1
+description: >-
+  tool_search off (status quo wire) vs auto (pins + tool_search + stubs) at
+  tool_description_tier full on mimo-v2.6-flash — discovery behavior,
+  parity and payload for PR #486.
+
+agents:
+  - "milk-tui[--label,ts-off,--sandbox-seed,~/.milk/eval/configs/ts-off-config.json,--allow-tools,--turn-timeout,30m,--agent,mimo-local,--primary,--milk-bin,~/.milk/eval/bins/milk-tool-search]"
+  - "milk-tui[--label,ts-on,--sandbox-seed,~/.milk/eval/configs/ts-on-config.json,--allow-tools,--turn-timeout,30m,--agent,mimo-local,--primary,--milk-bin,~/.milk/eval/bins/milk-tool-search]"
+
+# Scenario dir outside the tree (user preference): the discovery probe plus
+# verbatim copies of the repo's code_generation + smoke scenario files.
+scenarios: ~/.milk/eval/scenarios
+
+repetitions: 1
+judge_agent: mimo-pro-local
+
+results: ~/.milk/eval/results/toolsearch-ab-r1
