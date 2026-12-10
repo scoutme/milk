@@ -159,6 +159,11 @@ tasks:
       - .venv/bin/pip install -q -r requirements.txt
       - .venv/bin/mkdocs build
 
+  site:eval-index:
+    desc: Regenerate docs/eval-data/index.html (links every published data file; run after adding a run set)
+    cmds:
+      - python3 scripts/eval-data-index.py
+
   site:serve:
     desc: Serve the milk website locally with live-reload
     dir: website

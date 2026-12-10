@@ -1,0 +1,202 @@
+{
+  "intro": "Per-run results (results.json), the experiment files that produced them (experiment.yaml) and probe scripts behind the evaluation posts. One folder per run set, scrubbed: the OS user name, home paths, cloud ARNs and e-mail addresses are replaced. A results.json is a list with one entry per scenario; each entry has agent_results per agent, with the per-turn run_results (tokens, cost_usd, tool_calls, response, route_history), the scored criteria (binary = executed hidden checks, otherwise the 1-5 judge scores) and the normalised score.",
+  "articles": [
+    {
+      "id": "prompt-cache-warming",
+      "title": "Keeping a prompt cache warm: when it pays and when it doesn't"
+    },
+    {
+      "id": "client-side-tool-search",
+      "title": "Tool search for endpoints that don't have it: a client-side design"
+    },
+    {
+      "id": "long-session-cost",
+      "title": "One long session, two harnesses: milk costs 1.2× pi, and remembers"
+    },
+    {
+      "id": "small-model-first-thing",
+      "title": "On a 4B model, whatever opens the message is the task"
+    }
+  ],
+  "sets": [
+    {
+      "folders": [
+        "bedrock-warm-eval-current"
+      ],
+      "description": "cache warming off vs auto on Bedrock: script, log and token snapshots",
+      "articles": [
+        "prompt-cache-warming"
+      ]
+    },
+    {
+      "folders": [
+        "mimo-idle-current"
+      ],
+      "description": "MiMo idle-gap probe at 3, 12, 20 and 30 minutes: script and token snapshots",
+      "articles": [
+        "prompt-cache-warming"
+      ]
+    },
+    {
+      "folders": [
+        "toolsearch-ab-r1",
+        "toolsearch-ab-r2",
+        "toolsearch-ab-r3"
+      ],
+      "description": "tool_search off vs auto on mimo-v2.6-flash, 3 repetitions each",
+      "articles": [
+        "client-side-tool-search"
+      ]
+    },
+    {
+      "folders": [
+        "toolsearch-reverify"
+      ],
+      "description": "re-verification of the batch-dispatch fix",
+      "articles": [
+        "client-side-tool-search"
+      ]
+    },
+    {
+      "folders": [
+        "toolsearch-default-gemma"
+      ],
+      "description": "gemma-4-E4B default-on probe, including the earlier timestamped attempts",
+      "articles": [
+        "client-side-tool-search"
+      ]
+    },
+    {
+      "folders": [
+        "toolsearch-default-qwen"
+      ],
+      "description": "qwen2.5-coder-3b default-on probe",
+      "articles": [
+        "client-side-tool-search"
+      ]
+    },
+    {
+      "folders": [
+        "longsession-ts-r1",
+        "longsession-ts-r2"
+      ],
+      "description": "eight-turn session, tool_search off vs auto, lean description tier, arm order swapped",
+      "articles": [
+        "client-side-tool-search"
+      ]
+    },
+    {
+      "folders": [
+        "longsession-full-r1",
+        "longsession-full-r2"
+      ],
+      "description": "the same session at the full description tier",
+      "articles": [
+        "client-side-tool-search"
+      ]
+    },
+    {
+      "folders": [
+        "longsession-mem-r1",
+        "longsession-mem-r2",
+        "longsession-mem-r3"
+      ],
+      "description": "memory-heavy session: off / auto / memory tools unpinned",
+      "articles": [
+        "client-side-tool-search"
+      ]
+    },
+    {
+      "folders": [
+        "tq-cal-r2"
+      ],
+      "description": "teamhub-quarter-s, milk vs pi on MiMo before the history-replay fix (milk 2.9x pi)",
+      "articles": [
+        "long-session-cost"
+      ]
+    },
+    {
+      "folders": [
+        "tq-cal-r4"
+      ],
+      "description": "append-only history replay plus the memory fix (set 1)",
+      "articles": [
+        "long-session-cost"
+      ]
+    },
+    {
+      "folders": [
+        "tq-cand-r5a",
+        "tq-cand-r5b"
+      ],
+      "description": "sets 2 and 3",
+      "articles": [
+        "long-session-cost"
+      ]
+    },
+    {
+      "folders": [
+        "tq-cand-r6"
+      ],
+      "description": "set 4: default, forced small profile and pi",
+      "articles": [
+        "long-session-cost"
+      ]
+    },
+    {
+      "folders": [
+        "tq-cand-r7"
+      ],
+      "description": "two milk builds and the forced small profile, side by side (no pi)",
+      "articles": [
+        "long-session-cost"
+      ]
+    },
+    {
+      "folders": [
+        "tq-cand-r8"
+      ],
+      "description": "set 5: release-candidate default, forced small profile and pi",
+      "articles": [
+        "long-session-cost"
+      ]
+    },
+    {
+      "folders": [
+        "bench-cur-r1",
+        "bench-cur-r2"
+      ],
+      "description": "eleven short coding scenarios, milk 1.1.1 release candidate vs pi 1.6.0 on mimo-v2.6-flash, one repetition per folder",
+      "articles": [
+        "long-session-cost"
+      ]
+    },
+    {
+      "folders": [
+        "gm-tq-r1"
+      ],
+      "description": "pi on gemma-4-E4B at 32K (the milk arm in this folder is an earlier build)",
+      "articles": [
+        "small-model-first-thing"
+      ]
+    },
+    {
+      "folders": [
+        "gm-tq-r5"
+      ],
+      "description": "milk with the context block after vs before the user's text (small vs standard profile) on gemma-4-E4B at 32K",
+      "articles": [
+        "small-model-first-thing"
+      ]
+    },
+    {
+      "folders": [
+        "gm-turn1-probe"
+      ],
+      "description": "turn-1 replay probe: scripts, outputs and the captured requests",
+      "articles": [
+        "small-model-first-thing"
+      ]
+    }
+  ]
+}
