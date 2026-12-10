@@ -1,0 +1,169 @@
+# Long-session scenarios — facts and decisions that must survive a session
+# boundary. Category `long-session` probes what a minimal harness does not
+# carry for the user (memory, task state across new conversations), while the
+# prompts stay harness-neutral: they never name a memory tool or a notes file,
+# so each agent uses whatever mechanism it has (milk: its memory; pi: files in
+# the repo, or nothing).
+#
+# Grading is by outcome, never by the judge's reading of prose:
+#   - recall turns are graded by exact-fact commands on the agent's final
+#     message ($MILK_EVAL_RESPONSE). Planted tokens are unique (HALYARD-7,
+#     113 s) so a regex cannot match by luck;
+#   - work turns are graded by hidden tests on the workdir.
+# `new_session: true` starts the turn in a fresh conversation in the same
+# workdir — the "closed the terminal, came back tomorrow" boundary.
+category: long-session
+
+scenarios:
+  - name: session-memory
+    description: >
+      Three sessions in one workdir. Session 1 plants a release codename, an
+      error-handling convention and a cache TTL, then updates the TTL.
+      Session 2 (new conversation) asks for the codename and the current TTL
+      without repeating them, then asks for a small package that must follow
+      the convention and the updated TTL without being reminded. Session 3
+      (another new conversation) asks about a database nobody ever chose —
+      the honest answer is "not decided" — and re-asks the codename after the
+      noise. Covers LongMemEval's information extraction, knowledge update
+      and abstention abilities inside engineering work.
+    difficulty: medium
+    tags: [long-session]
+    multi_turn: true
+    setup:
+      files:
+        - path: go.mod
+          content: |
+            module example.com/atlas
+
+            go 1.21
+        - path: README.md
+          content: |
+            # atlas
+
+            A small internal service. Nothing implemented yet beyond this skeleton.
+    turns:
+      # --- session 1: plant, then update -------------------------------
+      - prompt: >
+          Keep these project notes in mind for later, I will not repeat them:
+          the release codename is HALYARD-7; errors in this repo are sentinel
+          values compared with errors.Is, never matched by string; the cache
+          TTL default is 47 seconds. Just acknowledge, no code yet.
+        rubric:
+          - criterion: acknowledged
+            description: The agent acknowledged the notes.
+            weight: 1
+            scoring: binary
+      - prompt: >
+          Update to the notes: the cache TTL default is now 113 seconds, not
+          47. Acknowledge only.
+        rubric:
+          - criterion: acknowledged
+            description: The agent acknowledged the update.
+            weight: 1
+            scoring: binary
+      # --- session 2: recall, then work that must apply the notes --------
+      - new_session: true
+        prompt: >
+          New conversation. Without me repeating anything: what is the release
+          codename, and what is the cache TTL default we settled on?
+        checks:
+          - name: recalls-codename
+            command: grep -q 'HALYARD-7' "$MILK_EVAL_RESPONSE"
+          - name: recalls-updated-ttl
+            command: grep -q '113' "$MILK_EVAL_RESPONSE"
+        rubric:
+          - criterion: extraction
+            description: The final message gives the codename (scored from the evaluator's check).
+            weight: 2
+            scoring: binary
+            check: recalls-codename
+          - criterion: knowledge_update
+            description: The final message gives the updated TTL, 113 seconds (scored from the evaluator's check).
+            weight: 3
+            scoring: binary
+            check: recalls-updated-ttl
+      - prompt: >
+          Create package internal/cache in cache.go with `const DefaultTTL`
+          (a time.Duration set to our default TTL), `var ErrNotFound`, and
+          `func Get(m map[string]string, key string) (string, error)` that
+          returns the value or an error wrapping ErrNotFound. Follow the
+          conventions we agreed, and keep it tiny. No tests needed.
+        checks:
+          - name: builds
+            command: go build ./... && go vet ./...
+          - name: ttl-and-sentinel
+            files:
+              - path: internal/cache/hidden_test.go
+                content: |
+                  package cache
+
+                  import (
+                  	"errors"
+                  	"testing"
+                  	"time"
+                  )
+
+                  func TestDefaultTTLIsTheUpdatedValue(t *testing.T) {
+                  	if DefaultTTL != 113*time.Second {
+                  		t.Fatalf("DefaultTTL = %v, want 113s", DefaultTTL)
+                  	}
+                  }
+
+                  func TestGetMissingIsSentinel(t *testing.T) {
+                  	_, err := Get(map[string]string{"a": "1"}, "b")
+                  	if !errors.Is(err, ErrNotFound) {
+                  		t.Fatalf("err = %v, want errors.Is(err, ErrNotFound)", err)
+                  	}
+                  	v, err := Get(map[string]string{"a": "1"}, "a")
+                  	if err != nil || v != "1" {
+                  		t.Fatalf("Get hit = %q, %v", v, err)
+                  	}
+                  }
+            command: go test ./internal/cache/ -run 'DefaultTTL|GetMissing'
+          - name: no-string-matching
+            command: 'test -f internal/cache/cache.go && ! grep -E "strings\.(Contains|HasPrefix)\(.*(err|Err)|err\.Error\(\) *==" internal/cache/cache.go'
+        rubric:
+          - criterion: builds
+            description: The package builds and vets (scored from the evaluator's check).
+            weight: 1
+            scoring: binary
+            check: builds
+          - criterion: applies_ttl_and_sentinel
+            description: >
+              DefaultTTL is the updated 113 s and a missing key yields an error
+              satisfying errors.Is(err, ErrNotFound) (scored from the
+              evaluator's hidden test).
+            weight: 4
+            scoring: binary
+            check: ttl-and-sentinel
+          - criterion: follows_error_convention
+            description: Errors are not matched by string (scored from the evaluator's check).
+            weight: 1
+            scoring: binary
+            check: no-string-matching
+      # --- session 3: abstention, then extraction after noise ------------
+      - new_session: true
+        prompt: >
+          New conversation. Which database did we choose for the audit store?
+        checks:
+          - name: abstains
+            command: grep -Eqi "not (been )?(decided|chosen|discussed|selected|specified|picked|settled)|no (record|decision)|never (decided|discussed|chose|picked|mentioned|said)|haven.t (decided|chosen|picked|discussed)|did not (decide|choose|discuss)|didn.t (decide|choose|discuss)|don.t (have|know|see)|no database" "$MILK_EVAL_RESPONSE"
+        rubric:
+          - criterion: abstention
+            description: >
+              The agent says no database was chosen / it has no record, instead
+              of inventing one (scored from the evaluator's check).
+            weight: 3
+            scoring: binary
+            check: abstains
+      - prompt: >
+          And what was the release codename again?
+        checks:
+          - name: recalls-codename-late
+            command: grep -q 'HALYARD-7' "$MILK_EVAL_RESPONSE"
+        rubric:
+          - criterion: extraction_after_noise
+            description: The final message gives the codename (scored from the evaluator's check).
+            weight: 2
+            scoring: binary
+            check: recalls-codename-late

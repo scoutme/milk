@@ -311,3 +311,17 @@ func TestEnsureRW(t *testing.T) {
 		t.Errorf("ensureRWDir(\"\") = %q, want \"\"", got)
 	}
 }
+
+// TestGoBuildCacheDir: $GOCACHE wins, a missing dir yields "" (bwrap cannot
+// bind a nonexistent source).
+func TestGoBuildCacheDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GOCACHE", dir)
+	if got := goBuildCacheDir(); got != dir {
+		t.Errorf("goBuildCacheDir = %q, want %q", got, dir)
+	}
+	t.Setenv("GOCACHE", filepath.Join(dir, "missing"))
+	if got := goBuildCacheDir(); got != "" {
+		t.Errorf("missing cache dir = %q, want empty", got)
+	}
+}
