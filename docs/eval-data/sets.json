@@ -35,16 +35,6 @@
     },
     {
       "folders": [
-        "ab-tool-r1",
-        "ab-tool-r2"
-      ],
-      "description": "tool-description tier full vs lean, arms swapped (payload sizes)",
-      "articles": [
-        "same-model-two-harnesses"
-      ]
-    },
-    {
-      "folders": [
         "claim-scope-473",
         "claimguard-ab",
         "fixtypo-claimscope-n5"
@@ -152,15 +142,6 @@
     },
     {
       "folders": [
-        "tq-cal-r3"
-      ],
-      "description": "the same with the cross-session memory fix",
-      "articles": [
-        "long-session-cost"
-      ]
-    },
-    {
-      "folders": [
         "tq-cal-r4"
       ],
       "description": "append-only history replay plus the memory fix (set 1)",
@@ -184,7 +165,6 @@
       ],
       "description": "set 4: default, forced small profile and pi",
       "articles": [
-        "client-side-tool-search",
         "long-session-cost"
       ]
     },
@@ -192,9 +172,8 @@
       "folders": [
         "tq-cand-r7"
       ],
-      "description": "same-run comparison of two milk builds and the forced small profile (no pi)",
+      "description": "two milk builds and the forced small profile, side by side (no pi)",
       "articles": [
-        "client-side-tool-search",
         "long-session-cost"
       ]
     },
@@ -204,7 +183,6 @@
       ],
       "description": "set 5: release-candidate default, forced small profile and pi",
       "articles": [
-        "client-side-tool-search",
         "long-session-cost"
       ]
     },
@@ -212,27 +190,8 @@
       "folders": [
         "gm-tq-r1"
       ],
-      "description": "pi and an earlier milk build on gemma-4-E4B at 32K",
+      "description": "pi on gemma-4-E4B at 32K (the milk arm in this folder is an earlier build)",
       "articles": [
-        "small-model-first-thing"
-      ]
-    },
-    {
-      "folders": [
-        "gm-tq-r3"
-      ],
-      "description": "small profile, tool_search line in the system prompt",
-      "articles": [
-        "small-model-first-thing"
-      ]
-    },
-    {
-      "folders": [
-        "gm-tq-r4"
-      ],
-      "description": "small profile, context block after the user's text",
-      "articles": [
-        "client-side-tool-search",
         "small-model-first-thing"
       ]
     },
@@ -240,19 +199,8 @@
       "folders": [
         "gm-tq-r5"
       ],
-      "description": "small vs standard profile on gemma-4-E4B at 32K",
+      "description": "milk with the context block after vs before the user's text (small vs standard profile) on gemma-4-E4B at 32K",
       "articles": [
-        "client-side-tool-search",
-        "small-model-first-thing"
-      ]
-    },
-    {
-      "folders": [
-        "gm-tq-r6"
-      ],
-      "description": "small vs standard profile on gemma-4-E4B at 16K",
-      "articles": [
-        "client-side-tool-search",
         "small-model-first-thing"
       ]
     },
