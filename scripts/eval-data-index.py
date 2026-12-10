@@ -59,16 +59,20 @@ def main():
         "<h1>milk evaluation data</h1>",
         f"<p>{html.escape(meta['intro'])}</p>",
     ]
-    posts = sorted({p for s in meta["sets"] for p in s["posts"]})
-    parts.append("<nav>Jump to: " + "".join(f'<a href="#post-{p}">post {p}</a>' for p in posts) + "</nav>")
-    for post in posts:
-        parts.append(f'<h2 id="post-{post}">Post {post}</h2>')
+    titles = {a["id"]: a["title"] for a in meta["articles"]}
+    unknown = sorted({a for s in meta["sets"] for a in s["articles"]} - set(titles))
+    if unknown:
+        sys.exit(f"sets.json: unknown article ids {unknown}")
+    parts.append("<nav>Jump to: " + "".join(
+        f'<a href="#{html.escape(a["id"])}">{html.escape(a["title"])}</a>' for a in meta["articles"]) + "</nav>")
+    for art in meta["articles"]:
+        parts.append(f'<h2 id="{html.escape(art["id"])}">{html.escape(art["title"])}</h2>')
         for s in meta["sets"]:
-            if s["posts"][0] != post:
+            if s["articles"][0] != art["id"]:
                 continue
             note = ""
-            if len(s["posts"]) > 1:
-                note = " (also used in post " + ", ".join(s["posts"][1:]) + ")"
+            if len(s["articles"]) > 1:
+                note = " (also used in: " + "; ".join(html.escape(titles[a]) for a in s["articles"][1:]) + ")"
             parts.append(f'<p class="d">{html.escape(s["description"])}{note}</p>')
             for folder in s["folders"]:
                 parts.append(f'<h3 id="{folder}"><code>{folder}</code></h3><table>')

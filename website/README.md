@@ -28,7 +28,7 @@ hero/marketing markup, kept separate from the technical docs on purpose.
 `docs/eval-data/` holds the scrubbed per-run results behind the evaluation
 posts, one folder per run set. The host serves static files and has no
 directory listings, so `docs/eval-data/index.html` is the entry point: it lists
-every file with a direct link, grouped by post, and the posts link to its
+every file with a direct link, grouped by article title, and the articles link to its
 anchors (`/eval-data/#<folder>`). It is not in the nav. `mkdocs build` copies
 every non-Markdown file under `docs_dir`, so the folder is published at
 `/eval-data/` and `task site:deploy` uploads it with the rest of
@@ -37,6 +37,6 @@ files explicitly).
 
 To add a run set: scrub it (OS user name, home paths, cloud ARNs and e-mail
 addresses must not appear), copy its folder under `docs/eval-data/`, add it to
-`docs/eval-data/sets.json` (folders, posts, one-line description), run
+`docs/eval-data/sets.json` (folders, article ids, one-line description; titles live in the `articles` list), run
 `task site:eval-index`, and keep Markdown out of the folder, because a `.md`
 file would become a site page. The generator fails if a folder has no entry.
