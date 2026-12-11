@@ -264,6 +264,10 @@ Full documentation: **[milkai.dev](https://milkai.dev)**
 | Stability policy | [Stability](docs/reference/stability.md) |
 | Design decisions | [ADRs](docs/adr/README.md) |
 
+## Community
+
+Questions, setups and ideas go to [GitHub Discussions](https://github.com/scoutme/milk/discussions). Updates are on [X @milkai_dev](https://x.com/milkai_dev) and [Bluesky @milkai.dev](https://bsky.app/profile/milkai.dev). See [docs/community.md](docs/community.md) for what the community is for and the ground rules.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for issue and pull-request guidance. Commits follow [Conventional Commits](https://www.conventionalcommits.org/); `main` is protected and changes land through pull requests. This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
