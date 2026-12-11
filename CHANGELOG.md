@@ -9,9 +9,13 @@ the next release's entry.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [1.1.1] "Penguin" — 2026-12-11
+
 Everything merged since `v1.1.0` (2026-12-06).
 
-### Upgrade notes (1.1.0 → next)
+### Upgrade notes (1.1.0 → 1.1.1)
 
 - **`tool_search: auto` no longer engages on small tool sets.** It now
   estimates the net wire saving on a session's first request and only defers
@@ -50,6 +54,9 @@ Everything merged since `v1.1.0` (2026-12-06).
 
 ### Added
 
+- **Evaluation data on the website**: the scrubbed per-run results behind
+  the published measurements are served at `/eval-data/`, with a generated
+  index page that links every file (`task site:eval-index`).
 - **Long-session eval support**: a scenario turn can set `new_session: true`
   (fresh conversation in the same workdir) and `agent:` (per-turn agent/model
   override); checks can read the agent's final message from
