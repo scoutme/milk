@@ -1,6 +1,6 @@
 # Articles
 
-Measurements and design notes from building milk. Each article reports what
+Measurements and design notes from building [milk](https://milkai.dev/). Each article reports what
 we measured on the current release, with the per-run data
 [published file by file](https://milkai.dev/eval-data/).
 
