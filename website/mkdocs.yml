@@ -79,6 +79,11 @@ exclude_docs: |
   internal/
   embed.go
 
+# Articles are published but kept out of the nav: they are reached from links
+# (the README, announcements, docs/articles/index.md), not browsed as docs.
+not_in_nav: |
+  articles/
+
 markdown_extensions:
   - admonition
   - tables
