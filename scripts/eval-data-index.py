@@ -66,7 +66,10 @@ def main():
     parts.append("<nav>Jump to: " + "".join(
         f'<a href="#{html.escape(a["id"])}">{html.escape(a["title"])}</a>' for a in meta["articles"]) + "</nav>")
     for art in meta["articles"]:
-        parts.append(f'<h2 id="{html.escape(art["id"])}">{html.escape(art["title"])}</h2>')
+        title = html.escape(art["title"])
+        if art.get("url"):
+            title = f'<a href="{html.escape(art["url"], quote=True)}">{title}</a>'
+        parts.append(f'<h2 id="{html.escape(art["id"])}">{title}</h2>')
         for s in meta["sets"]:
             if s["articles"][0] != art["id"]:
                 continue

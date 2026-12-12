@@ -6,7 +6,7 @@
 <h1>milk evaluation data</h1>
 <p>Per-run results (results.json), the experiment files that produced them (experiment.yaml) and probe scripts behind the evaluation posts. One folder per run set, scrubbed: the OS user name, home paths, cloud ARNs and e-mail addresses are replaced. A results.json is a list with one entry per scenario; each entry has agent_results per agent, with the per-turn run_results (tokens, cost_usd, tool_calls, response, route_history), the scored criteria (binary = executed hidden checks, otherwise the 1-5 judge scores) and the normalised score.</p>
 <nav>Jump to: <a href="#prompt-cache-warming">Keeping a prompt cache warm: when it pays and when it doesn&#x27;t</a><a href="#client-side-tool-search">Tool search for endpoints that don&#x27;t have it: a client-side design</a><a href="#long-session-cost">One long session, two harnesses: milk costs 1.2× pi, and remembers</a><a href="#small-model-first-thing">On a 4B model, whatever opens the message is the task</a></nav>
-<h2 id="prompt-cache-warming">Keeping a prompt cache warm: when it pays and when it doesn&#x27;t</h2>
+<h2 id="prompt-cache-warming"><a href="../articles/keeping-a-prompt-cache-warm/">Keeping a prompt cache warm: when it pays and when it doesn&#x27;t</a></h2>
 <p class="d">cache warming off vs auto on Bedrock: script, log and token snapshots</p>
 <h3 id="bedrock-warm-eval-current"><code>bedrock-warm-eval-current</code></h3><table>
 <tr><td><a href="bedrock-warm-eval-current/bedrock-warm-eval.log">bedrock-warm-eval.log</a></td><td class="n">3 KB</td></tr>
@@ -28,7 +28,7 @@
 <tr><td><a href="mimo-idle-current/snap-30-turn1.json">snap-30-turn1.json</a></td><td class="n">191 B</td></tr>
 <tr><td><a href="mimo-idle-current/snap-30-turn2.json">snap-30-turn2.json</a></td><td class="n">212 B</td></tr>
 </table>
-<h2 id="client-side-tool-search">Tool search for endpoints that don&#x27;t have it: a client-side design</h2>
+<h2 id="client-side-tool-search"><a href="../articles/client-side-tool-search/">Tool search for endpoints that don&#x27;t have it: a client-side design</a></h2>
 <p class="d">tool_search off vs auto on mimo-v2.6-flash, 3 repetitions each</p>
 <h3 id="toolsearch-ab-r1"><code>toolsearch-ab-r1</code></h3><table>
 <tr><td><a href="toolsearch-ab-r1/results.json">results.json</a></td><td class="n">63 KB</td></tr>
@@ -94,7 +94,7 @@
 <tr><td><a href="longsession-mem-r3/results.json">results.json</a></td><td class="n">137 KB</td></tr>
 <tr><td><a href="longsession-mem-r3/experiment.yaml">experiment.yaml</a></td><td class="n">971 B</td></tr>
 </table>
-<h2 id="long-session-cost">One long session, two harnesses: milk costs 1.2× pi, and remembers</h2>
+<h2 id="long-session-cost"><a href="../articles/one-long-session-two-harnesses/">One long session, two harnesses: milk costs 1.2× pi, and remembers</a></h2>
 <p class="d">teamhub-quarter-s, milk vs pi on MiMo before the history-replay fix (milk 2.9x pi)</p>
 <h3 id="tq-cal-r2"><code>tq-cal-r2</code></h3><table>
 <tr><td><a href="tq-cal-r2/results.json">results.json</a></td><td class="n">711 KB</td></tr>
@@ -138,7 +138,7 @@
 <tr><td><a href="bench-cur-r2/results.json">results.json</a></td><td class="n">1.0 MB</td></tr>
 <tr><td><a href="bench-cur-r2/experiment.yaml">experiment.yaml</a></td><td class="n">1 KB</td></tr>
 </table>
-<h2 id="small-model-first-thing">On a 4B model, whatever opens the message is the task</h2>
+<h2 id="small-model-first-thing"><a href="../articles/small-model-reads-the-first-thing/">On a 4B model, whatever opens the message is the task</a></h2>
 <p class="d">pi on gemma-4-E4B at 32K (the milk arm in this folder is an earlier build)</p>
 <h3 id="gm-tq-r1"><code>gm-tq-r1</code></h3><table>
 <tr><td><a href="gm-tq-r1/results.json">results.json</a></td><td class="n">422 KB</td></tr>
