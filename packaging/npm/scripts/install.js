@@ -92,6 +92,9 @@ async function main() {
   if (process.platform !== 'win32') {
     chmodSync(outPath, 0o755);
   }
+  // Install-channel stamp (issue #508): /update reads "<binary>.channel" and
+  // routes updates to npm instead of replacing a file npm owns.
+  writeFileSync(outPath + '.channel', 'channel: npm\n');
   // Best-effort temp cleanup for any earlier partial install.
   try {
     unlinkSync(outPath + '.download');

@@ -13,6 +13,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/scoutme/milk/internal/config"
@@ -27,6 +28,9 @@ var (
 	updateBinaryPath = updater.CurrentBinaryPath
 	updateApply      = updater.Apply
 	checkLatest      = updater.CheckLatest
+	// currentChannel reads how the running binary was installed (issue #508).
+	// Seam so the routing tests don't need a stamp beside the go-test binary.
+	currentChannel = updater.CurrentChannel
 )
 
 // bookkeepingPatch is updateCheck/skipUpdateRelease's disk write: a
@@ -57,7 +61,10 @@ func updateCheck(ctx context.Context, cfg *config.Config, dir string) (*updater.
 	return rel, nil
 }
 
-// updateInstall downloads rel over the running binary. On Windows the
+// updateInstall downloads rel over the running binary. Callers gate the
+// install channel first (updateChannelGate, issue #508): the guard lives at
+// the surfaces so the refusal prints before any "installing…" line.
+// On Windows the
 // running binary is replaced by renaming it aside (the process keeps the old
 // image until it exits, so callers must tell the user to restart milk itself
 // — a new session would NOT pick the new version up). If the rename is denied
@@ -88,4 +95,49 @@ func skipUpdateRelease(cfg *config.Config, tag string, dir string) {
 // instead). Actionable because it is only ever sent after a completed check.
 func updateAvailableNotice(rel *updater.Release) string {
 	return fmt.Sprintf("%s %s available — /update install (or /update skip)", milkTag(), rel.Tag)
+}
+
+// parseUpdateSub splits a /update argument line into its verb and the force
+// flag (issue #508). Accepted shapes: "", <verb>, "install force", and the
+// bare "force" shorthand for "install force"; anything else reports ok=false
+// so the caller prints the usage line.
+func parseUpdateSub(sub string) (verb string, force, ok bool) {
+	fields := strings.Fields(sub)
+	switch {
+	case len(fields) == 0:
+		return "", false, true
+	case len(fields) == 1 && fields[0] == "force":
+		return "install", true, true
+	case len(fields) == 1:
+		return fields[0], false, true
+	case len(fields) == 2 && fields[0] == "install" && fields[1] == "force":
+		return "install", true, true
+	}
+	return "", false, false
+}
+
+// updateChannelGate decides whether an in-place update may proceed for the
+// running binary's install channel (issue #508). Package-managed binaries
+// (pip, npm stamps) are owned by their manager: an in-place replace would be
+// silently reverted by the manager's next install, so without force it
+// returns a refusal that routes to the manager's own update command; with
+// force it returns a warning to show alongside the forced install.
+// install.sh installs and unstamped binaries (direct builds, pre-#508
+// installs) return "" — in-place replace is the designed behavior there.
+// forceSyntax names the surface's force option ("/update install force" for
+// the slash surfaces, "milk update install --force" for the CLI).
+func updateChannelGate(force bool, forceSyntax string) (refusal, warning string) {
+	switch currentChannel() {
+	case updater.ChannelPyPI:
+		if !force {
+			return fmt.Sprintf("installed via pip — run `pip install -U milkai` to update; to replace the binary in place anyway use %s (your package manager may revert it)", forceSyntax), ""
+		}
+		return "", "installed via pip — replacing the binary in place anyway; `pip install -U milkai` will revert it on the next install"
+	case updater.ChannelNPM:
+		if !force {
+			return fmt.Sprintf("installed via npm — run `npm install -g milkai@latest` to update; to replace the binary in place anyway use %s (your package manager may revert it)", forceSyntax), ""
+		}
+		return "", "installed via npm — replacing the binary in place anyway; `npm install -g milkai@latest` will revert it on the next install"
+	}
+	return "", ""
 }

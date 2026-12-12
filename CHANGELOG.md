@@ -9,7 +9,17 @@ the next release's entry.
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **`/update install` no longer fights the package manager (issue #508)**: the
+  installers stamp the install channel beside the binary (`pypi`, `npm`,
+  `install.sh`), and on a pip/npm install the command refuses to replace a file
+  the package manager owns — routing to `pip install -U milkai` /
+  `npm install -g milkai@latest` instead — because the manager would silently
+  revert an in-place update on its next install. To override: `/update install
+  force` (TUI/ACP, shorthand `/update force`; CLI `milk update install
+  --force`), which prints the revert caveat first. `install.sh` installs and
+  stamp-less binaries keep updating in place as before.
 
 ## [1.1.1] "Penguin" — 2026-12-11
 

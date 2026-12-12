@@ -235,7 +235,7 @@ func TestACPUpdate_UsageLine(t *testing.T) {
 
 	acpPromptText(t, server, id, "/update bogus")
 
-	if got := chunksContaining(conn, "usage: /update [check|status|install|skip]"); len(got) == 0 {
+	if got := chunksContaining(conn, "usage: /update [check|status|install|force|skip]"); len(got) == 0 {
 		t.Errorf("chunks = %q, want the usage line", acpChunks(conn))
 	}
 }

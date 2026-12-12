@@ -1659,9 +1659,17 @@ func (m model) handleOpenFileMsg(msg openFileMsg) (tea.Model, tea.Cmd) {
 	})
 }
 
-// handleUpdateCmd handles /update [check|status|install|skip].
+// handleUpdateCmd handles /update [check|status|install|force|skip] — the
+// force variants ("install force", the "force" shorthand) exist so a
+// package-managed install can be overridden after the channel refusal
+// (issue #508).
 func (m model) handleUpdateCmd(sub string) (tea.Model, tea.Cmd) {
-	switch sub {
+	verb, force, ok := parseUpdateSub(sub)
+	if !ok {
+		m.appendTranscript(milkTag() + " usage: /update [check|status|install|force|skip]\n")
+		return m, nil
+	}
+	switch verb {
 	case "check", "":
 		if m.pendingUpdate != nil {
 			m.appendTranscript(fmt.Sprintf("%s update available: %s — use /update install\n", milkTag(), m.pendingUpdate.Tag))
@@ -1711,6 +1719,12 @@ func (m model) handleUpdateCmd(sub string) (tea.Model, tea.Cmd) {
 			m.appendTranscript(milkTag() + " no update available — run /update check first\n")
 			return m, nil
 		}
+		if refusal, warning := updateChannelGate(force, "/update install force"); refusal != "" {
+			m.appendTranscript(milkTag() + " " + refusal + "\n")
+			return m, nil
+		} else if warning != "" {
+			m.appendTranscript(milkTag() + " " + warning + "\n")
+		}
 		rel := m.pendingUpdate
 		m.updateInstalling = true
 		m.updateProgress = 0
@@ -1736,7 +1750,7 @@ func (m model) handleUpdateCmd(sub string) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	default:
-		m.appendTranscript(milkTag() + " usage: /update [check|status|install|skip]\n")
+		m.appendTranscript(milkTag() + " usage: /update [check|status|install|force|skip]\n")
 		return m, nil
 	}
 }

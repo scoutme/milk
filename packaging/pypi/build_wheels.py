@@ -121,6 +121,10 @@ Description-Content-Type: text/markdown
 
     entries = [
         (f"{dist}.data/scripts/{script_name}", binary, 0o100755),
+        # Install-channel stamp (issue #508): pip installs .data/scripts/*
+        # into the scripts dir, so the stamp lands beside the binary and
+        # /update routes updates to pip instead of replacing its file.
+        (f"{dist}.data/scripts/{script_name}.channel", b"channel: pypi\n", 0o100644),
         (f"{dist}.dist-info/METADATA", metadata.encode(), 0o100644),
         (f"{dist}.dist-info/WHEEL", wheel_meta.encode(), 0o100644),
         (f"{dist}.dist-info/entry_points.txt", entry_points.encode(), 0o100644),
