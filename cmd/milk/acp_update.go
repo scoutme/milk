@@ -21,10 +21,15 @@ import (
 	"github.com/scoutme/milk/internal/updater"
 )
 
-// acpUpdate implements /update [check|status|install|skip] over ACP.
+// acpUpdate implements /update [check|status|install|force|skip] over ACP —
+// same grammar as the TUI, including the force overrides (issue #508).
 func acpUpdate(t *acpTurn, rest string) (string, string) {
 	as := t.as
-	switch sub := strings.ToLower(strings.TrimSpace(rest)); sub {
+	verb, force, ok := parseUpdateSub(strings.ToLower(strings.TrimSpace(rest)))
+	if !ok {
+		return "usage: /update [check|status|install|force|skip]", ""
+	}
+	switch verb {
 	case "", "check":
 		ctx, cancel := context.WithTimeout(t.ctx, 15*time.Second)
 		defer cancel()
@@ -42,7 +47,7 @@ func acpUpdate(t *acpTurn, rest string) (string, string) {
 		return as.updateStatusText(), ""
 
 	case "install":
-		return acpUpdateInstall(t)
+		return acpUpdateInstall(t, force)
 
 	case "skip":
 		rel := as.srv.updateReleaseCached()
@@ -63,14 +68,14 @@ func acpUpdate(t *acpTurn, rest string) (string, string) {
 		as.srv.setUpdateRelease(nil)
 		return fmt.Sprintf("%s update %s skipped — it will not be announced again", milkTag(), rel.Tag), ""
 	}
-	return "usage: /update [check|status|install|skip]", ""
+	return "usage: /update [check|status|install|force|skip]", ""
 }
 
 // acpUpdateInstall downloads and applies a release. The cached release is
 // preferred; with no cache this does a fresh raw check (CLI parity for
 // `milk update install`: an explicit install is explicit intent — it fetches
 // and applies the latest release regardless of any skipped tag).
-func acpUpdateInstall(t *acpTurn) (string, string) {
+func acpUpdateInstall(t *acpTurn, force bool) (string, string) {
 	as := t.as
 	if !as.srv.beginUpdateInstall() {
 		return milkTag() + " update already in progress", ""
@@ -89,6 +94,11 @@ func acpUpdateInstall(t *acpTurn) (string, string) {
 	}
 	if rel == nil {
 		return fmt.Sprintf("%s no update available (%s)", milkTag(), version), ""
+	}
+	if refusal, warning := updateChannelGate(force, "/update install force"); refusal != "" {
+		return milkTag() + " " + refusal, ""
+	} else if warning != "" {
+		t.say(ansi.Strip(milkTag()) + " " + warning)
 	}
 
 	t.say(ansi.Strip(milkTag()) + " installing " + rel.Tag + "…")

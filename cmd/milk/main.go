@@ -3283,8 +3283,8 @@ func init() {
 			return nil
 		},
 	})
-	updateCmd.AddCommand(&cobra.Command{
-		Use:   "install",
+	installCmd := &cobra.Command{
+		Use:   "install [force]",
 		Short: "Download and install the latest release",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load()
@@ -3293,6 +3293,11 @@ func init() {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
+
+			force, _ := cmd.Flags().GetBool("force")
+			if !force && len(args) > 0 && args[0] == "force" {
+				force = true // positional twin of --force, mirrors /update install force
+			}
 
 			fmt.Printf("current version: %s\n", version)
 			fmt.Println("checking for updates…")
@@ -3303,6 +3308,11 @@ func init() {
 			if rel == nil {
 				fmt.Println("already up to date")
 				return nil
+			}
+			if refusal, warning := updateChannelGate(force, "`milk update install --force`"); refusal != "" {
+				return errors.New(refusal)
+			} else if warning != "" {
+				fmt.Println(warning)
 			}
 			fmt.Printf("update available: %s\n", rel.Tag)
 
@@ -3331,7 +3341,9 @@ func init() {
 			fmt.Printf("installed %s — restart milk to use the new version\n", rel.Tag)
 			return nil
 		},
-	})
+	}
+	installCmd.Flags().Bool("force", false, "replace the binary even when a package manager owns it (it may revert the update)")
+	updateCmd.AddCommand(installCmd)
 }
 
 // runOtelDebug enables or disables the full debug logging bundle.

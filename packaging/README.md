@@ -9,6 +9,12 @@ package-manager channels:
 | `npm/` | npm | `npm install -g milkai` | postinstall downloads the release asset + verifies its `sha256`, exposes `milk` |
 | `pypi/` | PyPI | `pip install milkai` | one platform wheel per target, binary shipped inside (`.data/scripts/`) — no install-time network |
 
+Both channels also write an **install-channel stamp** beside the binary
+(`<binary>.channel`, `channel: npm` / `channel: pypi`) so `/update install`
+routes package-managed installs to their manager instead of creating a file
+the next `npm install -g` / `pip install -U` silently reverts (issue #508).
+`install.sh` writes the same stamp with `channel: install.sh`.
+
 Both claim the name `milkai` with a **real, functional package** (not a
 placeholder) and follow the practices of established binary distributions:
 the npm side matches the download-and-verify pattern (Cypress, Playwright),

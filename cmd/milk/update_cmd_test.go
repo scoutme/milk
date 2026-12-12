@@ -45,7 +45,7 @@ func TestHandleUpdateCmd_Status(t *testing.T) {
 	// Unknown verbs still get the usage line — with status in it.
 	mm, _ = m.handleUpdateCmd("wat")
 	out = mm.(model).transcript.String()
-	if !strings.Contains(out, "usage: /update [check|status|install|skip]") {
+	if !strings.Contains(out, "usage: /update [check|status|install|force|skip]") {
 		t.Errorf("unknown verb = %q, want the usage line naming every verb", out)
 	}
 }

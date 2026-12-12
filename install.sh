@@ -111,6 +111,10 @@ download_binary() {
     mkdir -p "$BIN_DIR"
     mv "$TMP_BIN" "$BIN_DIR/milk${EXT}"
     chmod +x "$BIN_DIR/milk${EXT}"
+    # Install-channel stamp (issue #508): tells /update this binary is
+    # managed by install.sh, so an in-place update stays allowed. Written
+    # after the mv (same directory, so the write is as available as the mv).
+    printf 'channel: install.sh\n' > "$BIN_DIR/milk${EXT}.channel"
     rm -rf "$TMP_DIR"
     success "Installed milk ${VERSION} to ${BIN_DIR}/milk${EXT}"
 }

@@ -286,12 +286,10 @@ var commandRegistry = []cmdSpec{
   /mcp unassign <server> for <agent>  remove server from agent's list
   /mcp auth <name>       run OAuth authorization flow for an MCP server
                          (writes accept --local or --global — save to the project or the global config)`},
-	// No help lines: /update predates the registry and is executable but
-	// undocumented in the TUI help text (pre-existing gap; see the
-	// known-undocumented pin in slashcmd_test.go).
-	{name: cmdUpdate, hosts: hostBoth, desc: "check for milk updates, install one, or skip a release", hint: "check|status|install|skip", help: `  /update [check]        check the GitHub releases API for a newer milk
+	{name: cmdUpdate, hosts: hostBoth, desc: "check for milk updates, install one, or skip a release", hint: "check|status|install|force|skip", help: `  /update [check]        check the GitHub releases API for a newer milk
   /update status         show the update state and the available release
   /update install        download and apply the pending update (then restart)
+  /update install force  replace the binary even when a package manager owns it (pip/npm — the manager may revert it; also: /update force)
   /update skip           stop offering the pending release (never announced again)`},
 	{name: cmdRestart, hosts: hostTUI, desc: "quit and relaunch milk with the same starting command", help: `  /restart              quit and relaunch milk — same command, same session
                          (via ` + "`task run`" + ` rebuild when launched that way; refused while a turn,
