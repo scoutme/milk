@@ -120,3 +120,11 @@ Per-run results, experiment files and scripts are listed file by file at
 [`bedrock-warm-eval-current`](https://milkai.dev/eval-data/#bedrock-warm-eval-current),
 and the MiMo probe (script and per-gap snapshots) is
 [`mimo-idle-current`](https://milkai.dev/eval-data/#mimo-idle-current).
+
+---
+
+**milk** is a coding harness where the session never ends: memory across
+sessions, multi-model agents, orchestration on demand. Get it from
+[milkai.dev](https://milkai.dev/) — `curl | sh`, `pip install milkai`, or
+`npm install -g milkai`. Source and issues:
+[github.com/scoutme/milk](https://github.com/scoutme/milk).

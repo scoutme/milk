@@ -152,3 +152,11 @@ Eight-turn and memory sessions:
 [`longsession-mem-r1`](https://milkai.dev/eval-data/#longsession-mem-r1),
 [`longsession-mem-r2`](https://milkai.dev/eval-data/#longsession-mem-r2),
 [`longsession-mem-r3`](https://milkai.dev/eval-data/#longsession-mem-r3).
+
+---
+
+**milk** is a coding harness where the session never ends: memory across
+sessions, multi-model agents, orchestration on demand. Get it from
+[milkai.dev](https://milkai.dev/) — `curl | sh`, `pip install milkai`, or
+`npm install -g milkai`. Source and issues:
+[github.com/scoutme/milk](https://github.com/scoutme/milk).

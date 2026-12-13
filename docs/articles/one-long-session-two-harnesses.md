@@ -164,3 +164,11 @@ with itself cannot see it fail.
 ## Data
 
 Per-run results, experiment files and scripts are listed file by file at [https://milkai.dev/eval-data/](https://milkai.dev/eval-data/), one folder per run set. The short-task benchmark is [`bench-cur-r1`](https://milkai.dev/eval-data/#bench-cur-r1) and [`bench-cur-r2`](https://milkai.dev/eval-data/#bench-cur-r2). Sets 1 to 5 are [`tq-cal-r4`](https://milkai.dev/eval-data/#tq-cal-r4), [`tq-cand-r5a`](https://milkai.dev/eval-data/#tq-cand-r5a), [`tq-cand-r5b`](https://milkai.dev/eval-data/#tq-cand-r5b), [`tq-cand-r6`](https://milkai.dev/eval-data/#tq-cand-r6), [`tq-cand-r8`](https://milkai.dev/eval-data/#tq-cand-r8); the small-profile and build comparisons also use [`tq-cand-r7`](https://milkai.dev/eval-data/#tq-cand-r7). The first, uncached-history measurement is [`tq-cal-r2`](https://milkai.dev/eval-data/#tq-cal-r2).
+
+---
+
+**milk** is a coding harness where the session never ends: memory across
+sessions, multi-model agents, orchestration on demand. Get it from
+[milkai.dev](https://milkai.dev/) — `curl | sh`, `pip install milkai`, or
+`npm install -g milkai`. Source and issues:
+[github.com/scoutme/milk](https://github.com/scoutme/milk).

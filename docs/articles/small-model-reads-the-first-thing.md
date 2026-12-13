@@ -93,3 +93,11 @@ its scripts and captured requests, is
 session-level runs are [`gm-tq-r5`](https://milkai.dev/eval-data/#gm-tq-r5)
 (both milk setups) and [`gm-tq-r1`](https://milkai.dev/eval-data/#gm-tq-r1)
 (pi).
+
+---
+
+**milk** is a coding harness where the session never ends: memory across
+sessions, multi-model agents, orchestration on demand. Get it from
+[milkai.dev](https://milkai.dev/) — `curl | sh`, `pip install milkai`, or
+`npm install -g milkai`. Source and issues:
+[github.com/scoutme/milk](https://github.com/scoutme/milk).
