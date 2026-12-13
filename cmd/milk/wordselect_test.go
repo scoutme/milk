@@ -123,59 +123,63 @@ func TestInput_DoubleClickSelectsWord(t *testing.T) {
 	}
 }
 
-// The double-click word echo: copy_on_select clears the selection the moment
-// the mouse is released, so the word must stay visible on its own for a beat.
+// The double-click word flash: with copy_on_select the word is copied on
+// release but the selection must stay VISIBLE (the real reverse-video
+// highlight) for one beat - the timer clears it, restoring the
+// right-click-pastes contract afterwards.
 
-func TestWordSelFlash_ShowsThenClearsOnTimer(t *testing.T) {
+func TestWordSelFlash_HoldsSelectionThenClears(t *testing.T) {
 	m, _ := selTestModel(t)
-
-	cmd := m.selectTranscriptWord(0, 3) // "hello"
-	if cmd == nil {
-		t.Fatal("word selection must arm the flash timer")
+	m.selectTranscriptWord(0, 3) // "hello"
+	if m.selText != "hello" {
+		t.Fatalf("selection = %q, want %q", m.selText, "hello")
 	}
-	if got := m.wordSelEcho(); !strings.Contains(got, "hello") {
-		t.Fatalf("echo after arm = %q, want it to contain %q", got, "hello")
+	if !m.transcriptSelActive() {
+		t.Fatal("the real highlight needs the selection to be active")
+	}
+	cmd := m.armWordSelFlash() // what the copy_on_select path arms
+	if cmd == nil {
+		t.Fatal("armWordSelFlash must return the timer command")
 	}
 
 	res, _ := m.Update(wordSelFlashMsg{gen: m.wordSelFlashGen})
 	m2 := res.(model)
-	if got := m2.wordSelEcho(); got != "" {
-		t.Errorf("echo after the timer fired = %q, want empty", got)
+	if m2.selText != "" || m2.transcriptSelActive() {
+		t.Errorf("after the timer: selText=%q active=%v, want cleared",
+			m2.selText, m2.transcriptSelActive())
 	}
 }
 
-func TestWordSelFlash_SurvivesCopyOnSelectClear(t *testing.T) {
+func TestWordSelFlash_StaleTimerKeepsNewerSelection(t *testing.T) {
 	m, _ := selTestModel(t)
 	m.selectTranscriptWord(0, 3) // "hello"
+	m.armWordSelFlash()
+	stale := m.wordSelFlashGen
 
-	m.clearSelection() // exactly what copy_on_select does on release
-	if m.selText != "" {
-		t.Fatal("precondition: the selection itself must be cleared")
-	}
-	if got := m.wordSelEcho(); !strings.Contains(got, "hello") {
-		t.Fatalf("echo must survive the copy_on_select clear, got %q", got)
-	}
+	m.selectTranscriptWord(0, 6) // "world" - re-selected within the window
+	m.armWordSelFlash()
 
-	// A stale timer must not wipe a re-armed echo (generation guard).
-	m.selectTranscriptWord(0, 6) // "world"
-	res, _ := m.Update(wordSelFlashMsg{gen: m.wordSelFlashGen - 1})
+	res, _ := m.Update(wordSelFlashMsg{gen: stale})
 	m2 := res.(model)
-	if got := m2.wordSelEcho(); !strings.Contains(got, "world") {
-		t.Fatalf("stale timer cleared the newer echo, got %q", got)
-	}
-
-	// A fresh press supersedes the echo.
-	m2.clearWordSelFlash()
-	if got := m2.wordSelEcho(); got != "" {
-		t.Errorf("echo after an explicit clear = %q, want empty", got)
+	if m2.selText != "world" {
+		t.Errorf("stale timer cleared the newer selection, got %q", m2.selText)
 	}
 }
 
-func TestWordSelEcho_ExpiresByTime(t *testing.T) {
-	m, _ := selTestModel(t)
-	m.armWordSelFlash("hello")
-	m.wordSelFlashUntil = time.Now().Add(-time.Second)
-	if got := m.wordSelEcho(); got != "" {
-		t.Errorf("expired echo = %q, want empty", got)
+func TestWordSelFlash_SupersededByFreshPress(t *testing.T) {
+	m, y := selTestModel(t)
+	m.selectTranscriptWord(0, 3)
+	m.armWordSelFlash()
+
+	// A fresh click (press) invalidates the pending timer and the held
+	// selection path continues from the new anchor.
+	m.handleMouse(mouseEvent{X: 1, Y: y, Button: tea.MouseLeft, Action: mousePress}.msg())
+	genAfter := m.wordSelFlashGen
+	if genAfter == 0 {
+		t.Fatal("press must bump the flash generation")
+	}
+	res, _ := m.Update(wordSelFlashMsg{gen: genAfter - 1}) // stale tick
+	if res.(model).selAnchorLine < 0 {
+		t.Error("stale tick cleared the fresh anchor left by the press")
 	}
 }

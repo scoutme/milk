@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -51,12 +50,12 @@ func wordBoundsAt(runes []rune, col int) (int, int) {
 
 // selectTranscriptWord expands the transcript selection to the word at
 // (line, col) — the double-click gesture. col is in the same rune-index space
-// the click anchor uses. Returns the flash command that keeps the word
-// visible for a beat after copy_on_select clears the selection.
-func (m *model) selectTranscriptWord(line, col int) tea.Cmd {
+// the click anchor uses. The selection stays active (the real highlight);
+// the copy_on_select path arms armWordSelFlash to clear it after a beat.
+func (m *model) selectTranscriptWord(line, col int) {
 	lines := m.transcriptPlainLines()
 	if line < 0 || line >= len(lines) {
-		return nil
+		return
 	}
 	runes := []rune(ansi.Strip(lines[line]))
 	lo, hi := wordBoundsAt(runes, col)
@@ -65,46 +64,28 @@ func (m *model) selectTranscriptWord(line, col int) tea.Cmd {
 	m.selDragging = false
 	m.selKbdExtend = false
 	m.selText = m.selectionText()
-	return m.armWordSelFlash(m.selText)
 }
 
-// wordSelFlashDur is how long the double-click word echo stays visible:
-// long enough to read one word, short enough not to linger.
+// wordSelFlashDur is how long a copy_on_select word selection stays
+// highlighted before the flash timer clears it: long enough to see the
+// word, short enough not to block the right-click-paste contract.
 const wordSelFlashDur = 1100 * time.Millisecond
 
-// armWordSelFlash captures the selected word for the transient echo and
-// returns the one-shot timer that clears it. The text is captured here so
-// the echo survives clearSelection (copy_on_select clears immediately).
-func (m *model) armWordSelFlash(text string) tea.Cmd {
+// armWordSelFlash returns the one-shot timer that clears a copy_on_select
+// word selection after the flash window. Only the copy path arms it: with
+// copy_on_select off the selection persists until the user dismisses it.
+func (m *model) armWordSelFlash() tea.Cmd {
 	m.wordSelFlashGen++
-	m.wordSelFlashUntil = time.Now().Add(wordSelFlashDur)
-	m.wordSelFlashText = text
 	gen := m.wordSelFlashGen
 	return tea.Tick(wordSelFlashDur, func(time.Time) tea.Msg {
 		return wordSelFlashMsg{gen: gen}
 	})
 }
 
-// clearWordSelFlash drops the echo state and invalidates any in-flight
-// timer (its gen no longer matches, so it becomes a no-op).
+// clearWordSelFlash invalidates any in-flight flash timer (its gen no
+// longer matches, so it becomes a no-op).
 func (m *model) clearWordSelFlash() {
 	m.wordSelFlashGen++
-	m.wordSelFlashUntil = time.Time{}
-	m.wordSelFlashText = ""
-}
-
-// wordSelEcho renders the transient "selected: …" line for the viewport,
-// or "" when no flash is live. Truncated to one short line; the captured
-// text may span several lines (multi-line selections).
-func (m *model) wordSelEcho() string {
-	if m.wordSelFlashText == "" || !time.Now().Before(m.wordSelFlashUntil) {
-		return ""
-	}
-	t := strings.ReplaceAll(m.wordSelFlashText, "\n", " ")
-	if r := []rune(t); len(r) > 48 {
-		t = string(r[:48]) + "…"
-	}
-	return dim("selected: " + t)
 }
 
 // handleInputMouse enforces input-area mouse behaviour: clicks land on the

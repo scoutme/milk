@@ -292,13 +292,6 @@ func (m *model) setViewportContent() {
 	vw := m.vpWidth()
 	sep := styleBorder.Width(vw).Render("")
 	transcript := m.wrappedTranscript()
-	// Double-click word echo: the selected word stays visible for a beat
-	// after copy_on_select clears the selection (nothing else would
-	// highlight it). Appended after the transcript, so viewport line
-	// indexes of transcript content are unchanged.
-	if echo := m.wordSelEcho(); echo != "" {
-		transcript += "\n" + echo
-	}
 	// Perf (ADR-0088): the transcript part changes far less often than this
 	// runs — it rebuilds on every keystroke — so its rows are cached as a
 	// line slice, content-addressed against the wrapped transcript. Typing
