@@ -21,6 +21,7 @@
       <a class="md-button" href="https://github.com/scoutme/milk">View on GitHub</a>
     </div>
     <pre class="mk-hero__install"><code>curl -fsSL https://raw.githubusercontent.com/scoutme/milk/main/install.sh | sh</code></pre>
+    <p class="mk-hero__install-alts">or <code>pip install milkai</code> &middot; <code>npm install -g milkai</code> &middot; <a href="{{ 'start/getting-started/' | url }}">build from source</a></p>
   </div>
 </section>
 
@@ -52,7 +53,7 @@
            poster: the only candidate (the GIF) would pull 8.3 MB on every
            visit. The GIF stays as <video> fallback content for clients
            without H.264 video, and never loads in browsers that play it. -->
-      <video id="mk-hero-video" class="mk-terminal__screen" src="{{ 'assets/milk-tui.mp4' | url }}" autoplay muted loop playsinline preload="metadata" aria-label="milk TUI demo — a session opening panels, running a job and tracking tasks">
+      <video id="mk-hero-video" class="mk-terminal__screen" src="{{ 'assets/showcase-workspace.mp4' | url }}" autoplay muted loop playsinline preload="metadata" aria-label="milk demo — two repositories side by side, one question across both roots, a task filed before the work">
         <img class="mk-terminal__screen" src="{{ 'assets/milk-tui-1200-compressed.gif' | url }}" alt="milk TUI demo" />
       </video>
       <script>
@@ -212,6 +213,22 @@
     font-family: var(--mk-font-mono);
     font-size: 0.8rem;
     color: var(--mk-fg-muted);
+  }
+  .mk-hero__install-alts {
+    font-family: var(--mk-font-mono);
+    font-size: 0.8rem;
+    color: var(--mk-fg-muted);
+    margin: 0.75rem 0 0;
+  }
+  .mk-hero__install-alts code {
+    background: var(--mk-panel);
+    border: 1px solid var(--mk-border);
+    border-radius: 4px;
+    padding: 0.15rem 0.45rem;
+    font-size: 0.8rem;
+  }
+  .mk-hero__install-alts a {
+    color: var(--mk-accent);
   }
 
   /* ── Terminal chrome ── */
