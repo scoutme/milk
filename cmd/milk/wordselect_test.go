@@ -28,7 +28,10 @@ func TestWordBoundsAt(t *testing.T) {
 		{"hello world", 10, 6, 11, "world"},
 		{"fix nil-pointer", 5, 4, 15, "nil-pointer"}, // path/identifier-friendly word run
 		{"a_b.c", 1, 0, 5, "a_b.c"},
-		{"foo!bar", 3, 3, 4, "!"}, // non-word rune selects itself
+		{"foo!bar", 3, 3, 4, "!"},                              // non-word rune selects itself
+		{"https://milkai.dev", 2, 0, 18, "https://milkai.dev"}, // URL = one word (colon included)
+		{"note: hi", 1, 0, 5, "note:"},                         // accepted prose trade-off
+		{"a?b=c", 1, 1, 2, "?"},                                // '?' stays sentence punctuation
 		{"", 0, 0, 0, ""},
 		{"ab", 99, 0, 2, "ab"}, // clamp
 	}

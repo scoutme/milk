@@ -12,12 +12,15 @@ import (
 // (letters, digits, and the identifier/path runes `_ . / -`). A click on a
 // non-word rune selects just that rune — editor behaviour.
 
-// isWordRune reports whether r belongs to a selectable word. Path- and
-// identifier-friendly (`.`, `/`, `-` included) since the transcript is full of
-// tokens like `cmd/milk` or `nil-pointer`; sentence punctuation (`!`, `:`)
-// stays outside and selects as a single rune.
+// isWordRune reports whether r belongs to a selectable word. Path-,
+// URL- and identifier-friendly (`.`, `/`, `-`, `:` included) since the
+// transcript is full of tokens like `cmd/milk`, `nil-pointer` and
+// `https://milkai.dev` — the colon keeps a URL selecting as one word
+// (user decision; the accepted trade-off is `note:` selecting whole in
+// prose). Sentence punctuation (`!`, `?`) stays outside and selects as a
+// single rune.
 func isWordRune(r rune) bool {
-	return r == '_' || r == '.' || r == '/' || r == '-' ||
+	return r == '_' || r == '.' || r == '/' || r == '-' || r == ':' ||
 		(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
 }
 
