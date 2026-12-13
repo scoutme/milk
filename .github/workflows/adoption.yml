@@ -1,0 +1,27 @@
+name: adoption snapshot
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect channel counters
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/adoption_snapshot.py
+      - name: Commit snapshot
+        run: |
+          git config user.name "adoption-bot"
+          git config user.email "adoption-bot@users.noreply.github.com"
+          git add docs/adoption/
+          git diff --cached --quiet && { echo "no change"; exit 0; }
+          git commit -m "adoption: weekly channel snapshot [skip ci]"
+          git push
