@@ -9,6 +9,18 @@ the next release's entry.
 
 ## [Unreleased]
 
+## [1.1.2] "Rick Rolling" — 2026-12-13
+
+Everything merged since `v1.1.1` (2026-12-11).
+
+### Changed
+
+- **Site**: four articles at `/articles/` (the long-session benchmark, the
+  small-model probe, the cache-warming story, and the tool-search design
+  note), the `/community/` page, homepage install channels (pip and npm
+  beside the curl one-liner), and the new two-repo demo clip as the hero
+  video.
+
 ### Fixed
 
 - **`/update install` no longer fights the package manager (issue #508)**: the
