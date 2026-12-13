@@ -1250,6 +1250,20 @@ type model struct {
 	taSelAnchor int
 	taSelEnd    int
 
+	// double-click cadence for word selection (issue: double-click selects
+	// the word under the pointer, in the transcript AND the input area).
+	// Tracked per surface so alternating clicks never pair up; the window
+	// is the panels' shared click cadence. txClickDouble/taClickDouble are
+	// armed on press and consumed on the click's release.
+	lastTxClickAt   time.Time
+	lastTxClickLine int
+	lastTxClickCol  int
+	txClickDouble   bool
+	lastTaClickAt   time.Time
+	lastTaClickRow  int
+	lastTaClickCol  int
+	taClickDouble   bool
+
 	// undo/redo stacks for the input textarea
 	undoStack     []undoEntry
 	redoStack     []undoEntry
@@ -2402,8 +2416,26 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m.handleAttachMouse(ev)
 		}
 		contentLine := m.vp.YOffset() + (ev.Y - vpRowStart)
+		// Input area enforcement: rows below the transcript+separator block
+		// belong to the textarea and are handled as input events - they must
+		// never leak into transcript selection.
+		if inRow := m.inputRowAt(contentLine); inRow >= 0 {
+			return m.handleInputMouse(ev, inRow)
+		}
 		switch ev.Action {
 		case mousePress:
+			// Double-click cadence: a second plain press within the window,
+			// on the same row and near the same column, arms word selection
+			// (consumed at release). Ctrl+click is the extend gesture and
+			// never word-selects.
+			now := time.Now()
+			dx := ev.X - m.lastTxClickCol
+			if dx < 0 {
+				dx = -dx
+			}
+			m.txClickDouble = !ev.Ctrl && now.Sub(m.lastTxClickAt) <= panelDoubleClickWindow &&
+				contentLine == m.lastTxClickLine && dx <= 2
+			m.lastTxClickAt, m.lastTxClickLine, m.lastTxClickCol = now, contentLine, ev.X
 			if ev.Ctrl && m.selAnchorLine >= 0 {
 				// Extend existing selection to clicked position.
 				m.selEndLine = contentLine
@@ -2432,6 +2464,7 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.dragResetGen++
 			dragCmd = dragResetCmd(m.dragResetGen)
 		case mouseMotion:
+			m.txClickDouble = false
 			if m.selAnchorLine >= 0 {
 				m.selDragging = true
 				m.selEndLine = contentLine
@@ -2461,6 +2494,18 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 							m.toggleThinkBlock(idx)
 						}
 						m.clearSelection()
+						m.setViewportContent()
+						return m, nil
+					}
+					if m.txClickDouble {
+						// Double-click: select the word under the pointer.
+						m.txClickDouble = false
+						m.selectTranscriptWord(contentLine, ev.X)
+						if cmd := m.copyOnSelectRelease(m.selText); cmd != nil {
+							m.clearSelection()
+							m.setViewportContent()
+							return m, cmd
+						}
 						m.setViewportContent()
 						return m, nil
 					}
