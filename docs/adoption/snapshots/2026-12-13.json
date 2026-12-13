@@ -1,0 +1,352 @@
+{
+ "date": "2026-12-13",
+ "github_releases": {
+  "v0.10.0": {
+   "binary_downloads": 8,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 4,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-11-09"
+  },
+  "v0.10.1": {
+   "binary_downloads": 7,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 3,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-11-15"
+  },
+  "v0.10.2": {
+   "binary_downloads": 8,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 4,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-11-22"
+  },
+  "v0.10.3": {
+   "binary_downloads": 54,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 11,
+    "linux-amd64": 18,
+    "linux-arm64": 1,
+    "windows-amd64": 23
+   },
+   "released": "2026-11-24"
+  },
+  "v0.5.1": {
+   "binary_downloads": 7,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 2,
+    "linux-arm64": 1,
+    "windows-amd64": 2
+   },
+   "released": "2026-10-12"
+  },
+  "v0.5.2": {
+   "binary_downloads": 6,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 2,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-10-13"
+  },
+  "v0.5.3": {
+   "binary_downloads": 6,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 1,
+    "linux-arm64": 1,
+    "windows-amd64": 2
+   },
+   "released": "2026-10-13"
+  },
+  "v0.5.4": {
+   "binary_downloads": 8,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 2,
+    "linux-arm64": 1,
+    "windows-amd64": 3
+   },
+   "released": "2026-10-15"
+  },
+  "v0.5.5": {
+   "binary_downloads": 10,
+   "by_platform": {
+    "darwin-amd64": 2,
+    "darwin-arm64": 2,
+    "linux-amd64": 3,
+    "linux-arm64": 2,
+    "windows-amd64": 1
+   },
+   "released": "2026-10-17"
+  },
+  "v0.6.0": {
+   "binary_downloads": 20,
+   "by_platform": {
+    "darwin-amd64": 3,
+    "darwin-arm64": 4,
+    "linux-amd64": 5,
+    "linux-arm64": 3,
+    "windows-amd64": 5
+   },
+   "released": "2026-10-19"
+  },
+  "v0.7.0": {
+   "binary_downloads": 8,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 3,
+    "linux-arm64": 1,
+    "windows-amd64": 2
+   },
+   "released": "2026-10-21"
+  },
+  "v0.7.1": {
+   "binary_downloads": 9,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 2,
+    "linux-arm64": 1,
+    "windows-amd64": 4
+   },
+   "released": "2026-10-22"
+  },
+  "v0.7.2": {
+   "binary_downloads": 12,
+   "by_platform": {
+    "darwin-amd64": 2,
+    "darwin-arm64": 2,
+    "linux-amd64": 3,
+    "linux-arm64": 1,
+    "windows-amd64": 4
+   },
+   "released": "2026-10-23"
+  },
+  "v0.7.3": {
+   "binary_downloads": 17,
+   "by_platform": {
+    "darwin-amd64": 2,
+    "darwin-arm64": 2,
+    "linux-amd64": 5,
+    "linux-arm64": 2,
+    "windows-amd64": 6
+   },
+   "released": "2026-10-23"
+  },
+  "v0.8.0": {
+   "binary_downloads": 8,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 3,
+    "linux-arm64": 1,
+    "windows-amd64": 2
+   },
+   "released": "2026-10-26"
+  },
+  "v0.8.1": {
+   "binary_downloads": 8,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 3,
+    "linux-arm64": 1,
+    "windows-amd64": 2
+   },
+   "released": "2026-10-26"
+  },
+  "v0.8.2": {
+   "binary_downloads": 5,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 1,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-10-27"
+  },
+  "v0.8.3": {
+   "binary_downloads": 6,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 2,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-10-27"
+  },
+  "v0.8.4": {
+   "binary_downloads": 7,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 2,
+    "linux-arm64": 1,
+    "windows-amd64": 2
+   },
+   "released": "2026-10-28"
+  },
+  "v0.8.5": {
+   "binary_downloads": 13,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 9,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-10-30"
+  },
+  "v0.9.0": {
+   "binary_downloads": 5,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 1,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-11-03"
+  },
+  "v0.9.1": {
+   "binary_downloads": 5,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 1,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-11-05"
+  },
+  "v0.9.2": {
+   "binary_downloads": 6,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 2,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-11-06"
+  },
+  "v0.9.3": {
+   "binary_downloads": 5,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 1,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-11-07"
+  },
+  "v0.9.4": {
+   "binary_downloads": 5,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 1,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-11-08"
+  },
+  "v0.9.5": {
+   "binary_downloads": 5,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 1,
+    "linux-arm64": 1,
+    "windows-amd64": 1
+   },
+   "released": "2026-11-08"
+  },
+  "v1.0.0": {
+   "binary_downloads": 19,
+   "by_platform": {
+    "darwin-amd64": 3,
+    "darwin-arm64": 4,
+    "linux-amd64": 3,
+    "linux-arm64": 5,
+    "windows-amd64": 4
+   },
+   "released": "2026-11-29"
+  },
+  "v1.1.0": {
+   "binary_downloads": 6,
+   "by_platform": {
+    "darwin-amd64": 1,
+    "darwin-arm64": 1,
+    "linux-amd64": 1,
+    "linux-arm64": 1,
+    "windows-amd64": 2
+   },
+   "released": "2026-12-06"
+  },
+  "v1.1.1": {
+   "binary_downloads": 55,
+   "by_platform": {
+    "darwin-amd64": 5,
+    "darwin-arm64": 2,
+    "linux-amd64": 34,
+    "linux-arm64": 6,
+    "windows-amd64": 8
+   },
+   "released": "2026-12-11"
+  },
+  "v1.1.2": {
+   "binary_downloads": 11,
+   "by_platform": {
+    "darwin-amd64": 2,
+    "darwin-arm64": 2,
+    "linux-amd64": 3,
+    "linux-arm64": 2,
+    "windows-amd64": 2
+   },
+   "released": "2026-12-13"
+  }
+ },
+ "github_repo": {
+  "forks": 1,
+  "open_issues": 2,
+  "stars": 8
+ },
+ "npm": {
+  "last_day": 29,
+  "last_month": 372,
+  "last_week": 372
+ },
+ "package": "milkai",
+ "pypi": {
+  "last_day": 25,
+  "last_month": 398,
+  "last_week": 213
+ },
+ "repo": "scoutme/milk"
+}
