@@ -122,3 +122,60 @@ func TestInput_DoubleClickSelectsWord(t *testing.T) {
 		t.Fatalf("input double-click selection = %q, want %q", got, "widget")
 	}
 }
+
+// The double-click word echo: copy_on_select clears the selection the moment
+// the mouse is released, so the word must stay visible on its own for a beat.
+
+func TestWordSelFlash_ShowsThenClearsOnTimer(t *testing.T) {
+	m, _ := selTestModel(t)
+
+	cmd := m.selectTranscriptWord(0, 3) // "hello"
+	if cmd == nil {
+		t.Fatal("word selection must arm the flash timer")
+	}
+	if got := m.wordSelEcho(); !strings.Contains(got, "hello") {
+		t.Fatalf("echo after arm = %q, want it to contain %q", got, "hello")
+	}
+
+	res, _ := m.Update(wordSelFlashMsg{gen: m.wordSelFlashGen})
+	m2 := res.(model)
+	if got := m2.wordSelEcho(); got != "" {
+		t.Errorf("echo after the timer fired = %q, want empty", got)
+	}
+}
+
+func TestWordSelFlash_SurvivesCopyOnSelectClear(t *testing.T) {
+	m, _ := selTestModel(t)
+	m.selectTranscriptWord(0, 3) // "hello"
+
+	m.clearSelection() // exactly what copy_on_select does on release
+	if m.selText != "" {
+		t.Fatal("precondition: the selection itself must be cleared")
+	}
+	if got := m.wordSelEcho(); !strings.Contains(got, "hello") {
+		t.Fatalf("echo must survive the copy_on_select clear, got %q", got)
+	}
+
+	// A stale timer must not wipe a re-armed echo (generation guard).
+	m.selectTranscriptWord(0, 6) // "world"
+	res, _ := m.Update(wordSelFlashMsg{gen: m.wordSelFlashGen - 1})
+	m2 := res.(model)
+	if got := m2.wordSelEcho(); !strings.Contains(got, "world") {
+		t.Fatalf("stale timer cleared the newer echo, got %q", got)
+	}
+
+	// A fresh press supersedes the echo.
+	m2.clearWordSelFlash()
+	if got := m2.wordSelEcho(); got != "" {
+		t.Errorf("echo after an explicit clear = %q, want empty", got)
+	}
+}
+
+func TestWordSelEcho_ExpiresByTime(t *testing.T) {
+	m, _ := selTestModel(t)
+	m.armWordSelFlash("hello")
+	m.wordSelFlashUntil = time.Now().Add(-time.Second)
+	if got := m.wordSelEcho(); got != "" {
+		t.Errorf("expired echo = %q, want empty", got)
+	}
+}
