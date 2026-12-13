@@ -148,7 +148,8 @@ func RecordTokens(ctx context.Context, model, agentRole string, prompt, completi
 	// stamping; omitted when the ctx carries no session (ContextWithSessionID
 	// is set at the TUI/ACP turn entry points). Card bounded by the sessions
 	// run in one config root (pruned with the metrics file on trim).
-	if sid := SessionIDFromContext(ctx); sid != "" {
+	sid := SessionIDFromContext(ctx)
+	if sid != "" {
 		attrs = append(attrs, attribute.String("session_id", sid))
 	}
 	attrs = append(attrs, extraAttrs...)
@@ -156,7 +157,11 @@ func RecordTokens(ctx context.Context, model, agentRole string, prompt, completi
 	Add(ctx, instrumentationScope, "milk.tokens.completion", completion, attrs...)
 	Add(ctx, instrumentationScope, "milk.tokens.total", prompt+completion, attrs...)
 	accumulateSessionTokens(model, agentRole, prompt, completion)
-	Debug("tokens", "model", model, "agent", agentRole, "prompt", prompt, "completion", completion)
+	dbgKV := []any{"model", model, "agent", agentRole, "prompt", prompt, "completion", completion}
+	if sid != "" {
+		dbgKV = append(dbgKV, "session_id", sid) // same attribution as the metric label
+	}
+	Debug("tokens", dbgKV...)
 }
 
 // RecordScore records a single float64 histogram value for milk.router.score.
