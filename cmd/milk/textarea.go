@@ -126,6 +126,47 @@ func (m *model) taSelText() string {
 	return string(runes[lo:hi])
 }
 
+// inputRowAt classifies a viewport content line as an input-area row:
+// rows after the cached transcript+separator block are the textarea's
+// rendered rows, in order. Returns -1 outside the input area.
+func (m *model) inputRowAt(contentLine int) int {
+	row := contentLine - len(m.txLinesCache)
+	if row < 0 || row >= m.taRows() {
+		return -1
+	}
+	return row
+}
+
+// taPosOffset converts a buffer position to the global rune offset that the
+// taSel* selection layer uses (same convention as taCursorOffset).
+func (m *model) taPosOffset(pos textarea.Position) int {
+	lines := strings.Split(m.ta.Value(), "\n")
+	offset := 0
+	for i := 0; i < pos.Row && i < len(lines); i++ {
+		offset += len([]rune(lines[i])) + 1
+	}
+	return offset + pos.Col
+}
+
+// taClickAt places the textarea cursor at textarea-relative coordinates
+// (the v2 drag selection doubles as click-to-position: BeginSelection moves
+// the cursor, EndSelection discards the zero-width selection).
+func (m *model) taClickAt(x, y int) {
+	m.taClearSel()
+	m.ta.BeginSelection(x, y)
+	m.ta.EndSelection()
+}
+
+// taWordSelectAt selects the word under textarea-relative coordinates using
+// the taSel* layer (the same one keyboard selection and typing-replacement
+// use). Double-click word selection for the input area.
+func (m *model) taWordSelectAt(x, y int) {
+	runes := []rune(m.ta.Value())
+	off := m.taPosOffset(m.ta.PositionAt(x, y))
+	lo, hi := wordBoundsAt(runes, off)
+	m.taSelAnchor, m.taSelEnd = lo, hi
+}
+
 // taRows returns the number of display rows the textarea content needs.
 // It replicates the exact word-wrap logic from bubbles/textarea wrap() so the
 // count matches what the textarea will render — using uniseg.StringWidth for

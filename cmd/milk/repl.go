@@ -385,6 +385,9 @@ type workflowIdleCheckMsg struct{ gen int }
 // copyFeedbackClearMsg clears the transient copy confirmation in the status bar.
 type copyFeedbackClearMsg struct{}
 
+// wordSelFlashMsg clears the transient double-click word echo.
+type wordSelFlashMsg struct{ gen int }
+
 // busyHintClearMsg clears the transient "agent is responding" hint in the status bar.
 type busyHintClearMsg struct{}
 
@@ -1249,6 +1252,27 @@ type model struct {
 	// keyboard selection state in the input area (rune offsets into ta.Value(); -1 = none)
 	taSelAnchor int
 	taSelEnd    int
+
+	// double-click cadence for word selection (issue: double-click selects
+	// the word under the pointer, in the transcript AND the input area).
+	// Tracked per surface so alternating clicks never pair up; the window
+	// is the panels' shared click cadence. txClickDouble/taClickDouble are
+	// armed on press and consumed on the click's release.
+	lastTxClickAt   time.Time
+	lastTxClickLine int
+	lastTxClickCol  int
+	txClickDouble   bool
+	lastTaClickAt   time.Time
+	lastTaClickRow  int
+	lastTaClickCol  int
+	taClickDouble   bool
+
+	// double-click word flash: with copy_on_select the selection is copied
+	// on release but must stay VISIBLE for a beat (a separate echo line was
+	// rejected as less effective than the real highlight) — the timer clears
+	// the held selection, restoring the right-click-paste contract after the
+	// window. Gen-guarded so a superseded flash never clears a newer one.
+	wordSelFlashGen int
 
 	// undo/redo stacks for the input textarea
 	undoStack     []undoEntry
@@ -2402,9 +2426,30 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m.handleAttachMouse(ev)
 		}
 		contentLine := m.vp.YOffset() + (ev.Y - vpRowStart)
+		// Input area enforcement: rows below the transcript+separator block
+		// belong to the textarea and are handled as input events - they must
+		// never leak into transcript selection.
+		if inRow := m.inputRowAt(contentLine); inRow >= 0 {
+			return m.handleInputMouse(ev, inRow)
+		}
 		switch ev.Action {
 		case mousePress:
+			// Double-click cadence: a second plain press within the window,
+			// on the same row and near the same column, arms word selection
+			// (consumed at release). Ctrl+click is the extend gesture and
+			// never word-selects.
+			now := time.Now()
+			dx := ev.X - m.lastTxClickCol
+			if dx < 0 {
+				dx = -dx
+			}
+			m.txClickDouble = !ev.Ctrl && now.Sub(m.lastTxClickAt) <= panelDoubleClickWindow &&
+				contentLine == m.lastTxClickLine && dx <= 2
+			m.lastTxClickAt, m.lastTxClickLine, m.lastTxClickCol = now, contentLine, ev.X
+			m.clearWordSelFlash() // a fresh press supersedes any word echo
 			if ev.Ctrl && m.selAnchorLine >= 0 {
+				// A deliberate selection change supersedes any flash timer.
+				m.clearWordSelFlash()
 				// Extend existing selection to clicked position.
 				m.selEndLine = contentLine
 				m.selEndCol = ev.X
@@ -2432,6 +2477,7 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.dragResetGen++
 			dragCmd = dragResetCmd(m.dragResetGen)
 		case mouseMotion:
+			m.txClickDouble = false
 			if m.selAnchorLine >= 0 {
 				m.selDragging = true
 				m.selEndLine = contentLine
@@ -2461,6 +2507,22 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 							m.toggleThinkBlock(idx)
 						}
 						m.clearSelection()
+						m.setViewportContent()
+						return m, nil
+					}
+					if m.txClickDouble {
+						// Double-click: select the word under the pointer.
+						m.txClickDouble = false
+						m.selectTranscriptWord(contentLine, ev.X)
+						if cmd := m.copyOnSelectRelease(m.selText); cmd != nil {
+							// copy_on_select: keep the word highlighted (real
+							// selection, not an echo line) for one flash window;
+							// the timer clears it, restoring the right-click-
+							// pastes contract afterwards.
+							flash := m.armWordSelFlash()
+							m.setViewportContent()
+							return m, tea.Batch(cmd, flash)
+						}
 						m.setViewportContent()
 						return m, nil
 					}
@@ -3480,6 +3542,18 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case copyFeedbackClearMsg:
 		m.copyFeedback = ""
+		return m, nil
+
+	case wordSelFlashMsg:
+		// Generation guard (same idiom as toastTickMsg): a tick armed
+		// before a re-arm or an explicit clear must not wipe a newer
+		// selection. On match: drop the held selection — the highlight
+		// was the flash.
+		if msg.gen == m.wordSelFlashGen {
+			m.clearWordSelFlash()
+			m.clearSelection()
+			m.setViewportContent()
+		}
 		return m, nil
 
 	case busyHintClearMsg:
