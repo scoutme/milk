@@ -1410,6 +1410,16 @@ type model struct {
 	colorizeVPWidth   int    // vpWidth when cache was built
 	colorizeForce     bool   // if true, bypass cache on next render
 	colorizeLinesSeen int    // new lines since last full re-colorize
+	// Wrap-join map for copy: txJoints[i] joins display row i to i+1 of the
+	// CURRENT wrapped transcript — "\n" where the content broke a line, the
+	// consumed gap (" ", "") where the display soft-wrapped. Copying joins
+	// rows with these, so word-wrap never shows up as a newline in copied
+	// text. colorizeCachedJoints/Plain mirror the map for the committed
+	// cache prefix; combined suffix/tail rows derive their joints from
+	// cachedPlain+freshPlain in one gap walk (seam included).
+	txJoints             []string
+	colorizeCachedJoints []string
+	colorizeCachedPlain  string
 	// colorizeSeenLen is the display byte length seen by the previous render
 	// — the base for counting arriving lines (colorizeLinesSeen). Distinct
 	// from colorizeTransLen, which is deliberately capped before an open

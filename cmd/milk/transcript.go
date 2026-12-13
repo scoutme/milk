@@ -240,14 +240,18 @@ type wrappedTxKey struct {
 func (m *model) wrappedTranscriptUncached() string {
 	raw, openAt := m.transcriptDisplayAt()
 	if raw == "" {
+		m.txJoints = nil // welcome screen: plain rows are content rows
 		return m.applySelectionHighlight(m.welcomeScreen())
 	}
 	vw := m.vpWidth()
 	if vw <= 0 {
+		m.txJoints = nil
 		return raw
 	}
 	if m.colorizeMode == ColorizeOff {
-		return m.applySelectionHighlight(tintFullRows(wrapRows(raw, vw), vw))
+		wrapped, joints := wrapRowsJoints(raw, vw)
+		m.txJoints = joints
+		return m.applySelectionHighlight(tintFullRows(wrapped, vw))
 	}
 
 	txLen := len(raw)
@@ -295,9 +299,16 @@ func (m *model) wrappedTranscriptUncached() string {
 		if txGrew > 0 {
 			// The cache holds self-contained rows (wrapRows), so it never ends
 			// with a style open and the fresh suffix can simply follow it.
-			newText := wrapRows(colorizeSingleWidth(raw[m.colorizeTransLen:], m.colorizeMode, vw), vw)
+			suffix := colorizeSingleWidth(raw[m.colorizeTransLen:], m.colorizeMode, vw)
+			newText := wrapRows(suffix, vw)
+			// Copy joints derive over the COMBINED rows+plain in one gap walk:
+			// the seam between cached rows and suffix rows falls out of the
+			// same spans, no seam heuristics.
+			m.txJoints = rowsJoints(m.colorizeCached+newText,
+				m.colorizeCachedPlain+ansi.Strip(expandTabsForWrap(suffix)))
 			return m.applySelectionHighlight(tintFullRows(m.colorizeCached+newText, vw))
 		}
+		m.txJoints = m.colorizeCachedJoints
 		return m.applySelectionHighlight(tintFullRows(m.colorizeCached, vw))
 	}
 
@@ -363,7 +374,7 @@ func (m *model) wrappedTranscriptUncached() string {
 		m.turnRawCache = m.turnRawCache[:len(segments)-1]
 	}
 
-	wrapped := wrapRows(colorized.String(), vw)
+	wrapped, wrappedJoints := wrapRowsJoints(colorized.String(), vw)
 
 	// Update cache. The cache stores the untinted wrap: the full-row pads
 	// (tintFullRows — thinking surface and diff backgrounds) are width-
@@ -372,10 +383,13 @@ func (m *model) wrappedTranscriptUncached() string {
 	// so the seam between the cached prefix and the fresh suffix can't pick
 	// up stale padding.
 	m.colorizeCached = wrapped
+	m.colorizeCachedJoints = wrappedJoints
+	m.colorizeCachedPlain = ansi.Strip(expandTabsForWrap(colorized.String()))
 	m.colorizeTransLen = effLen
 	m.colorizeVPWidth = vw
 
 	if effLen == txLen {
+		m.txJoints = wrappedJoints
 		return m.applySelectionHighlight(tintFullRows(wrapped, vw))
 	}
 	// The clipped tail (effLen < txLen: a live block's container, or a
@@ -387,7 +401,10 @@ func (m *model) wrappedTranscriptUncached() string {
 	// anything after a still-open block (even a folded one) showed literal
 	// markdown and resize could not fix it — the width change recomputed the
 	// same clip.
-	tail := wrapRows(colorizeSingleWidth(raw[effLen:], m.colorizeMode, vw), vw)
+	tailColorized := colorizeSingleWidth(raw[effLen:], m.colorizeMode, vw)
+	tail := wrapRows(tailColorized, vw)
+	m.txJoints = rowsJoints(wrapped+tail,
+		m.colorizeCachedPlain+ansi.Strip(expandTabsForWrap(tailColorized)))
 	return m.applySelectionHighlight(tintFullRows(wrapped+tail, vw))
 }
 
@@ -434,7 +451,10 @@ func (m *model) transcriptPlainLines() []string {
 // exactly, avoiding drift caused by table padding or markdown colorization
 // changing line lengths relative to the raw transcript.
 func (m *model) selectionText() string {
-	return selectedText(m.transcriptPlainLines(), m.selAnchorLine, m.selAnchorCol, m.selEndLine, m.selEndCol)
+	// selectedTextJ joins rows with the wrap joints: soft word-wraps copy as
+	// the gap the wrap consumed (a space), only content newlines copy as
+	// newlines (issue: word-wrap newlines were leaking into copied text).
+	return selectedTextJ(m.transcriptPlainLines(), m.txJoints, m.selAnchorLine, m.selAnchorCol, m.selEndLine, m.selEndCol)
 }
 
 // applySelectionHighlight applies the selection highlight to the given
