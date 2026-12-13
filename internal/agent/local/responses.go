@@ -240,7 +240,7 @@ func (a *Agent) responsesStreamCompletion(ctx context.Context, msgs []Message, t
 	scanner := bufio.NewScanner(httpResp.Body)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 
-	toolCalls, promptTokens, completionTokens, cacheRead, err := a.scanResponsesSSE(scanner, det, partialTools, &textBuf, out, inferenceStart, &timing)
+	toolCalls, promptTokens, completionTokens, cacheRead, err := a.scanResponsesSSE(ctx, scanner, det, partialTools, &textBuf, out, inferenceStart, &timing)
 	if err != nil {
 		return "", "", nil, false, "", err
 	}
@@ -289,6 +289,7 @@ func (a *Agent) responsesStreamCompletion(ctx context.Context, msgs []Message, t
 // scanResponsesSSE reads SSE lines from a Responses API stream, dispatching on
 // the "type" field in each data payload.
 func (a *Agent) scanResponsesSSE(
+	ctx context.Context,
 	scanner *bufio.Scanner,
 	det *StreamDetector,
 	partialTools map[int]*toolCall,
@@ -406,7 +407,7 @@ func (a *Agent) scanResponsesSSE(
 			"retryable", workflow.IsRetryableTurnError(err))
 		return nil, 0, 0, 0, err
 	}
-	a.logDebug("stream read completed",
+	a.logDebugCtx(ctx, "stream read completed",
 		"model", a.model, "agent", a.logRole(),
 		"lines_scanned", lines.Load(),
 		"elapsed", time.Since(streamStartedAt).String(),

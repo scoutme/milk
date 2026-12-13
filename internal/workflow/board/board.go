@@ -8,8 +8,10 @@
 // knows which workflow (or workflow name) is using it. Concurrency: the
 // board is shared between the interpreter's parallel_group item goroutines,
 // so every mutation happens under one mutex and claims are compare-and-set
-// (first claimer wins) — in-process only, which is exactly the fan-out's
-// execution model. Every mutation is written through to the sidecar file
+// (first claimer wins) — under the in-process mutex AND a cross-process
+// sidecar lock with a reload before each mutation (see locked), so two milk
+// processes sharing a board serialize their claims too. Every mutation is
+// written through to the sidecar file
 // atomically (tmp + rename) when a path is set, because parallel groups
 // checkpoint only leaf-atomically: a mid-fan-out crash must not lose live
 // claims. Resume loads the sidecar; a missing sidecar falls back to the
@@ -24,6 +26,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/scoutme/milk/internal/config"
 )
 
 // Item statuses. Claiming is its own transition (see Board.Claim) — a
@@ -159,32 +163,76 @@ func (b *Board) saveLocked() {
 	_ = os.Rename(tmp, b.path)
 }
 
+// locked runs fn under b.mu PLUS the cross-process sidecar lock, reloading
+// the sidecar first so the mutation sees other milk processes' writes —
+// Claim's CAS was guarded by the in-process mutex alone, so two milk
+// processes sharing a board could both claim the same item. Readers
+// (Items/Findings/Render) keep the in-memory view: it refreshes on this
+// process's next local mutation or resume. The reload is best-effort: a
+// missing sidecar keeps the in-memory board (write-through recreates it),
+// and a corrupt one keeps memory too — overwriting with a healthy local
+// copy beats wiping live state. Lock order is always sidecar → mu.
+func (b *Board) locked(fn func()) {
+	if b.path == "" {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		fn()
+		return
+	}
+	release, err := config.LockSidecar(b.path + ".lock")
+	if err != nil {
+		// No locking available (fallback build): previous in-process behavior.
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		fn()
+		return
+	}
+	defer release()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.reloadLocked()
+	fn()
+	b.saveLocked()
+}
+
+// reloadLocked replaces the in-memory state with the sidecar's contents.
+// Caller holds b.mu (and the sidecar lock). Best-effort — see locked.
+func (b *Board) reloadLocked() {
+	data, err := os.ReadFile(b.path)
+	if err != nil {
+		return // missing: keep memory; write-through recreates
+	}
+	var doc struct {
+		Items    []Item    `json:"items"`
+		Findings []Finding `json:"findings"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return // corrupt: keep memory (documented in locked)
+	}
+	b.items, b.findings = doc.Items, doc.Findings
+}
+
 // Seed adds items the given list brings and the board doesn't have yet —
 // idempotent by index, so re-running a seed stage (or a fan-out that
 // replays its leaves) never resets live statuses or clobbers notes.
 func (b *Board) Seed(items []Item) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	have := make(map[int]bool, len(b.items))
-	for _, it := range b.items {
-		have[it.Index] = true
-	}
-	added := false
-	for _, it := range items {
-		if have[it.Index] {
-			continue
+	b.locked(func() {
+		have := make(map[int]bool, len(b.items))
+		for _, it := range b.items {
+			have[it.Index] = true
 		}
-		if it.Status == "" {
-			it.Status = StatusTodo
+		for _, it := range items {
+			if have[it.Index] {
+				continue
+			}
+			if it.Status == "" {
+				it.Status = StatusTodo
+			}
+			it.UpdatedAt = time.Now()
+			b.items = append(b.items, it)
 		}
-		it.UpdatedAt = time.Now()
-		b.items = append(b.items, it)
-		added = true
-	}
-	if added {
 		sort.Slice(b.items, func(i, j int) bool { return b.items[i].Index < b.items[j].Index })
-		b.saveLocked()
-	}
+	})
 }
 
 // Items returns a copy of the items in index order.
@@ -223,24 +271,27 @@ func findItem(items []Item, index int) *Item {
 // at integration time. A done item is reopened (Update to todo, which
 // releases the claim) before anyone can claim it again.
 func (b *Board) Claim(index int, who string) (Item, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	it := findItem(b.items, index)
-	if it == nil {
-		return Item{}, false
-	}
-	switch {
-	case (it.Status == StatusClaimed || it.Status == StatusInProgress) && it.ClaimedBy == who:
-		return *it, true // idempotent re-claim (resume, retry pass)
-	case it.Status == StatusTodo || it.Status == StatusBlocked:
-		it.Status = StatusClaimed
-		it.ClaimedBy = who
-		it.UpdatedAt = time.Now()
-		b.saveLocked()
-		return *it, true
-	default:
-		return *it, false // claimed/in_progress by someone else, or done
-	}
+	var out Item
+	var ok bool
+	b.locked(func() {
+		it := findItem(b.items, index)
+		if it == nil {
+			out, ok = Item{}, false
+			return
+		}
+		switch {
+		case (it.Status == StatusClaimed || it.Status == StatusInProgress) && it.ClaimedBy == who:
+			out, ok = *it, true // idempotent re-claim (resume, retry pass)
+		case it.Status == StatusTodo || it.Status == StatusBlocked:
+			it.Status = StatusClaimed
+			it.ClaimedBy = who
+			it.UpdatedAt = time.Now()
+			out, ok = *it, true
+		default:
+			out, ok = *it, false // claimed/in_progress by someone else, or done
+		}
+	})
+	return out, ok
 }
 
 // Update writes status and/or notes for item index (empty = keep).
@@ -248,30 +299,35 @@ func (b *Board) Claim(index int, who string) (Item, bool) {
 // statuses are an error, so a typo can't park an item in a state no stage
 // understands. Setting status back to "todo" releases any claim.
 func (b *Board) Update(index int, status, notes string) (Item, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	it := findItem(b.items, index)
-	if it == nil {
-		return Item{}, fmt.Errorf("board: no item %d", index)
-	}
-	if status != "" {
-		if status == StatusClaimed {
-			return Item{}, fmt.Errorf("board: use board_claim to claim item %d (status %q is CAS-only)", index, status)
+	var out Item
+	var err error
+	b.locked(func() {
+		it := findItem(b.items, index)
+		if it == nil {
+			err = fmt.Errorf("board: no item %d", index)
+			return
 		}
-		if !updatableStatuses[status] {
-			return Item{}, fmt.Errorf("board: unknown status %q for item %d (want todo|in_progress|blocked|done)", status, index)
+		if status != "" {
+			if status == StatusClaimed {
+				err = fmt.Errorf("board: use board_claim to claim item %d (status %q is CAS-only)", index, status)
+				return
+			}
+			if !updatableStatuses[status] {
+				err = fmt.Errorf("board: unknown status %q for item %d (want todo|in_progress|blocked|done)", status, index)
+				return
+			}
+			it.Status = status
+			if status == StatusTodo {
+				it.ClaimedBy = "" // release
+			}
 		}
-		it.Status = status
-		if status == StatusTodo {
-			it.ClaimedBy = "" // release
+		if notes != "" {
+			it.Notes = trimRunes(notes, maxNotesRunes)
 		}
-	}
-	if notes != "" {
-		it.Notes = trimRunes(notes, maxNotesRunes)
-	}
-	it.UpdatedAt = time.Now()
-	b.saveLocked()
-	return *it, nil
+		it.UpdatedAt = time.Now()
+		out = *it
+	})
+	return out, err
 }
 
 // dedupeWindow is how many of the newest findings Post compares a new one
@@ -284,24 +340,25 @@ const dedupeWindow = 10
 // exact repeat of a recent finding from the same sender and scope is
 // absorbed: the existing finding is returned and nothing is stored.
 func (b *Board) Post(from string, item int, text string) Finding {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	f := Finding{
-		From: from,
-		Item: item,
-		Text: trimRunes(text, maxFindingRunes),
-		At:   time.Now(),
-	}
-	for i := len(b.findings) - 1; i >= 0 && i >= len(b.findings)-dedupeWindow; i-- {
-		if e := b.findings[i]; e.From == f.From && e.Item == f.Item && e.Text == f.Text {
-			return e
+	var f Finding
+	b.locked(func() {
+		f = Finding{
+			From: from,
+			Item: item,
+			Text: trimRunes(text, maxFindingRunes),
+			At:   time.Now(),
 		}
-	}
-	b.findings = append(b.findings, f)
-	if len(b.findings) > MaxFindings {
-		b.findings = append([]Finding(nil), b.findings[len(b.findings)-MaxFindings:]...)
-	}
-	b.saveLocked()
+		for i := len(b.findings) - 1; i >= 0 && i >= len(b.findings)-dedupeWindow; i-- {
+			if e := b.findings[i]; e.From == f.From && e.Item == f.Item && e.Text == f.Text {
+				f = e
+				return
+			}
+		}
+		b.findings = append(b.findings, f)
+		if len(b.findings) > MaxFindings {
+			b.findings = append([]Finding(nil), b.findings[len(b.findings)-MaxFindings:]...)
+		}
+	})
 	return f
 }
 

@@ -491,6 +491,27 @@ func (a *Agent) logDebug(msg string, kv ...any) {
 	obs.Debug(msg, append(kv, a.jobAttrs()...)...)
 }
 
+// logDebugCtx is logDebug plus the session ID carried by ctx (obs's
+// ContextWithSessionID) — the logWarnCtx contract applied to debug lines,
+// so turn-path diagnostics (context reduction, tool image prep, stream
+// reads) are attributable to their session in a multi-session milk.log
+// (issue #455 remainder; the derive-from-session tooling needs it). A
+// missing/empty session id adds nothing.
+func (a *Agent) logDebugCtx(ctx context.Context, msg string, kv ...any) {
+	var sess []any
+	if ctx != nil {
+		sess = sessionLogAttrs(obs.SessionIDFromContext(ctx))
+	}
+	a.logDebug(msg, append(kv, sess...)...)
+}
+
+// logDebugSess is logDebug for call sites with no ctx in scope (the SSE
+// scanner) that thread the turn's session ID through as a parameter. Same
+// attribution contract as logDebugCtx: empty id adds nothing.
+func (a *Agent) logDebugSess(sessionID, msg string, kv ...any) {
+	a.logDebug(msg, append(kv, sessionLogAttrs(sessionID)...)...)
+}
+
 func (a *Agent) logInfo(msg string, kv ...any) {
 	obs.Info(msg, append(kv, a.jobAttrs()...)...)
 }
@@ -2554,7 +2575,7 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 				attribute.String("model", a.model),
 				attribute.String("agent", a.logRole()),
 			)
-			a.logDebug("context reduction active", "layer", levelName(level), "model", a.model, "prompt_tokens", a.lastPromptTokens)
+			a.logDebugCtx(ctx, "context reduction active", "layer", levelName(level), "model", a.model, "prompt_tokens", a.lastPromptTokens)
 		}
 
 		// Proactive payload-size compaction: streamCompletionOnce's own
@@ -3807,7 +3828,7 @@ Action streak detected: %s. You are stuck in a non-progressing loop. Stop and tr
 					// preparation; shrink them here so one full-page capture
 					// cannot dominate the request for the rest of the turn.
 					if shrunk, note := imageprep.ShrinkDataURI(img); note != "" {
-						a.logDebug("tool image shrunk", "tool", toolCalls[i].Function.Name, "detail", note)
+						a.logDebugCtx(ctx, "tool image shrunk", "tool", toolCalls[i].Function.Name, "detail", note)
 						img = shrunk
 					}
 					parts = append(parts, ContentPart{Type: "image_url", ImageURL: &ImageURLPart{URL: img}})
@@ -5608,7 +5629,7 @@ func (a *Agent) scanSSE(
 			"retryable", workflow.IsRetryableTurnError(err))
 		return nil, 0, 0, 0, 0, "", "", err
 	}
-	a.logDebug("stream read completed",
+	a.logDebugSess(sessionID, "stream read completed",
 		"model", a.model, "agent", a.logRole(),
 		"lines_scanned", lines.Load(),
 		"elapsed", time.Since(streamStartedAt).String(),

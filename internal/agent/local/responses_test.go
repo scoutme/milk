@@ -2,6 +2,7 @@ package local
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -156,7 +157,7 @@ func TestScanResponsesSSE_TextDelta(t *testing.T) {
 	det := NewStreamDetector(ToolFormatUnknown)
 	var textBuf strings.Builder
 	var out strings.Builder
-	tcs, prompt, completion, _, err := a.scanResponsesSSE(scanner, det, map[int]*toolCall{}, &textBuf, &out, time.Time{}, nil)
+	tcs, prompt, completion, _, err := a.scanResponsesSSE(context.Background(), scanner, det, map[int]*toolCall{}, &textBuf, &out, time.Time{}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -180,7 +181,7 @@ func TestScanResponsesSSE_FunctionCallAssembled(t *testing.T) {
 	)
 	a := &Agent{}
 	det := NewStreamDetector(ToolFormatUnknown)
-	tcs, _, _, _, err := a.scanResponsesSSE(scanner, det, map[int]*toolCall{}, &strings.Builder{}, io.Discard, time.Time{}, nil)
+	tcs, _, _, _, err := a.scanResponsesSSE(context.Background(), scanner, det, map[int]*toolCall{}, &strings.Builder{}, io.Discard, time.Time{}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -203,7 +204,7 @@ func TestScanResponsesSSE_UsageFromResponseCompleted(t *testing.T) {
 	)
 	a := &Agent{}
 	det := NewStreamDetector(ToolFormatUnknown)
-	_, prompt, completion, _, err := a.scanResponsesSSE(scanner, det, map[int]*toolCall{}, &strings.Builder{}, io.Discard, time.Time{}, nil)
+	_, prompt, completion, _, err := a.scanResponsesSSE(context.Background(), scanner, det, map[int]*toolCall{}, &strings.Builder{}, io.Discard, time.Time{}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -225,7 +226,7 @@ func TestScanResponsesSSE_CachedTokensFromInputTokensDetails(t *testing.T) {
 	)
 	a := &Agent{}
 	det := NewStreamDetector(ToolFormatUnknown)
-	_, prompt, completion, cacheRead, err := a.scanResponsesSSE(scanner, det, map[int]*toolCall{}, &strings.Builder{}, io.Discard, time.Time{}, nil)
+	_, prompt, completion, cacheRead, err := a.scanResponsesSSE(context.Background(), scanner, det, map[int]*toolCall{}, &strings.Builder{}, io.Discard, time.Time{}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -247,7 +248,7 @@ func TestScanResponsesSSE_NoInputTokensDetails_RegressionGuard(t *testing.T) {
 	)
 	a := &Agent{}
 	det := NewStreamDetector(ToolFormatUnknown)
-	_, prompt, completion, cacheRead, err := a.scanResponsesSSE(scanner, det, map[int]*toolCall{}, &strings.Builder{}, io.Discard, time.Time{}, nil)
+	_, prompt, completion, cacheRead, err := a.scanResponsesSSE(context.Background(), scanner, det, map[int]*toolCall{}, &strings.Builder{}, io.Discard, time.Time{}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -268,7 +269,7 @@ func TestScanResponsesSSE_SkipsBadJSON(t *testing.T) {
 	a := &Agent{}
 	det := NewStreamDetector(ToolFormatUnknown)
 	var textBuf strings.Builder
-	_, _, _, _, err := a.scanResponsesSSE(scanner, det, map[int]*toolCall{}, &textBuf, io.Discard, time.Time{}, nil)
+	_, _, _, _, err := a.scanResponsesSSE(context.Background(), scanner, det, map[int]*toolCall{}, &textBuf, io.Discard, time.Time{}, nil)
 	if err != nil {
 		t.Fatalf("bad JSON line must be skipped, got error: %v", err)
 	}
@@ -303,7 +304,7 @@ func TestScanResponsesSSE_PropagatesMidStreamReadError(t *testing.T) {
 	det := NewStreamDetector(ToolFormatUnknown)
 	var textBuf strings.Builder
 
-	_, _, _, _, err := a.scanResponsesSSE(scanner, det, map[int]*toolCall{}, &textBuf, io.Discard, time.Time{}, nil)
+	_, _, _, _, err := a.scanResponsesSSE(context.Background(), scanner, det, map[int]*toolCall{}, &textBuf, io.Discard, time.Time{}, nil)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("expected scanResponsesSSE to propagate the underlying read error, got %v", err)
 	}

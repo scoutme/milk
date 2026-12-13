@@ -127,7 +127,51 @@ func saveIndex(idx index) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	// Atomic replace: a crash or a concurrent reader must never observe a
+	// half-written index (the cross-process RMW cycle is serialized by
+	// withIndexLock; this covers the torn-write window inside it).
+	return writeFileAtomic(path, data, 0o600)
+}
+
+// writeFileAtomic replaces path with data via tmp + rename in the same
+// directory (the pattern used across milk's stores — memory, config, board).
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// withIndexLock runs fn under BOTH the cross-process sidecar lock and the
+// in-process indexMu — held across the whole loadIndex→mutate→saveIndex
+// cycle, so two milk processes sharing a config root can't clobber each
+// other's read-modify-write (the mutex alone only serializes goroutines of
+// one process). Order is always flock → indexMu everywhere, so same-process
+// contenders can't deadlock; LockSidecar's no-locking fallback build keeps
+// the previous best-effort behavior.
+func withIndexLock(fn func() error) error {
+	p, err := indexPath()
+	if err != nil {
+		return err
+	}
+	// The lock sidecar lives beside the index: a fresh state root has no
+	// sessions/ directory yet, and lockSidecar's O_CREATE does not mkdir.
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	release, err := config.LockSidecar(p + ".lock")
+	if err != nil {
+		return err
+	}
+	defer release()
+	indexMu.Lock()
+	defer indexMu.Unlock()
+	return fn()
 }
 
 func repairIndex(idx index) (index, error) {
@@ -213,18 +257,18 @@ func Save(s *Session) error {
 	if prev, rerr := os.ReadFile(path); rerr == nil {
 		data = config.PreserveUnknownKeys(prev, data, Session{})
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if err := writeFileAtomic(path, data, 0o600); err != nil {
 		return err
 	}
 
-	indexMu.Lock()
-	defer indexMu.Unlock()
-	idx, err := loadIndex()
-	if err != nil {
-		return err
-	}
-	upsertIndex(idx, s.CWD, s)
-	return saveIndex(idx)
+	return withIndexLock(func() error {
+		idx, err := loadIndex()
+		if err != nil {
+			return err
+		}
+		upsertIndex(idx, s.CWD, s)
+		return saveIndex(idx)
+	})
 }
 
 // Load reads a session file by ID.
@@ -310,25 +354,25 @@ func Drop(id, cwd string) error {
 		return err
 	}
 
-	indexMu.Lock()
-	defer indexMu.Unlock()
-	idx, err := loadIndex()
-	if err != nil {
-		return err
-	}
-	entries := idx[cwd]
-	filtered := entries[:0]
-	for _, e := range entries {
-		if e.ID != id {
-			filtered = append(filtered, e)
+	return withIndexLock(func() error {
+		idx, err := loadIndex()
+		if err != nil {
+			return err
 		}
-	}
-	if len(filtered) == 0 {
-		delete(idx, cwd)
-	} else {
-		idx[cwd] = filtered
-	}
-	return saveIndex(idx)
+		entries := idx[cwd]
+		filtered := entries[:0]
+		for _, e := range entries {
+			if e.ID != id {
+				filtered = append(filtered, e)
+			}
+		}
+		if len(filtered) == 0 {
+			delete(idx, cwd)
+		} else {
+			idx[cwd] = filtered
+		}
+		return saveIndex(idx)
+	})
 }
 
 // List returns index entries for the given cwd (or all cwds if cwd is empty).

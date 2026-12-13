@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/scoutme/milk/internal/config"
 )
 
 // Status values for a Task.
@@ -73,6 +75,12 @@ func (s *Store) Create(title string, tags []string) (Task, error) {
 func (s *Store) createLocked(title string, tags []string) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Cross-process RMW span: the whole read→modify→write below runs under
+	// the store-directory sidecar lock (see lockStore), so two milk
+	// processes sharing this directory can't interleave a lost update.
+	if release, lerr := s.lockStore(); lerr == nil {
+		defer release()
+	}
 	t := Task{
 		ID:        uuid.New().String()[:8],
 		Title:     title,
@@ -118,6 +126,12 @@ func (s *Store) Update(id, status, title string) error {
 func (s *Store) updateLocked(id, status, title string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Cross-process RMW span: the whole read→modify→write below runs under
+	// the store-directory sidecar lock (see lockStore), so two milk
+	// processes sharing this directory can't interleave a lost update.
+	if release, lerr := s.lockStore(); lerr == nil {
+		defer release()
+	}
 	// Try session tasks first.
 	tasks, err := s.readSession()
 	if err != nil {
@@ -168,6 +182,12 @@ func (s *Store) Delete(id string) error {
 func (s *Store) deleteLocked(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Cross-process RMW span: the whole read→modify→write below runs under
+	// the store-directory sidecar lock (see lockStore), so two milk
+	// processes sharing this directory can't interleave a lost update.
+	if release, lerr := s.lockStore(); lerr == nil {
+		defer release()
+	}
 	tasks, err := s.readSession()
 	if err != nil {
 		return err
@@ -214,6 +234,12 @@ func (s *Store) Promote(id string) error {
 func (s *Store) promoteLocked(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Cross-process RMW span: the whole read→modify→write below runs under
+	// the store-directory sidecar lock (see lockStore), so two milk
+	// processes sharing this directory can't interleave a lost update.
+	if release, lerr := s.lockStore(); lerr == nil {
+		defer release()
+	}
 	tasks, err := s.readSession()
 	if err != nil {
 		return err
@@ -346,10 +372,29 @@ func writeTasks(path string, tasks []Task) error {
 	if err != nil {
 		return fmt.Errorf("tasks: marshal: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return fmt.Errorf("tasks: write %s: %w", path, err)
+	// Atomic replace (tmp + rename): a crash or a concurrent reader must
+	// never observe a half-written task file. Cross-process RMW cycles are
+	// serialized by lockStore; this covers the torn-write window inside it.
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return fmt.Errorf("tasks: write %s: %w", tmp, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("tasks: rename %s: %w", path, err)
 	}
 	return nil
+}
+
+// lockStore takes the cross-process lock for this store's directory: ONE
+// sidecar serializes every read-modify-write across milk processes (two
+// terminals sharing a session's task file), covering both the session and
+// the global file — task writes are rare and small, so a single coarse
+// lock beats per-file ordering hazards. Order is always s.mu → flock;
+// LockSidecar's no-locking fallback build keeps the previous best-effort
+// behavior (callers proceed unlocked).
+func (s *Store) lockStore() (release func(), err error) {
+	return config.LockSidecar(filepath.Join(s.dir, ".tasks.lock"))
 }
 
 // idPrefixMatch returns true when id starts with prefix (case-sensitive).
