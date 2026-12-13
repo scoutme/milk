@@ -88,6 +88,14 @@ milk --version
 pip install milkai
 ```
 
+#### Via npm
+
+```sh
+npm install -g milkai
+```
+
+The same official release binary, downloaded and checksum-verified on install by the package's postinstall, then exposed as `milk` on your `PATH`.
+
 The same official release binary, shipped as one wheel per release platform — `milk` lands on your `PATH` and nothing is downloaded at install time. Works on Linux, macOS and Windows; the channel is built and checksum-verified from the [`packaging/`](packaging/) tree.
 
 ### Windows and WSL2
