@@ -131,27 +131,40 @@ func (m *model) clearAttachSelection() {
 // selection (attachSelectionText / handleAttachMouse) so line indices can't
 // drift between what's shown and what a click maps to: line 0 is the
 // "── attached: … ──" header, the body starts after the blank line.
-func (m *model) attachContentLines() []string {
+func (m *model) attachContentRowsJ() ([]string, []string) {
 	vw := m.vpWidth()
 	header := dim(fmt.Sprintf("── attached: %s — Esc to detach ──", m.attached.label))
 	if m.attached.kind == attachWorkflow && m.workflowState != nil && m.workflowState.ParallelExec {
 		header += "\n" + dim("parallel workflow — worker output is not streamed live; per-item start/finish lines appear instead")
 	}
 	body := m.attached.buf.Snapshot()
+	bodyPlain := ansi.Strip(expandTabsForWrap(body))
 	if vw > 0 {
 		body = wrapRows(body, vw)
 	}
-	return strings.Split(header+"\n\n"+body, "\n")
+	full := header + "\n\n" + body
+	// One gap walk over the combined rows+plain: header hard breaks, the
+	// blank-line seam and the body's soft wraps all come out of the same
+	// derivation (same rule as the transcript's copy joints).
+	joints := rowsJoints(full, ansi.Strip(expandTabsForWrap(header))+"\n\n"+bodyPlain)
+	return strings.Split(full, "\n"), joints
+}
+
+func (m *model) attachContentLines() []string {
+	lines, _ := m.attachContentRowsJ()
+	return lines
 }
 
 // attachSelectionText extracts the selected text from the attach view's
 // content lines (panelSelectionText strips the ANSI per line), mirroring
-// selectionText() for the transcript.
+// selectionText() for the transcript — including its wrap joints, so
+// soft-wrapped body rows copy without spurious newlines.
 func (m *model) attachSelectionText() string {
 	if m.attached == nil || m.attachSelAnchorLine < 0 {
 		return ""
 	}
-	return selectedText(m.attachContentLines(), m.attachSelAnchorLine, m.attachSelAnchorCol, m.attachSelEndLine, m.attachSelEndCol)
+	lines, joints := m.attachContentRowsJ()
+	return selectedTextJ(lines, joints, m.attachSelAnchorLine, m.attachSelAnchorCol, m.attachSelEndLine, m.attachSelEndCol)
 }
 
 // syncAttachedContent rebuilds the attach viewport's content from the live

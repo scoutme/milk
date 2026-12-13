@@ -323,6 +323,32 @@ func selectedText(lines []string, anchorLine, anchorCol, endLine, endCol int) st
 	return sb.String()
 }
 
+// selectedTextJ is selectedText with explicit join strings between rows:
+// joints[i] joins row i to row i+1. A nil joints slice (or one shorter than
+// the row run) joins with "\n" — the panel semantics, where every row is a
+// real line. The transcript passes the wrap joints instead, so soft
+// word-wrap breaks copy as spaces (their real gap) and only content
+// newlines survive as newlines.
+func selectedTextJ(lines, joints []string, anchorLine, anchorCol, endLine, endCol int) string {
+	loLine, loCol, hiLine, hiCol := orderedSelection(anchorLine, anchorCol, endLine, endCol)
+	loLine = max(loLine, 0)
+	hiLine = min(hiLine, len(lines)-1)
+	var sb strings.Builder
+	for i := loLine; i <= hiLine; i++ {
+		plain := []rune(ansi.Strip(lines[i]))
+		start, end := selectionSpan(i, loLine, loCol, hiLine, hiCol, len(plain))
+		sb.WriteString(string(plain[start:end]))
+		if i < hiLine {
+			join := "\n"
+			if joints != nil && i < len(joints) {
+				join = joints[i]
+			}
+			sb.WriteString(join)
+		}
+	}
+	return sb.String()
+}
+
 // Reverse video marks a selection; it is switched off again with 27 rather
 // than a full reset so the row's own styling survives around it.
 const (
