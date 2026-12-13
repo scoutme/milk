@@ -12,6 +12,11 @@
 // Steps 1+2 are deterministic given a working agent config; step 3 needs
 // vhs; step 4 needs only tmux. `-tape-only` stops after the tape
 // (CI-friendly: needs tmux + milk + configured agents, but no vhs/display).
+//
+// `-derive <session-id>` is the offline entry point: it reads a recorded
+// session (config.Dir / MILK_CONFIG_ROOT) and writes a manifest for the
+// same pipeline — one beat per human-typed turn, chrome waits only — so a
+// real session can be re-enacted as a clip without tmux or a model.
 package main
 
 import (
@@ -25,6 +30,7 @@ import (
 	"time"
 
 	"github.com/scoutme/milk/internal/config"
+	sessstore "github.com/scoutme/milk/internal/session"
 	"github.com/scoutme/milk/internal/showcase"
 )
 
@@ -42,6 +48,8 @@ func main() {
 		session      = flag.String("session", "", "tmux session name (default: showcase-<pid>)")
 		keep         = flag.Bool("keep", false, "keep temp config roots and the tmux session (debugging)")
 		seedOnly     = flag.Bool("seed-only", false, "materialize the record roots (seed master + active, agents included) and exit — re-render without recalibrating or a live model")
+		derive       = flag.String("derive", "", "derive a manifest from a recorded session id instead of running one (writes YAML to stdout or -derive-out; no tmux needed)")
+		deriveOut    = flag.String("derive-out", "", "write the derived manifest to this path instead of stdout")
 	)
 	flag.Parse()
 
@@ -49,6 +57,7 @@ func main() {
 		manifestPath: *manifestPath, milkBin: *milkBin, vhsBin: *vhsBin, srcConfig: *configPath,
 		tapeOnly: *tapeOnly, verify: *verify, beats: *beats,
 		marginOverride: *margin, timeoutOverride: *timeout, session: *session, keep: *keep, seedOnly: *seedOnly,
+		derive: *derive, deriveOut: *deriveOut,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, "showcase: "+err.Error())
 		os.Exit(1)
@@ -71,9 +80,45 @@ type runOpts struct {
 	session         string
 	keep            bool
 	seedOnly        bool
+	derive          string
+	deriveOut       string
+}
+
+// runDerive implements -derive: load a recorded session and emit the
+// manifest DeriveSession builds — the clip-from-a-real-session converter
+// (no tmux, no model, no config seeding; the manifest it writes feeds the
+// unchanged calibrate → verify → vhs pipeline). The session resolves
+// through config.Dir, so MILK_CONFIG_ROOT selects the store like everywhere
+// else. Note the local `session` name in run() is the tmux session — the
+// store package is imported under sessstore.
+func runDerive(o runOpts) error {
+	sess, err := sessstore.Load(o.derive)
+	if err != nil {
+		return fmt.Errorf("derive: load session %s: %w", o.derive, err)
+	}
+	m, err := showcase.DeriveSession(sess, showcase.DeriveOpts{})
+	if err != nil {
+		return err
+	}
+	data, err := showcase.MarshalDerive(m)
+	if err != nil {
+		return fmt.Errorf("derive: marshal: %w", err)
+	}
+	if o.deriveOut == "" {
+		_, err = os.Stdout.Write(data)
+		return err
+	}
+	if err := os.WriteFile(o.deriveOut, data, 0o644); err != nil {
+		return fmt.Errorf("derive: write %s: %w", o.deriveOut, err)
+	}
+	fmt.Fprintf(os.Stderr, "showcase: derived %d beat(s) from session %s → %s\n", len(m.Beats), o.derive, o.deriveOut)
+	return nil
 }
 
 func run(o runOpts) error {
+	if o.derive != "" {
+		return runDerive(o)
+	}
 	manifestPath, milkBin, vhsBin, srcConfig := o.manifestPath, o.milkBin, o.vhsBin, o.srcConfig
 	keep, session, tapeOnly, seedOnly := o.keep, o.session, o.tapeOnly, o.seedOnly
 	manifest, err := showcase.Load(manifestPath)
