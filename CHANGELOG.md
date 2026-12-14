@@ -9,6 +9,17 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Added
+
+- **showcase: derive a clip manifest from a real session** —
+  `cmd/showcase -derive <session-id> [-derive-out file.yaml]` turns a
+  recorded session into a manifest (one beat per human-typed turn: idle-gap
+  `sleep_ms`, the prompt, the proven `role:PRIMARY` turn pair) that feeds
+  the unchanged calibrate → verify → vhs pipeline. Escalation-injected
+  turns are skipped; multi-line/context-block prompts are cleaned to what a
+  human would type. Pacing comes from the session's pair-flush timestamps
+  (clamped 600ms–8s); `internal/showcase.DeriveSession` is the seam.
+
 ## [1.1.2] "Rick Rolling" — 2026-12-13
 
 Everything merged since `v1.1.1` (2026-12-11).
