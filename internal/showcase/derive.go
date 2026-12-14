@@ -118,6 +118,7 @@ func DeriveSession(sess *session.Session, opts DeriveOpts) (*Manifest, error) {
 		Output:          o.Output,
 		Tape:            o.Tape,
 		Launch:          o.Launch,
+		ReplaySession:   sess.ID, // re-records replay the source session (zero LLM)
 		Workdir:         sess.CWD,
 		Margin:          DefaultMargin,
 		Base:            DefaultBase,

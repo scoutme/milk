@@ -201,8 +201,7 @@ func run(o runOpts) error {
 	if _, err := showcase.WriteCleanConfig(srcConfig, calRoot, manifest.StripConfigKeys, manifest.AllowTools); err != nil {
 		return err
 	}
-	launch := fmt.Sprintf("MILK_CONFIG_ROOT=%s %s", shellQuote(calRoot), shellQuote(milkPath)) +
-		" " + strings.TrimSpace(manifest.Launch)
+	launch := fmt.Sprintf("MILK_CONFIG_ROOT=%s %s", shellQuote(calRoot), shellQuote(milkPath)) + " " + subjectTail(*manifest)
 
 	opts := showcase.Options{
 		Session:     session,
@@ -364,6 +363,16 @@ func resolveMilk(flagVal string) (string, error) {
 
 func shellQuote(p string) string {
 	return "'" + strings.ReplaceAll(p, `'`, `'\''`) + "'"
+}
+
+// subjectTail picks the subject command's arguments: a replay manifest
+// replaces Launch entirely (--replay <session> — the prompts are the
+// recorded ones, served instead of a model); a live manifest keeps Launch.
+func subjectTail(m showcase.Manifest) string {
+	if m.ReplaySession != "" {
+		return "--replay " + shellQuote(m.ReplaySession)
+	}
+	return strings.TrimSpace(m.Launch)
 }
 
 // sessionHint tells a failed run where its tmux session went — kept when

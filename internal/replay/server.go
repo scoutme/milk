@@ -70,6 +70,13 @@ func NewServer(script *Script, pace Pace) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/chat/completions", s.handleChat)
 	mux.HandleFunc("/chat/completions", s.handleChat)
+	// /health answers the agent's availability Ping (GET, status-only) —
+	// without it a --replay run fails the startup probe before the first
+	// turn. The models seed stays best-effort 404 as on any bare server.
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
 	s.ts = httptest.NewServer(mux)
 	return s
 }
