@@ -86,6 +86,31 @@ func TestDeriveSession_OneBeatPerHumanTurn(t *testing.T) {
 	}
 }
 
+// replay_session is the source's ABSOLUTE path when known: the subject
+// runs under the showcase's config root, where a bare id from another
+// root would not resolve. Without a path the bare id stays (same-root
+// re-records keep working).
+func TestDeriveSession_StampsSourcePath(t *testing.T) {
+	t0 := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	sess := buildDeriveFixture(t0, t0.Add(30*time.Second), t0.Add(5*time.Second))
+
+	m, err := DeriveSession(sess, DeriveOpts{SessionPath: "/store/sessions/abc.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ReplaySession != "/store/sessions/abc.json" {
+		t.Errorf("replay_session = %q, want the absolute source path", m.ReplaySession)
+	}
+
+	m, err = DeriveSession(sess, DeriveOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ReplaySession != sess.ID {
+		t.Errorf("replay_session = %q, want the bare id when no path is known", m.ReplaySession)
+	}
+}
+
 func TestDeriveSession_GapClamps(t *testing.T) {
 	t0 := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
 	opts := DeriveOpts{MinGapMS: 600, MaxGapMS: 8000}

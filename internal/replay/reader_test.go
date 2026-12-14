@@ -228,3 +228,31 @@ func TestLoadIDResolvesPrefix(t *testing.T) {
 		t.Error("LoadID(no match) = nil error, want failure")
 	}
 }
+
+// A path reference loads from wherever the file lives — the showcase runs
+// the subject under its own config root, where the source id would not
+// resolve (session stores are root-scoped).
+func TestLoadID_AbsPathReference(t *testing.T) {
+	// Deliberately NOT inside session.Dir(): a different root entirely.
+	other := t.TempDir()
+	t.Setenv("MILK_CONFIG_ROOT", t.TempDir())
+	data, err := json.Marshal(fixtureSession())
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(other, "aaaa1111-session.json")
+	if err := os.WriteFile(src, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := LoadID(src)
+	if err != nil {
+		t.Fatalf("LoadID(abs path): %v", err)
+	}
+	if len(s.Turns) != 2 {
+		t.Errorf("path load turns = %d, want 2", len(s.Turns))
+	}
+	if _, err := LoadID(filepath.Join(other, "missing.json")); err == nil {
+		t.Error("LoadID(missing path) = nil error, want failure")
+	}
+}

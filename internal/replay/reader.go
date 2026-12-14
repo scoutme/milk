@@ -94,6 +94,21 @@ func Load(sessionPath string) (*Script, error) {
 // LoadID resolves a session ID (or unique ID prefix) against the session
 // store directory (session.Dir()) and loads it.
 func LoadID(idOrPrefix string) (*Script, error) {
+	// A path reference (absolute, ./relative, or *.json) loads directly:
+	// the showcase launches the subject under its own config root, where a
+	// bare id from the source root would not resolve.
+	if strings.ContainsRune(idOrPrefix, os.PathSeparator) || strings.HasSuffix(idOrPrefix, ".json") {
+		p := idOrPrefix
+		if strings.HasPrefix(p, "~"+string(os.PathSeparator)) {
+			if home, err := os.UserHomeDir(); err == nil {
+				p = filepath.Join(home, strings.TrimPrefix(p, "~"+string(os.PathSeparator)))
+			}
+		}
+		if _, err := os.Stat(p); err != nil {
+			return nil, fmt.Errorf("replay: session path %s: %w", p, err)
+		}
+		return Load(p)
+	}
 	dir, err := session.Dir()
 	if err != nil {
 		return nil, fmt.Errorf("replay: session dir: %w", err)
