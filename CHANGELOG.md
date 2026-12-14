@@ -11,6 +11,15 @@ the next release's entry.
 
 ### Added
 
+- **milk: `--replay <session-id>` — zero-LLM session playback** —
+  serves a recorded session's stored turns through a local loopback server
+  instead of a model: same prompts, same answers (piped at a typing rate),
+  tool calls answered from the recorded trail so nothing executes. The
+  availability ping targets the replay server, escalation included — a
+  replay can never reach a real provider. `showcase` derived manifests now
+  carry `replay_session`, so re-recording a clip from a real session costs
+  nothing and runs deterministically (delete the key for a live re-run).
+
 - **showcase: derive a clip manifest from a real session** —
   `cmd/showcase -derive <session-id> [-derive-out file.yaml]` turns a
   recorded session into a manifest (one beat per human-typed turn: idle-gap

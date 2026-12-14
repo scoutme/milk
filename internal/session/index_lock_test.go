@@ -50,7 +50,13 @@ func TestWithIndexLock_SerializesRMW(t *testing.T) {
 	select {
 	case <-secondEntered:
 	case err := <-secondErr:
-		t.Fatalf("second withIndexLock failed: %v", err)
+		// Only a real error fails here. The closure closes secondEntered
+		// BEFORE this send, so by the time a nil arrives both cases are
+		// ready and select picks randomly — treating nil as failure made
+		// this test flake (macOS CI: "second withIndexLock failed: <nil>").
+		if err != nil {
+			t.Fatalf("second withIndexLock failed: %v", err)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("second withIndexLock never entered after the first released")
 	}

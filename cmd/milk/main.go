@@ -65,6 +65,7 @@ var (
 	flagOutputFormat string        // --output-format: text|json|stream-json for one-shot prompts
 	flagTurnTimeout  time.Duration // --turn-timeout: hard wall-clock budget for one-shot turns (<=0 disables)
 	flagConfigRoot   string        // --config-root: alternate milk state root instead of ~/.milk
+	flagReplay       string        // --replay: serve a recorded session instead of a model (zero-LLM)
 )
 
 // Set via -ldflags at build time.
@@ -136,6 +137,7 @@ func init() {
 	rootCmd.Flags().StringVar(&flagAgent, "agent", "", "Override primary agent (by name)")
 	rootCmd.Flags().StringVar(&flagEscalation, "escalation-agent", "", "Override escalation agent (by name)")
 	rootCmd.Flags().StringVar(&flagOutputFormat, "output-format", "text", "Output format for one-shot prompts: text|json|stream-json")
+	rootCmd.Flags().StringVar(&flagReplay, "replay", "", "Replay a recorded session by id/id-prefix through a local loopback server: serves the stored turns instead of calling a model (zero LLM cost, tools never execute)")
 	rootCmd.Flags().DurationVar(&flagTurnTimeout, "turn-timeout", 20*time.Minute, "Hard wall-clock budget for one-shot prompt turns (0 disables). On expiry the turn fails with a named 'turn budget exceeded' error plus a system/error event; TUI/session turns are bounded by limits.turn_deadline_secs instead")
 
 	rootCmd.AddCommand(configCmd)
@@ -208,6 +210,16 @@ func run(cmd *cobra.Command, args []string) error {
 	}
 	if flagEscalation != "" {
 		cfg.EscalationAgent = flagEscalation
+	}
+
+	// Zero-LLM replay: load the recorded session and start its loopback
+	// server before anything probes an agent — the runners built below read
+	// replayRunning and point at it (ping included).
+	if flagReplay != "" {
+		if err := setupReplay(flagReplay); err != nil {
+			return replayErr(err)
+		}
+		defer teardownReplay()
 	}
 
 	// Wire need expiry config to session package.
@@ -478,6 +490,17 @@ func turnPayloadInfo(target router.Target, primary, escalation TurnRunner) *stre
 func buildPrimaryRunner(_ context.Context, cfg config.Config, cwd string, sess *session.Session) (TurnRunner, *local.Agent, error) {
 	primaryAC := cfg.ActiveAgent()
 
+	// --replay: the agent talks to the loopback server serving the recorded
+	// session — patched here (the single choke point every local runner is
+	// built through) so the availability ping and any cfg re-merge downstream
+	// still target the replay server, never the real provider.
+	if rs := replayRunning; rs != nil {
+		primaryAC.URL = rs.srv.URL()
+		// Auth (APIKey/APIKeyEnv/TokenCmd/headers) is left as configured —
+		// the loopback replay server ignores it, and clearing the fields
+		// would fight the config's own resolution rules for nothing.
+	}
+
 	if primaryAC.IsCLI() {
 		// No cheap classifier is available for a claude-cli primary — the
 		// router already treats a nil *local.Agent as "skip step 4, attempt
@@ -550,7 +573,7 @@ func buildPrimaryRunner(_ context.Context, cfg config.Config, cwd string, sess *
 	// Ping — so callers that build runners mid-session (ACP's buildRunners on
 	// /config init, single-prompt) don't come up with an unreachable primary
 	// just because the server wasn't started.
-	if startAC := activeLocalAgentConfig(cfg); startAC.RunCmd != "" && !isReachable(startAC.URL) {
+	if startAC := activeLocalAgentConfig(cfg); startAC.RunCmd != "" && !isReachable(startAC.URL) && replayRunning == nil {
 		if err := ensureServerRunning(context.Background(), startAC.URL, startAC.RunCmd, startAC.Name); err != nil {
 			fmt.Fprintf(os.Stderr, "%s warning: run_cmd failed: %v\n", milkTag(), err)
 		}
@@ -558,6 +581,9 @@ func buildPrimaryRunner(_ context.Context, cfg config.Config, cwd string, sess *
 
 	ac := applyFreshAWSCreds(cfg, primaryAC)
 	la := local.NewFromConfig(ac)
+	if rs := replayRunning; rs != nil {
+		la = la.WithReplayIterator(rs.it)
+	}
 	if od, err := config.OtelDir(); err == nil {
 		la.WithOtelDir(od)
 	}
@@ -589,6 +615,11 @@ func buildPrimaryRunner(_ context.Context, cfg config.Config, cwd string, sess *
 // buildEscalationRunner constructs the TurnRunner for the escalation agent role.
 func buildEscalationRunner(_ context.Context, cfg config.Config, cwd string, sess *session.Session) (TurnRunner, error) {
 	escAC := cfg.EscalationAgentConfig()
+	// --replay: escalation must never reach a real provider either — same
+	// loopback server (its steps come from the same recorded sequence).
+	if rs := replayRunning; rs != nil {
+		escAC.URL = rs.srv.URL()
+	}
 
 	if escAC.IsExternalProcess() && !escAC.IsCLI() {
 		var sp *subprocess.Agent
@@ -629,6 +660,9 @@ func buildEscalationRunner(_ context.Context, cfg config.Config, cwd string, ses
 		freshEscAC := applyFreshAWSCreds(cfg, escAC)
 		if freshEscAC.URL != "" {
 			la := local.NewFromConfig(freshEscAC).AsEscalationTarget(freshEscAC.Name)
+			if rs := replayRunning; rs != nil {
+				la = la.WithReplayIterator(rs.it)
+			}
 			if od, err := config.OtelDir(); err == nil {
 				la.WithOtelDir(od)
 			}

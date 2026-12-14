@@ -39,6 +39,11 @@ type Manifest struct {
 	// the shell line around them (cd, MILK_CONFIG_ROOT, the absolute
 	// binary path), so the manifest stays machine-independent: "--new".
 	Launch string `yaml:"launch"`
+	// ReplaySession, when set, makes the recorder launch the subject with
+	// `--replay <session>` INSTEAD of Launch's args: the clip re-records
+	// from the stored turns — zero LLM cost, tools never execute (empty =
+	// live re-run with Launch as-is).
+	ReplaySession string `yaml:"replay_session,omitempty"`
 	// Workdir is the directory the run happens in, relative to the working
 	// directory (".": the repo — the git panel beat needs a real repo).
 	Workdir string `yaml:"workdir"`

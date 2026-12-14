@@ -176,6 +176,14 @@ func (m Message) MarshalJSON() ([]byte, error) {
 	})
 }
 
+// ReplayIterator serves recorded tool results when milk runs with --replay
+// (zero-LLM session playback): dispatchOneTool consults it instead of
+// executing, so a re-recorded clip never touches the workspace. The concrete
+// implementation lives in internal/replay (cmd/milk wires it at startup).
+type ReplayIterator interface {
+	Next(callName string) (string, bool)
+}
+
 type toolCall struct {
 	ID       string           `json:"id"`
 	Index    int              `json:"index,omitempty"` // streaming-only; omitted when serialising history
@@ -795,7 +803,11 @@ type Agent struct {
 	// info), a pointer field shared across With*/cloneForBackground shallow
 	// copies — the toolUseTracker pattern (see toolsearch.go).
 	toolSearch *toolSearchStore
-	// promptLayoutClassic opts out of the stable prompt layout
+
+	// replayIt answers tool calls from a recorded session when milk runs
+	// with --replay (zero-LLM playback): dispatch consults it before any
+	// real tool, so a re-recorded clip executes nothing. nil = normal.
+	replayIt ReplayIterator // promptLayoutClassic opts out of the stable prompt layout
 	// (AgentConfig.PromptLayout == "classic"): per-turn dynamic context stays
 	// in the system prompt / leading history instead of the user message's
 	// <milk-context> block. Default false = stable (see turncontext.go).
@@ -1719,6 +1731,18 @@ func (a *Agent) WithLogContext(v bool) *Agent {
 }
 
 // WithOtelDir sets the otel directory so the agent can offer get_metrics.
+// WithReplayIterator returns a shallow copy whose tool calls are answered
+// from a recorded session (--replay) instead of executing against the
+// workspace. Nil returns the agent unchanged.
+func (a *Agent) WithReplayIterator(it ReplayIterator) *Agent {
+	if it == nil {
+		return a
+	}
+	cp := *a
+	cp.replayIt = it
+	return &cp
+}
+
 func (a *Agent) WithOtelDir(dir string) *Agent {
 	a.otelDir = dir
 	return a
@@ -4025,6 +4049,18 @@ func (a *Agent) runAskUser(ctx context.Context, tc toolCall) toolCallOutcome {
 // pendingImages, when non-empty, are forwarded to an agent_<name> tool-agent
 // call — see the "not vision-configured but has tool-agents" branch in Run.
 func (a *Agent) dispatchOneTool(ctx context.Context, tc toolCall, _ int, deniedResult string, userPrompt string, out io.Writer, sess *session.Session, mem *memory.Store, pendingImages []ContentPart) toolCallOutcome {
+	// Zero-LLM replay (--replay): every call in a replayed turn is answered
+	// from the recorded trail — the real tool never runs, so re-recording a
+	// clip has no side effects. Soft: the result is simulated, so it must
+	// not cancel batch siblings or feed the duplicate/doom trackers (which
+	// would suppress repeats the recording contains and desync the iterator).
+	if it := a.replayIt; it != nil {
+		res, ok := it.Next(tc.Function.Name)
+		if !ok {
+			res = "[replay: no recorded result for " + tc.Function.Name + "]"
+		}
+		return toolCallOutcome{msg: Message{Role: "tool", Content: res, ToolCallID: tc.ID}, soft: true}
+	}
 	// Deferred-tool interception (issue #480): tool_search itself, un-loaded
 	// deferred tools, and guess-safe validation failures are answered here.
 	// Scoped by the turn's toolSearchRuntime (withToolSearch in Run) —
