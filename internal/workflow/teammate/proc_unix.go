@@ -26,3 +26,11 @@ func killGroup(pid int) {
 		}
 	}
 }
+
+// processGone reports whether pid no longer exists: the ESRCH probe the
+// timeout test uses to prove the process-group kill actually landed.
+// Windows counterpart in proc_windows.go (the test must not touch syscall
+// directly — vet on Windows compiles the test files too).
+func processGone(pid int) bool {
+	return syscall.Kill(pid, 0) == syscall.ESRCH
+}

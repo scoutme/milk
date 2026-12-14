@@ -4,6 +4,7 @@ package teammate
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"syscall"
 )
@@ -20,4 +21,13 @@ func detachedSysProcAttr() *syscall.SysProcAttr {
 // Windows counterpart of signalling the whole process group.
 func killGroup(pid int) {
 	_ = exec.Command("taskkill", "/T", "/F", "/PID", fmt.Sprintf("%d", pid)).Run()
+}
+
+// processGone reports whether pid no longer exists: os.FindProcess on
+// Windows fails to open the process once it is gone — the counterpart of
+// the unix ESRCH probe (teammate_test.go must not touch syscall directly,
+// because vet on Windows compiles the test files too).
+func processGone(pid int) bool {
+	_, err := os.FindProcess(pid)
+	return err != nil
 }

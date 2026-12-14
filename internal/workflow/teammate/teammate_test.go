@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -211,7 +210,7 @@ func TestRun_Timeout_KillsProcessGroup(t *testing.T) {
 	// The child must actually be dead (kill(-pid) took out the group).
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if err := syscall.Kill(res.PID, 0); err == syscall.ESRCH {
+		if processGone(res.PID) {
 			break
 		}
 		if time.Now().After(deadline) {
