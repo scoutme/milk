@@ -31,7 +31,7 @@ func setupReplay(idOrPrefix string) error {
 		return err
 	}
 	srv := replay.NewServer(script, replay.Pace{Mode: replay.PaceRate, CharsPerSec: 300})
-	replayRunning = &replayState{srv: srv, it: script.Iterator()}
+	replayRunning = &replayState{srv: srv, it: srv.NewIterator()}
 	return nil
 }
 

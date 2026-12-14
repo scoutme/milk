@@ -5657,7 +5657,18 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 		// aws_auth_refresh is enabled, the agent starts with no/stale credentials
 		// and a background goroutine refreshes them after the TUI is running.
 		baseAC := activeLocalAgentConfig(cfg)
+		// --replay in the TUI: the loopback server serves the recorded
+		// session, and the agent carries the iterator that answers every
+		// tool call from the recorded trail. Without this the TUI would
+		// hit the real provider with real tools (found the hard way: the
+		// verify pass burned real API calls and blocked on ask_user).
+		if rs := replayRunning; rs != nil {
+			baseAC.URL = rs.srv.URL()
+		}
 		localAgent = local.NewFromConfig(baseAC)
+		if rs := replayRunning; rs != nil {
+			localAgent = localAgent.WithReplayIterator(rs.it)
+		}
 		if od, err := config.OtelDir(); err == nil {
 			localAgent.WithOtelDir(od)
 		}
@@ -5703,7 +5714,13 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	if !tuiEscAC.IsExternalProcess() {
 		escAC := applyFreshAWSCreds(cfg, tuiEscAC)
 		if escAC.URL != "" {
+			if rs := replayRunning; rs != nil {
+				escAC.URL = rs.srv.URL()
+			}
 			escalationLocalAgent = local.NewFromConfig(escAC).AsEscalationTarget(escAC.Name)
+			if rs := replayRunning; rs != nil {
+				escalationLocalAgent = escalationLocalAgent.WithReplayIterator(rs.it)
+			}
 			if od, err := config.OtelDir(); err == nil {
 				escalationLocalAgent.WithOtelDir(od)
 			}

@@ -49,8 +49,10 @@ type Server struct {
 	steps  []flatStep
 	pace   Pace
 
-	mu   sync.Mutex
-	next int
+	mu      sync.Mutex
+	next    int
+	curTurn int // turn the sequence is currently serving; -1 = none yet
+	al      *align
 
 	ts *httptest.Server
 }
@@ -61,7 +63,7 @@ func NewServer(script *Script, pace Pace) *Server {
 	if pace.Mode == "" {
 		pace.Mode = PaceInstant
 	}
-	s := &Server{script: script, pace: pace}
+	s := &Server{script: script, pace: pace, curTurn: -1, al: newAlign()}
 	for _, rt := range script.Turns {
 		for _, st := range rt.Steps {
 			s.steps = append(s.steps, flatStep{turn: rt, step: st})
@@ -95,6 +97,15 @@ func (s *Server) NextIndex() int {
 	return s.next
 }
 
+// NewIterator returns the dispatch iterator aligned with this server:
+// when take seeks to a prompted turn, the iterator jumps its call
+// position to the same turn, so dispatched results always belong to the
+// responses being served (the clip's beats are different prompts in one
+// process — without this, both walkers drift from the session start).
+func (s *Server) NewIterator() *Iterator {
+	return &Iterator{calls: s.script.calls, script: s.script, al: s.al, turn: -1}
+}
+
 // chatRequest is the incoming OpenAI chat completions request body.
 type chatRequest struct {
 	Model    string        `json:"model"`
@@ -125,13 +136,30 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	s.writeSSE(w, req, step, end)
 }
 
-// take consumes the next step in sequence. Prompt matching is soft:
-// the request's last user message is compared against PromptSent first,
-// then Prompt, and a mismatch only logs a warning — sequence over
-// assertion, so a replayed session never wedges on a prompt drift.
+// take consumes the next step in sequence. Prompt matching does two
+// jobs: a request NAMING a recorded turn (the clip's beats are distinct
+// prompts in one process) SEEKS the sequence to that turn's first step
+// and signals the iterator via the shared align cursor — responses and
+// dispatched results then stay aligned per beat. A prompt that matches
+// nothing (notices, resume-history prefixes) keeps the current position:
+// sequence over assertion, so a replayed session never wedges on drift.
 func (s *Server) take(prompt string) (Step, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if j := s.script.FindTurn(prompt); j >= 0 {
+		// Seek only when the sequence is OUTSIDE the named turn AND that
+		// turn isn't the one already being served: follow-ups (same
+		// prompt, or an unmatched opener that walked into the turn) must
+		// continue, not restart — a repeat would rewind and re-serve the
+		// turn forever. A new named beat (the clip) jumps both walkers.
+		start := s.script.turnStepStart(j)
+		end := s.script.turnStepStart(j + 1)
+		if j != s.curTurn && (s.next < start || s.next >= end) {
+			s.next = start
+			s.al.set(j)
+		}
+		s.curTurn = j
+	}
 	if s.next >= len(s.steps) {
 		return Step{}, true
 	}
