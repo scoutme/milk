@@ -1,7 +1,11 @@
 package workflow
 
 import (
+	"encoding/json"
 	"fmt"
+	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/scoutme/milk/internal/workflow/board"
 )
@@ -71,6 +75,14 @@ type Definition struct {
 //     plan document named by From — its Over sections become items
 //     (label, depends_on), added idempotently so replay never resets live
 //     statuses. Deterministic: no agent turn.
+//   - "detached": spawn a SECOND milk instance as a tracked detached OS
+//     process and wait for it (ADR-0114). The stage's Detached block carries
+//     the child's prompt (rendered from the same template vars), which agent
+//     runs it, an optional effort budget and a wall-clock timeout. The child
+//     writes its stream-json run to the session state dir's teammates/ inbox
+//     and the step's value (SaveAs) is the child's final result text — the
+//     same aggregation path every other leaf stage uses. A detached block
+//     with no kind also declares this stage (YAML/JSON shorthand).
 type Stage struct {
 	ID   string `yaml:"id" json:"id"`
 	Kind string `yaml:"kind" json:"kind"`
@@ -112,6 +124,13 @@ type Stage struct {
 	// docs/internal/analysis/prompt-context-management-review.md §8 rec #12.
 	UseMemory bool `yaml:"use_memory,omitempty" json:"use_memory,omitempty"`
 
+	// Detached is the body of a "detached" stage (ADR-0114): a delegation
+	// contract for a second milk instance spawned as a tracked, detached OS
+	// process whose final result feeds this run's normal SaveAs aggregation.
+	// Non-nil implies Kind == "detached" (see normalize), so YAML/JSON may
+	// either set kind explicitly or just carry the block.
+	Detached *DetachedSpec `yaml:"detached,omitempty" json:"detached,omitempty"`
+
 	// loop / parallel_group
 	// Over names the declared section label (e.g. "Sprint", parsed out of
 	// "## Sprint N" headings) to iterate; From names the Vars entry holding
@@ -144,6 +163,46 @@ type Stage struct {
 	Body              []Stage  `yaml:"body,omitempty" json:"body,omitempty"`
 }
 
+// normalize derives Kind from a present detached block when no kind was
+// written, so both spellings reach the same interpreter path:
+//
+//   - id: teammate
+//     detached: {prompt: …}
+//
+// and the explicit `kind: detached` form behave identically.
+func (s *Stage) normalize() {
+	if s.Detached != nil && s.Kind == "" {
+		s.Kind = StageKindDetached
+	}
+}
+
+// UnmarshalYAML keeps the detached shorthand working through the registry's
+// yaml.Unmarshal: a stage may omit `kind:` when it carries a `detached:`
+// block. Decodes into a shadow type to avoid recursing into this method.
+func (s *Stage) UnmarshalYAML(value *yaml.Node) error {
+	type plain Stage
+	var p plain
+	if err := value.Decode(&p); err != nil {
+		return err
+	}
+	*s = Stage(p)
+	s.normalize()
+	return nil
+}
+
+// UnmarshalJSON is the JSON twin of UnmarshalYAML (definitions may be .json
+// files) — same detached shorthand, same shadow-type trick.
+func (s *Stage) UnmarshalJSON(data []byte) error {
+	type plain Stage
+	var p plain
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*s = Stage(p)
+	s.normalize()
+	return nil
+}
+
 // VerdictRule maps one ParseVerdict outcome (its map key: "good_to_go",
 // "sprint_done", "needs_refinement", or "unknown") to an action.
 type VerdictRule struct {
@@ -168,7 +227,54 @@ const (
 	StageKindUserCheckpoint = "user_checkpoint"
 	StageKindParallelGroup  = "parallel_group"
 	StageKindBoardSeed      = "board_seed"
+	StageKindDetached       = "detached"
 )
+
+// DetachedSpec is the body of a "detached" stage: the delegation contract
+// handed to a second milk instance spawned as a tracked, detached OS process
+// (ADR-0114). The child is NOT given a raw string — interp wraps Prompt in
+// teammate.BuildPrompt's objective + output-format + boundaries + budget
+// contract before exec'ing the child.
+type DetachedSpec struct {
+	// Prompt is the step's objective, rendered from the workflow's template
+	// vars exactly like an agent_turn prompt ({{.task}}, {{.plan}}, …).
+	Prompt string `yaml:"prompt" json:"prompt"`
+	// Agent optionally names the config-root agent the child runs (passed
+	// through as milk --agent). Empty = the child's own configured default.
+	Agent string `yaml:"agent,omitempty" json:"agent,omitempty"`
+	// BudgetTurns is the child's effort budget: appended to the delegation
+	// contract as an explicit stop-after-N instruction (milk's one-shot CLI
+	// has no turn-limit flag; the child also inherits the config's existing
+	// limits, e.g. max_tool_iterations, and gets --turn-timeout = Timeout).
+	BudgetTurns int `yaml:"budget_turns,omitempty" json:"budget_turns,omitempty"`
+	// Timeout is the step's wall-clock budget as a Go duration string
+	// ("10m", "45s"); empty means DefaultDetachedTimeout. On expiry the
+	// parent kills the child's process group and the step fails.
+	Timeout string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+}
+
+// DefaultDetachedTimeout is the wall-clock budget for a detached stage whose
+// spec sets no timeout. Chosen below the one-shot default (--turn-timeout
+// 20m) so the step's own kill, not the child's budget, is the backstop.
+const DefaultDetachedTimeout = 10 * time.Minute
+
+// TimeoutDuration resolves the stage's wall-clock budget: the declared
+// timeout, or DefaultDetachedTimeout when unset. An unparsable value is an
+// error — Validate reports it at load time so a live run never dies mid-step
+// on a typo.
+func (d DetachedSpec) TimeoutDuration() (time.Duration, error) {
+	if d.Timeout == "" {
+		return DefaultDetachedTimeout, nil
+	}
+	v, err := time.ParseDuration(d.Timeout)
+	if err != nil {
+		return 0, fmt.Errorf("invalid detached timeout %q (want a Go duration like \"10m\", \"45s\"): %w", d.Timeout, err)
+	}
+	if v <= 0 {
+		return 0, fmt.Errorf("invalid detached timeout %q: must be > 0", d.Timeout)
+	}
+	return v, nil
+}
 
 // Validate reports structural problems that would otherwise surface as a
 // confusing runtime error partway through a live run (e.g. an unknown Kind,
@@ -235,6 +341,9 @@ func (s Stage) validate(defName string, vc validateCtx) error {
 			return fmt.Errorf("workflow definition %q: stage %q verdict %q: board_status %q is not settable (want todo|in_progress|blocked|done)", defName, s.ID, key, rule.BoardStatus)
 		}
 	}
+	if s.Detached != nil && s.Kind != StageKindDetached {
+		return fmt.Errorf("workflow definition %q: stage %q: detached block requires kind %q (or no kind at all)", defName, s.ID, StageKindDetached)
+	}
 	switch s.Kind {
 	case StageKindAgentTurn:
 		if s.Role == "" {
@@ -248,6 +357,25 @@ func (s Stage) validate(defName string, vc validateCtx) error {
 		}
 		if s.EmptyOutputFallback != "" && s.EmptyOutputFallback != "git_diff" {
 			return fmt.Errorf("workflow definition %q: stage %q (agent_turn): unknown empty_output_fallback %q (only \"git_diff\" is supported)", defName, s.ID, s.EmptyOutputFallback)
+		}
+	case StageKindDetached:
+		if s.Detached == nil {
+			return fmt.Errorf("workflow definition %q: stage %q (detached) missing detached block", defName, s.ID)
+		}
+		if s.Detached.Prompt == "" {
+			return fmt.Errorf("workflow definition %q: stage %q (detached) missing detached.prompt", defName, s.ID)
+		}
+		if s.Role != "" {
+			return fmt.Errorf("workflow definition %q: stage %q (detached): role is not used — set detached.agent to name the child's agent", defName, s.ID)
+		}
+		if len(s.Verdict) > 0 {
+			return fmt.Errorf("workflow definition %q: stage %q (detached): verdict is not supported on detached stages", defName, s.ID)
+		}
+		if s.Detached.BudgetTurns < 0 {
+			return fmt.Errorf("workflow definition %q: stage %q (detached): budget_turns must be >= 0", defName, s.ID)
+		}
+		if _, err := s.Detached.TimeoutDuration(); err != nil {
+			return fmt.Errorf("workflow definition %q: stage %q (detached): %w", defName, s.ID, err)
 		}
 	case StageKindUserCheckpoint:
 		if s.Prompt == "" {
