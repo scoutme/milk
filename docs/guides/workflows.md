@@ -220,10 +220,55 @@ stages:
 | `user_checkpoint` | Pause for a real user reply | `prompt` (rendered from current vars), `save_as` |
 | `parallel_group` | Like `loop over`, but each item's `body` runs **concurrently** — an item starts the moment *its own* `depends_on` items finish, not when a whole wave does | `over`, `from`, `max_concurrency`, `save_as` (aggregated per-item results), `skip_if_board_status` (board definitions: items in a listed status are not dispatched and keep their last result — a repeated fan-out re-runs only reopened items; ADR-0073) |
 | `board_seed` | Populate the shared board from the plan document (deterministic, no agent turn; requires `board: true` — see below) | `over`, `from` |
+| `detached` | Spawn a **second milk instance** as a tracked, detached OS process, wait for it, and take its result as the step's value (ADR-0114) | `prompt` (rendered like an `agent_turn`), `save_as`; optional `agent` (config-root agent for the child), `budget_turns` (effort budget), `timeout` (wall clock, default `10m`) |
 
 **Per-item isolation (issue #297)**: each fan-out item gets its own clone of the role's runner adapter (`workflow.CloneableTurnRunner` — own scratch session, session ID, nonce and one-shot flags), so concurrent items never share or interleave session state; an item's passes resume within *that item's* session. Vision attachments for workflow turns ride the call's context (`local.WithImageParts`) rather than any shared agent field, so a background workflow running concurrently with a REPL turn touches no shared mutable state either. Runners that don't implement the optional clone interface keep the previous shared-instance behavior.
 
 **Declared collections**: a designer-style stage's saved output can declare structure the interpreter parses automatically — numbered sections (`## Sprint 1`, or `## Item 2 (depends_on: 1)` for dependency-ordered `parallel_group` items) and scalar limits (`max_passes: 4` on its own line). `dev.yaml`'s `plan_instructions` var is the exact text instructing the designer agent to produce this format — reuse or adapt it in a custom definition rather than inventing a new plan syntax from scratch.
+
+### Detached teammate (`detached:` stage)
+
+A `detached:` stage runs a **second milk instance** as its own OS process —
+the workflow-first seam for "send a teammate at this sub-task" without a new
+tool, daemon, or peer-messaging layer (ADR-0114):
+
+```yaml
+stages:
+  - id: teammate
+    detached:
+      prompt: "Investigate {{.task}} and report the root cause."
+      agent: mimo-local       # optional: which config-root agent runs the child
+      budget_turns: 8         # optional: effort budget (a stop-after-N instruction line)
+      timeout: 10m            # optional: wall clock; on expiry the step kills the child's process group
+    save_as: teammate_out     # the child's final result text, like any other leaf stage
+```
+
+- **Synchronous within the workflow, detached as a process (v1).** The step
+  blocks the run like any other leaf stage, but the child is spawned into
+  its own process group (same pattern as the detached inference server): it
+  survives a parent crash, and the parent reads the result back from the
+  **inbox file**, not from pipes. Orphan cleanup is out of scope — the
+  `.pid` file next to the inbox is the triage handle.
+- **Delegation contract, not a raw string.** The child's prompt is the
+  rendered objective plus a short contract: end with the result in one
+  paragraph the caller can paste; work only in this directory; do not
+  commit; stop when done or when the budget is reached; plus the
+  `budget_turns` line when set. The child is exec'd from the parent's own
+  binary (`os.Executable()`) as `milk "<contract>" --output-format stream-json
+  [--agent …] --turn-timeout <timeout>`, inheriting `MILK_CONFIG_ROOT` and
+  the workflow's cwd; existing config limits (e.g. `max_tool_iterations`)
+  still cap it.
+- **Inbox = artifact.** The child's stream-json run lands at
+  `<session-state-dir>/teammates/<stage>-w<id>-<clock>.jsonl` (`.pid` and
+  `.log` alongside). The step parses the terminal `result` event — its text
+  becomes the step's value, its `usage` (or summed `model_usage`) becomes
+  the reported cost: every run logs a transcript line
+  `teammate cost: N tokens`, so a detached teammate is never invisible spend.
+- **Failures are named**: a non-zero exit fails the step with
+  `exited with code N` plus the child's stderr tail; exit 0 without a result
+  event says so; a timeout (default 10 minutes) kills the child's process
+  group and fails the step. Checkpoint/resume treats the stage like any
+  other leaf — a resumed run replays a completed one instead of respawning.
 
 ### Shared board (`board: true`)
 

@@ -19,6 +19,20 @@ the next release's entry.
   replay can never reach a real provider. `showcase` derived manifests now
   carry `replay_session`, so re-recording a clip from a real session costs
   nothing and runs deterministically (delete the key for a live re-run).
+- **workflow: `detached:` stage — a tracked detached teammate** (ADR-0114) —
+  a workflow step can now spawn a SECOND milk instance as a detached OS
+  process (`- id: x` + a `detached:` block with `prompt`, optional `agent`,
+  `budget_turns`, `timeout`), wait for it synchronously within the run, and
+  take its final stream-json `result` as the step's value via `save_as` —
+  the child's output lands in the session state dir's `teammates/<job>.jsonl`
+  inbox with a `.pid` file alongside, parsed back for the result and token
+  usage. The child gets a delegation contract (objective + one-paragraph
+  output format + directory/no-commit/stop boundaries + the turn budget),
+  `--output-format stream-json`, `--agent` and `--turn-timeout`; the step
+  reports `teammate cost: N tokens` on the transcript, fails with the exit
+  code on a child crash, and kills the child's process group on timeout
+  (default 10m). Parent crash does not kill the child; orphan cleanup is out
+  of scope (documented).
 
 - **showcase: derive a clip manifest from a real session** —
   `cmd/showcase -derive <session-id> [-derive-out file.yaml]` turns a

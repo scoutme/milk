@@ -70,6 +70,7 @@ type Runner struct {
 	checkpointPath   string            // "" = no checkpointing; see WithCheckpoint
 	agentMap         map[string]string // see WithAgentMap
 	maxIterOverrides map[string]int    // stage ID -> forced max_iterations; see WithMaxIterationsOverride
+	teammateBinary   string            // detached-stage child binary; see WithTeammateBinary
 }
 
 // New constructs a Runner for def, seeded with the initial task/prompt.
@@ -114,6 +115,17 @@ func (r *Runner) WithMaxIterationsOverride(stageID string, n int) *Runner {
 	return &c
 }
 
+// WithTeammateBinary points detached stages' spawned milk instance at bin
+// instead of resolving the parent's own executable (os.Executable). It
+// exists for tests — a fake child script stands in for milk, no model calls
+// — and for exotic installs where the running binary is not the one a child
+// should exec. Empty (the default) means os.Executable().
+func (r *Runner) WithTeammateBinary(bin string) *Runner {
+	c := *r
+	c.teammateBinary = bin
+	return &c
+}
+
 func (r *Runner) Name() string { return r.Def.Name }
 
 // Run executes every top-level stage in order, resuming from r.checkpointPath
@@ -148,7 +160,7 @@ func (r *Runner) Run(ctx context.Context, cfg workflow.RunConfig) error {
 			return err
 		}
 	}
-	ec := &execContext{ctx: ctx, cfg: cfg, vars: vars, replay: trace, maxIterOverrides: r.maxIterOverrides, defName: r.Def.Name, active: newActivePathTracker(snapshotRoot(r.Def.Stages)), activePathID: 0, progressSend: cfg.Send, board: sharedBoard}
+	ec := &execContext{ctx: ctx, cfg: cfg, vars: vars, replay: trace, maxIterOverrides: r.maxIterOverrides, defName: r.Def.Name, active: newActivePathTracker(snapshotRoot(r.Def.Stages)), activePathID: 0, progressSend: cfg.Send, board: sharedBoard, teammateBinary: r.teammateBinary}
 	if r.checkpointPath != "" {
 		liveTrace := append([]TraceEntry{}, trace...)
 		ec.onLeafComplete = func(e TraceEntry) {
@@ -231,6 +243,12 @@ type execContext struct {
 	// This decouples progress/role reporting from output streaming so the
 	// workflow panel can show which role is active during parallel execution.
 	progressSend func(tea.Msg)
+
+	// teammateBinary is the executable detached stages spawn as their child
+	// ("" = os.Executable()); see Runner.WithTeammateBinary. Copied onto each
+	// parallel_group item's forked execContext so a detached stage inside a
+	// fan-out spawns the same binary.
+	teammateBinary string
 }
 
 type activePathTracker struct {
@@ -520,6 +538,8 @@ func executeStage(ec *execContext, s workflow.Stage) (string, error) {
 		return "", execParallelGroup(ec, s)
 	case workflow.StageKindBoardSeed:
 		return "", execBoardSeed(ec, s)
+	case workflow.StageKindDetached:
+		return execDetached(ec, s)
 	default:
 		return "", fmt.Errorf("workflow: stage %q: unknown kind %q", s.ID, s.Kind)
 	}
@@ -1041,8 +1061,8 @@ func execParallelGroup(ec *execContext, s workflow.Stage) error {
 		itemEC := &execContext{
 			ctx: ec.ctx, cfg: workerCfg, vars: itemVars, defName: ec.defName,
 			active: ec.active, activePathID: ec.forkActivePath(),
-			progressSend: ec.progressSend,
-			board:        ec.board, itemToken: fmt.Sprintf("%s-%d", s.Over, sec.Index), itemIndex: sec.Index,
+			progressSend: ec.progressSend, teammateBinary: ec.teammateBinary,
+			board: ec.board, itemToken: fmt.Sprintf("%s-%d", s.Over, sec.Index), itemIndex: sec.Index,
 		}
 		defer itemEC.removeActivePath()
 		itemEC.pushPath(fmt.Sprintf("%s %s[%d]", s.ID, label, sec.Index))
