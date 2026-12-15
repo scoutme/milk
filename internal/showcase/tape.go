@@ -37,7 +37,10 @@ func RenderTape(m *Manifest, res Result, opts RenderOpts) string {
 	// ready — O(duration) RAM, OOM-killed on long full-width runs (which vhs
 	// reports as success). The mp4 encoder streams; the runner derives the
 	// gif from it two-pass (see GIFTwoPass).
-	fmt.Fprintf(&b, "Output %s\n", MP4Path(m.Output))
+	// Quoted: vhs parses an unquoted absolute path as separate commands
+	// ("Invalid command: tmp" for /tmp/…) — relative paths only ever worked
+	// by accident.
+	fmt.Fprintf(&b, "Output %q\n", MP4Path(m.Output))
 	fmt.Fprintf(&b, "\nSet Shell \"bash\"\n")
 	fmt.Fprintf(&b, "Set Width %d\n", m.Terminal.Width)
 	fmt.Fprintf(&b, "Set Height %d\n", m.Terminal.Height)

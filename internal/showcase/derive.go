@@ -36,6 +36,11 @@ type DeriveOpts struct {
 	// beat boundaries visible, a cap keeps a long human idle (overnight
 	// sessions) from becoming dead air in the clip.
 	MinGapMS, MaxGapMS int
+	// SessionPath, when set, is the source session's absolute path and is
+	// stamped as replay_session instead of the bare id: the subject runs
+	// under the showcase's config root, where an id from another root does
+	// not resolve (replay.LoadID's path reference).
+	SessionPath string
 }
 
 func (o DeriveOpts) withDefaults() DeriveOpts {
@@ -112,13 +117,19 @@ func DeriveSession(sess *session.Session, opts DeriveOpts) (*Manifest, error) {
 		return nil, fmt.Errorf("showcase: derive: nil session")
 	}
 	o := opts.withDefaults()
+	// replay_session: the absolute source path when known (ids do not cross
+	// config roots), else the bare id for same-root re-records.
+	replayRef := sess.ID
+	if o.SessionPath != "" {
+		replayRef = o.SessionPath
+	}
 
 	m := &Manifest{
 		Name:            "derived-" + sess.ID,
 		Output:          o.Output,
 		Tape:            o.Tape,
 		Launch:          o.Launch,
-		ReplaySession:   sess.ID, // re-records replay the source session (zero LLM)
+		ReplaySession:   replayRef, // re-records replay the source session (zero LLM)
 		Workdir:         sess.CWD,
 		Margin:          DefaultMargin,
 		Base:            DefaultBase,

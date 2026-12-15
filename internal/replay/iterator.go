@@ -12,9 +12,40 @@ import (
 // each dispatched call consumes the next recorded result instead of
 // hitting a real tool.
 type Iterator struct {
-	mu    sync.Mutex
-	calls []Call
-	pos   int
+	mu     sync.Mutex
+	calls  []Call
+	script *Script
+	al     *align
+	turn   int
+	pos    int
+}
+
+// align is the shared turn cursor between a Server and its Iterator: the
+// server sets it when a request's prompt names a recorded turn, the
+// iterator jumps its call position to that turn. -1 = no seek yet.
+type align struct {
+	mu   sync.Mutex
+	turn int
+}
+
+func newAlign() *align { return &align{turn: -1} }
+
+func (a *align) set(t int) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.turn = t
+	a.mu.Unlock()
+}
+
+func (a *align) get() int {
+	if a == nil {
+		return -1
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.turn
 }
 
 // Next returns the next recorded call result. callName is the name the
@@ -29,6 +60,15 @@ func (it *Iterator) Next(callName string) (result string, ok bool) {
 	}
 	it.mu.Lock()
 	defer it.mu.Unlock()
+	// Prompt-seek alignment: the server named a turn since our last
+	// read — jump to that turn's calls so results match the responses
+	// being served.
+	if it.al != nil && it.script != nil {
+		if t := it.al.get(); t >= 0 && t != it.turn {
+			it.pos = it.script.turnCallStart(t)
+			it.turn = t
+		}
+	}
 	if it.pos >= len(it.calls) {
 		return "", false
 	}

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/scoutme/milk/internal/session"
@@ -75,6 +76,79 @@ type Script struct {
 	// calls is every TrailCall in the session, in walk order — the
 	// dispatch iterator's source of recorded results.
 	calls []Call
+
+	// Per-turn offsets into the flattened steps/calls, built once:
+	// the prompt-seek alignment (a clip's beats are different prompts in
+	// one process) repositions both the server and the iterator to the
+	// turn a request names.
+	idxOnce   sync.Once
+	stepStart []int
+	callStart []int
+}
+
+// ensureIndex builds the per-turn offsets (once).
+func (s *Script) ensureIndex() {
+	s.idxOnce.Do(func() {
+		s.stepStart = make([]int, len(s.Turns)+1)
+		s.callStart = make([]int, len(s.Turns)+1)
+		for i, rt := range s.Turns {
+			s.stepStart[i+1] = s.stepStart[i] + len(rt.Steps)
+			n := 0
+			for _, st := range rt.Steps {
+				n += len(st.Calls)
+			}
+			s.callStart[i+1] = s.callStart[i] + n
+		}
+	})
+}
+
+// turnStepStart is the flattened step index of turn j's first step.
+func (s *Script) turnStepStart(j int) int {
+	s.ensureIndex()
+	if j < 0 || j >= len(s.Turns) {
+		return 0
+	}
+	return s.stepStart[j]
+}
+
+// turnCallStart is the flattened call index of turn j's first call.
+func (s *Script) turnCallStart(j int) int {
+	s.ensureIndex()
+	if j < 0 || j >= len(s.Turns) {
+		return 0
+	}
+	return s.callStart[j]
+}
+
+// FindTurn locates the turn whose recorded prompt matches got: exact or
+// trimmed-exact first (any turn), then the LONGEST recorded prompt
+// contained in got. Containment must be longest-wins: the subject's
+// message carries the typed prompt plus its own context block, but short
+// common prompts ("go", "ok") would otherwise match inside any longer
+// message and seek to the wrong turn — the exact misalignment that made
+// a beat replay some earlier era's tool trail. -1 when nothing matches —
+// the caller then keeps the sequential position (soft fallback).
+func (s *Script) FindTurn(got string) int {
+	g := strings.TrimSpace(got)
+	if g == "" {
+		return -1
+	}
+	best, bestLen := -1, 0
+	for i, rt := range s.Turns {
+		if rt.PromptSent != "" && (got == rt.PromptSent || g == strings.TrimSpace(rt.PromptSent)) {
+			return i
+		}
+		if rt.Prompt == "" {
+			continue
+		}
+		if got == rt.Prompt || g == strings.TrimSpace(rt.Prompt) {
+			return i
+		}
+		if len(rt.Prompt) > bestLen && strings.Contains(got, rt.Prompt) {
+			best, bestLen = i, len(rt.Prompt)
+		}
+	}
+	return best
 }
 
 // Load reads a session file and builds its replay Script. The session
@@ -94,6 +168,21 @@ func Load(sessionPath string) (*Script, error) {
 // LoadID resolves a session ID (or unique ID prefix) against the session
 // store directory (session.Dir()) and loads it.
 func LoadID(idOrPrefix string) (*Script, error) {
+	// A path reference (absolute, ./relative, or *.json) loads directly:
+	// the showcase launches the subject under its own config root, where a
+	// bare id from the source root would not resolve.
+	if strings.ContainsRune(idOrPrefix, os.PathSeparator) || strings.HasSuffix(idOrPrefix, ".json") {
+		p := idOrPrefix
+		if strings.HasPrefix(p, "~"+string(os.PathSeparator)) {
+			if home, err := os.UserHomeDir(); err == nil {
+				p = filepath.Join(home, strings.TrimPrefix(p, "~"+string(os.PathSeparator)))
+			}
+		}
+		if _, err := os.Stat(p); err != nil {
+			return nil, fmt.Errorf("replay: session path %s: %w", p, err)
+		}
+		return Load(p)
+	}
 	dir, err := session.Dir()
 	if err != nil {
 		return nil, fmt.Errorf("replay: session dir: %w", err)
@@ -132,7 +221,15 @@ func (s *Script) Calls() []Call { return s.calls }
 
 // Iterator returns a fresh cursor walking the flattened call list.
 func (s *Script) Iterator() *Iterator {
-	return &Iterator{calls: s.calls}
+	return s.IteratorWith(nil)
+}
+
+// IteratorWith returns the dispatch iterator sharing al with the server:
+// when the server seeks to a prompted turn, the iterator repositions to
+// that turn's first recorded call, so responses and dispatched results
+// stay aligned across beats. nil al keeps the plain sequential iterator.
+func (s *Script) IteratorWith(al *align) *Iterator {
+	return &Iterator{calls: s.calls, script: s, al: al, turn: -1}
 }
 
 // buildScript walks the session history: each kept user turn becomes the

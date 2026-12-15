@@ -144,7 +144,7 @@ beats:
 	})
 
 	wantLines := []string{
-		"Output docs/x.mp4", // the tape records the raw mp4 — the gif is derived two-pass (GIFTwoPass)
+		"Output \"docs/x.mp4\"", // the tape records the raw mp4 — the gif is derived two-pass (GIFTwoPass)
 		`Set Width 1200`,
 		`Set Theme "Dracula"`,
 		`Set PlaybackSpeed 0.9`,

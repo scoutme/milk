@@ -96,7 +96,17 @@ func runDerive(o runOpts) error {
 	if err != nil {
 		return fmt.Errorf("derive: load session %s: %w", o.derive, err)
 	}
-	m, err := showcase.DeriveSession(sess, showcase.DeriveOpts{})
+	// Stamp the source's absolute path: the subject runs under the
+	// showcase's config root, where this session's bare id would not
+	// resolve (session stores are root-scoped).
+	srcPath := ""
+	if dir, derr := sessstore.Dir(); derr == nil {
+		p := filepath.Join(dir, sess.ID+".json")
+		if _, serr := os.Stat(p); serr == nil {
+			srcPath = p
+		}
+	}
+	m, err := showcase.DeriveSession(sess, showcase.DeriveOpts{SessionPath: srcPath})
 	if err != nil {
 		return err
 	}
