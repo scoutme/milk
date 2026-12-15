@@ -214,9 +214,12 @@ func TestCacheWarmReplayIsPrefixOfNextTurnWire(t *testing.T) {
 				}
 
 				// The replay body, as the agent itself would send it (snapshot taken
-				// after the settled turn, before the next turn starts).
-				replay := make([]json.RawMessage, 0, len(settledReplay))
-				for _, m := range settledReplay {
+				// after the settled turn, before the next turn starts). The replay
+				// request is marshaled through the same wire encoding as the real
+				// one, so mid-conversation system messages are normalized alike.
+				wireReplay := local.WireMessages(settledReplay)
+				replay := make([]json.RawMessage, 0, len(wireReplay))
+				for _, m := range wireReplay {
 					b, err := json.Marshal(m)
 					if err != nil {
 						t.Fatal(err)
