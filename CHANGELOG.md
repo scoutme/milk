@@ -53,6 +53,17 @@ Everything merged since `v1.1.1` (2026-12-11).
   --force`), which prints the revert caveat first. `install.sh` installs and
   stamp-less binaries keep updating in place as before.
 
+- **Strict chat templates no longer 500 on mid-conversation notes**: milk keeps
+  compaction summaries, "[milk] … omitted" markers, the other agent's narrated
+  tool trail and cross-agent turns as `system` messages, which Qwen's template
+  (llama.cpp `--jinja`: "System message must be at the beginning"), and Gemma
+  and Mistral templates reject. On the OpenAI-compatible wire every `system`
+  message after the first is now sent as a `user` message (merged into an
+  adjacent plain-text user message so roles don't repeat). Requests with
+  nothing to rewrite are byte-identical, session history is untouched, and the
+  idle cache re-prime sends the same bytes as the real request. A patched
+  `--chat-template-file` is no longer needed for these servers.
+
 ## [1.1.1] "Penguin" — 2026-12-11
 
 Everything merged since `v1.1.0` (2026-12-06).
