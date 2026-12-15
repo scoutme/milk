@@ -7,7 +7,18 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  actions: write   # dispatch ci.yml on the snapshot branch (see below)
 
+# Weekly channel-counter snapshot. main is branch-protected (changes must go
+# through a PR with required checks), so this workflow does NOT push to main:
+# it commits to a reusable data branch, opens/updates a PR, arms auto-merge,
+# and dispatches ci.yml on the branch to materialize the required checks.
+# The GITHUB_TOKEN exception for workflow_dispatch is what makes the checks
+# run on a bot-created PR (its pushes/PRs do not trigger events otherwise).
+#
+# Failure fallback: if the dispatch or auto-merge arming fails, the run exits
+# 0 with the PR URL — the PR merges with one click instead.
 jobs:
   snapshot:
     runs-on: ubuntu-latest
@@ -17,11 +28,46 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/adoption_snapshot.py
-      - name: Commit snapshot
+
+      - name: Commit snapshot to the data branch
+        id: snap
         run: |
           git config user.name "adoption-bot"
           git config user.email "adoption-bot@users.noreply.github.com"
           git add docs/adoption/
-          git diff --cached --quiet && { echo "no change"; exit 0; }
-          git commit -m "adoption: weekly channel snapshot [skip ci]"
-          git push
+          if git diff --cached --quiet; then
+            echo "no change" && echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          git switch -c automation/adoption-snapshot 2>/dev/null || git switch automation/adoption-snapshot
+          git commit -m "adoption: weekly channel snapshot"
+          git push -f origin HEAD:automation/adoption-snapshot
+
+      - name: Open or update the snapshot PR
+        if: steps.snap.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR=$(gh pr list --head automation/adoption-snapshot --state open --json number -q '.[0].number')
+          if [ -z "$PR" ]; then
+            gh pr create --head automation/adoption-snapshot \
+              --title "adoption: weekly channel snapshot" \
+              --body "Automated weekly wrap of the distribution channels' own counters (GitHub release assets, npm, PyPI). Data-only: \`docs/adoption/\` snapshots + summary. See the site /adoption/ page." || true
+            PR=$(gh pr list --head automation/adoption-snapshot --state open --json number -q '.[0].number')
+          fi
+          echo "PR_NUMBER=$PR" >> "$GITHUB_ENV"
+
+      - name: Arm auto-merge and materialize the required checks
+        if: env.PR_NUMBER != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Auto-merge fires once the required checks pass (repo setting: on).
+          gh pr merge "$PR_NUMBER" --auto --squash || \
+            echo "::notice::could not arm auto-merge — merge PR #$PR_NUMBER manually"
+          # Bot pushes/PRs do not trigger workflow runs; workflow_dispatch is
+          # the documented exception, so dispatch CI on the branch head to
+          # produce the checks the ruleset requires.
+          gh workflow run ci.yml --ref automation/adoption-snapshot || \
+            echo "::notice::could not dispatch ci.yml — run it manually or merge with admin override"
