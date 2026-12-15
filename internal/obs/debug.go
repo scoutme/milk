@@ -6,11 +6,17 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"github.com/scoutme/milk/internal/config"
 )
 
-var milkLogger *slog.Logger
+// milkLogger is the package-level milk-log logger. It is swapped at init
+// (initMilkLogger) and by test seams (SetLogger) while other goroutines may be
+// logging, so it is an atomic pointer: the -race detector caught concurrent
+// SetLogger/Info on the plain var (internal/agent/local tests swapping the
+// logger while background goroutines logged).
+var milkLogger atomic.Pointer[slog.Logger]
 
 // initMilkLogger opens (or creates) the milk.log file and installs a package-level
 // slog logger filtered by cfg.LogLevel. Returns a shutdown function.
@@ -22,7 +28,7 @@ func initMilkLogger(cfg config.OtelConfig, otelDir string) (shutdown func(), err
 	switch format {
 	case "text", "json", LogFormatPretty:
 	default:
-		milkLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
+		milkLogger.Store(slog.New(slog.NewTextHandler(io.Discard, nil)))
 		return func() {}, nil
 	}
 
@@ -50,7 +56,7 @@ func initMilkLogger(cfg config.OtelConfig, otelDir string) (shutdown func(), err
 	// The gate wrapper makes /otel off stop milk.log too — the log lives in
 	// the otel directory and is archived by /otel trim, so it belongs to the
 	// same emission gate as the signal files (#458).
-	milkLogger = slog.New(newLogHandler(format, &gatedWriter{w: rw}, opts))
+	milkLogger.Store(slog.New(newLogHandler(format, &gatedWriter{w: rw}, opts)))
 	return func() { rw.Close() }, nil //nolint:errcheck
 }
 
@@ -106,8 +112,8 @@ func parseLogLevel(s string) slog.Level {
 
 // Debug emits a debug-level message to the milk log (no-op when disabled).
 func Debug(msg string, args ...any) {
-	if milkLogger != nil {
-		milkLogger.Debug(msg, args...)
+	if l := milkLogger.Load(); l != nil {
+		l.Debug(msg, args...)
 	}
 }
 
@@ -115,23 +121,24 @@ func Debug(msg string, args ...any) {
 // with optional extra key/value attributes (e.g. the originating job ID).
 // No-op when milkLogger is nil (logging disabled) or payload is empty.
 func LogPayload(endpoint string, payload []byte, attrs ...any) {
-	if milkLogger == nil || len(payload) == 0 {
+	l := milkLogger.Load()
+	if l == nil || len(payload) == 0 {
 		return
 	}
-	milkLogger.Debug("request payload", append([]any{"endpoint", endpoint, "payload", string(payload)}, attrs...)...)
+	l.Debug("request payload", append([]any{"endpoint", endpoint, "payload", string(payload)}, attrs...)...)
 }
 
 // Info emits an info-level message to the milk log (no-op when disabled).
 func Info(msg string, args ...any) {
-	if milkLogger != nil {
-		milkLogger.Info(msg, args...)
+	if l := milkLogger.Load(); l != nil {
+		l.Info(msg, args...)
 	}
 }
 
 // Warn emits a warn-level message to the milk log (no-op when disabled).
 func Warn(msg string, args ...any) {
-	if milkLogger != nil {
-		milkLogger.Warn(msg, args...)
+	if l := milkLogger.Load(); l != nil {
+		l.Warn(msg, args...)
 	}
 }
 
@@ -141,10 +148,11 @@ func Warn(msg string, args ...any) {
 // milk's own log file instead of falling back to slog.Default()'s stderr.
 // Returns a discard logger when logging is disabled/not yet initialized.
 func Logger() *slog.Logger {
-	if milkLogger == nil {
+	if l := milkLogger.Load(); l == nil {
 		return slog.New(slog.NewTextHandler(io.Discard, nil))
+	} else {
+		return l
 	}
-	return milkLogger
 }
 
 // SetLogger replaces the package-level milk-log logger (nil restores the
@@ -152,12 +160,12 @@ func Logger() *slog.Logger {
 // tests can capture emitted lines (e.g. the session_id attribution on WARN
 // lines, issue #455) instead of asserting against a real ~/.milk log file.
 func SetLogger(l *slog.Logger) {
-	milkLogger = l
+	milkLogger.Store(l)
 }
 
 // DebugCtx emits a debug-level message with context to the milk log.
 func DebugCtx(ctx context.Context, msg string, args ...any) {
-	if milkLogger != nil {
-		milkLogger.DebugContext(ctx, msg, args...)
+	if l := milkLogger.Load(); l != nil {
+		l.DebugContext(ctx, msg, args...)
 	}
 }

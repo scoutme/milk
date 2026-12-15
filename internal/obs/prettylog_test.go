@@ -40,16 +40,16 @@ func TestInitMilkLogger_AcceptsPrettyFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shutdown()
-	if milkLogger == nil {
+	if milkLogger.Load() == nil {
 		t.Fatal("pretty is a valid format and must install a logger")
 	}
 }
 
 func TestLogResponse_OmitsUnknownTimingAndCost(t *testing.T) {
 	var buf bytes.Buffer
-	old := milkLogger
-	milkLogger = slog.New(slog.NewTextHandler(&buf, nil))
-	t.Cleanup(func() { milkLogger = old })
+	old := milkLogger.Load()
+	milkLogger.Store(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { milkLogger.Store(old) })
 
 	LogResponse(ResponseLog{Agent: "a", Model: "m", Role: "primary", Input: 10, Output: 20})
 	line := buf.String()

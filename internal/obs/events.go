@@ -30,11 +30,11 @@ func EventWarn(name string, args ...any) {
 }
 
 func emitEvent(sev log.Severity, name string, args ...any) {
-	if milkLogger != nil {
+	if l := milkLogger.Load(); l != nil {
 		if sev == log.SeverityWarn {
-			milkLogger.Warn(name, args...)
+			l.Warn(name, args...)
 		} else {
-			milkLogger.Info(name, args...)
+			l.Info(name, args...)
 		}
 	}
 	rec := log.Record{}
