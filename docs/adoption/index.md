@@ -7,19 +7,19 @@ telemetry**: nothing is collected from your machine to build this
 page. Updated weekly; the raw snapshots live in the repository
 under `docs/adoption/snapshots/`.
 
-## Latest (2026-12-13)
+## Latest (2026-12-16)
 
 | channel | day | week | month |
 |---|---:|---:|---:|
-| `npm install -g milkai` | 29 | 372 | 372 |
-| `pip install milkai` | 25 | 213 | 398 |
+| `npm install -g milkai` | 28 | 648 | 648 |
+| `pip install milkai` | 18 | 347 | 544 |
 
 ### Release binary downloads (install.sh and npm's bundled fetch)
 
 | release | total | linux-amd64 | linux-arm64 | darwin-amd64 | darwin-arm64 | windows-amd64 |
 |---|---:|---:|---:|---:|---:|---:|
-| v1.1.2 | 11 | 3 | 2 | 2 | 2 | 2 |
-| v1.1.1 | 55 | 34 | 6 | 5 | 2 | 8 |
+| v1.1.2 | 12 | 3 | 2 | 2 | 3 | 2 |
+| v1.1.1 | 57 | 35 | 7 | 5 | 2 | 8 |
 | v1.1.0 | 6 | 1 | 1 | 1 | 1 | 2 |
 | v1.0.0 | 19 | 3 | 5 | 3 | 4 | 4 |
 | v0.9.5 | 5 | 1 | 1 | 1 | 1 | 1 |
@@ -56,6 +56,7 @@ Repository engagement: **8** stars, 1 forks, 2 open issues.
 | date | release binaries | npm week | pypi week | stars |
 |---|---:|---:|---:|---:|
 | 2026-12-13 | 349 | 372 | 213 | 8 |
+| 2026-12-16 | 352 | 648 | 347 | 8 |
 
 *What these numbers mean:* a download is not an install and an
 install is not active use. npm counts include registry mirrors and
