@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -358,7 +359,7 @@ func gitDiffHEAD(cwd, path string, unified int) (string, error) {
 func gitDiffNoIndex(cwd, rel string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitGraphTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", cwd, "diff", "--color=never", "--no-index", "--stat", "--patch", "--", "/dev/null", rel)
+	cmd := exec.CommandContext(ctx, "git", "-C", cwd, "diff", "--color=never", "--no-index", "--stat", "--patch", "--", os.DevNull, rel)
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
