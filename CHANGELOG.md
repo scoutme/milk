@@ -9,6 +9,10 @@ the next release's entry.
 
 ## [Unreleased]
 
+## [1.1.3] "Tuna Spikes" — 2026-12-16
+
+Everything merged since `v1.1.2` (2026-12-13).
+
 ### Added
 
 - **milk: `--replay <session-id>` — zero-LLM session playback** —
@@ -454,5 +458,6 @@ Everything merged since `v0.10.3` (2026-11-24) — the first stable release.
   wire-e2e for byte-stable tools arrays, and the selection-mode regression
   matrix.
 
-[Unreleased]: https://github.com/scoutme/milk/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/scoutme/milk/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/scoutme/milk/compare/v1.1.2...v1.1.3
 [1.0.0]: https://github.com/scoutme/milk/compare/v0.10.3...v1.0.0
