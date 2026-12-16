@@ -18,6 +18,7 @@ func TestBuildSystemPrompt_CompletionClaimVerification(t *testing.T) {
 		"Match the check to the claim's scope",
 		"case-insensitive search",
 		"unless this turn contains the tool call whose output proves it",
+		"In a turn with no tool calls you must not claim to have done anything at all",
 	}
 
 	for _, tier := range []string{"lean", "standard", "full"} {

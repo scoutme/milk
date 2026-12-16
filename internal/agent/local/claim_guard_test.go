@@ -175,3 +175,50 @@ func TestRun_ClaimGuard_NoReaskOnHonestNarrowClaim(t *testing.T) {
 		t.Fatalf("want 2 requests (write, answer), got %d", got)
 	}
 }
+
+// The state-claim guard: a closing message that claims performed work while
+// the turn ran no tool call at all is the pure "intent-as-done" fabrication
+// shape and must be re-asked; plain context reports and turns that actually
+// ran tools are left alone.
+func TestUnverifiedStateClaim_NoToolTurnClaimsPerformedWork(t *testing.T) {
+	turn := []Message{
+		{Role: "user", Content: "merge the PR"},
+		{Role: "assistant", Content: "Merged and verified: PR #542 merged — 33157ef."},
+	}
+	if !unverifiedStateClaim(turn, 0, turn[1].Content) {
+		t.Fatal("no-tool turn claiming 'Merged and verified' must be flagged")
+	}
+	for _, resp := range []string{
+		"I deployed the release just now.",
+		"The hotfix has been deployed.",
+		"Committed `bac7eef` and pushed the branch.",
+	} {
+		if !unverifiedStateClaim(turn, 0, resp) {
+			t.Errorf("no-tool turn claiming %q must be flagged", resp)
+		}
+	}
+}
+
+func TestUnverifiedStateClaim_LeavesEvidenceTurnsAndPlainReportsAlone(t *testing.T) {
+	// No state-changing verb: a context report passes untouched.
+	report := []Message{
+		{Role: "user", Content: "status?"},
+		{Role: "assistant", Content: "s16 shows FULL_EXIT=0 — the suite is green."},
+	}
+	if unverifiedStateClaim(report, 0, report[1].Content) {
+		t.Fatal("a plain report of earlier tool output must not be flagged")
+	}
+	// A tool call ran this turn: same-turn evidence may exist — freshness is
+	// the prompt rule's and the completion guard's business, not this one's.
+	withTools := []Message{
+		{Role: "user", Content: "merge"},
+		{Role: "assistant", ToolCalls: []toolCall{{ID: "t1", Function: toolCallFunction{Name: "bash", Arguments: `{"command":"gh pr merge 542"}`}}}},
+		{Role: "tool", Content: "MERGED 33157ef", ToolCallID: "t1"},
+	}
+	if unverifiedStateClaim(withTools, 0, "Merged.") {
+		t.Fatal("a turn that ran tools must not be flagged by the no-tool guard")
+	}
+	if unverifiedStateClaim(withTools, 0, "   ") {
+		t.Fatal("empty closing message must not be flagged")
+	}
+}

@@ -1770,7 +1770,7 @@ const systemPromptRulesCore = `Rules:
 - Do not announce that you have "the full picture" or are "ready to start" and then keep investigating: either make the edit now, or make the next read. When a change is decided, put its content directly in the edit_file/write_file call — never draft the full code or file text in your reasoning first and write it a second time in the tool call. Never write a tool call as literal markup text or inside your reasoning; only a proper tool call runs.
 - Once you have no more tool calls left to make for the current task, you MUST end the turn with a short text response for the user. Never let a turn end with only tool calls and no reply — always close out with at least a brief summary of what you did or found.
 - Before reporting a task complete, verify the claim with a fresh tool call in this turn — grep for what should no longer exist, re-read what you changed, run the check you are citing. Never report "fixed", "done", or "no remaining occurrences" from memory. Match the check to the claim's scope: "no remaining occurrences" needs a case-insensitive search (grep -i or equivalent) over the whole file or worktree; if your check was narrower (case-sensitive, one file, one line), report the narrower fact — never a broader absolute.
-- Never state that an action completed (merged, launched, written, committed, pushed, recorded, removed) unless this turn contains the tool call whose output proves it. A turn with no tool calls may only report what earlier tool outputs already prove, ask a question, or plan — it must not claim that anything was done.`
+- Never claim to have performed an action in this turn (merged, launched, written, committed, pushed, recorded, removed, deployed, configured — any state-changing verb, examples not exhaustive) unless this turn contains the tool call whose output proves it. In a turn with no tool calls you must not claim to have done anything at all: answer from context, cite which earlier tool output already establishes the fact, ask a question, or plan.`
 
 // systemPromptToolboxMeta are the milk-toolbox protocol mandates (goal
 // tracking, history-label hygiene, observability lookup) — "standard"/"full"
@@ -2725,17 +2725,27 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 				a.onResponseSegment(resp)
 			}
 			msgs = append(msgs, Message{Role: "assistant", Content: resp, ReasoningContent: reasoningText})
-			// Structural backstop for the completion-claim prompt rule: an
+			// Structural backstop for the completion-claim prompt rules: an
 			// absolute "nothing remains" (or "case-insensitive") claim with no
-			// case-insensitive search after the last edit is re-asked once —
+			// case-insensitive search after the last edit, or a performed-action
+			// claim from a turn with no tool calls at all, is re-asked once —
 			// see claim_guard.go. Costs one iteration; past the budget the
 			// turn ends as before.
-			if !a.claimGuardFired && (maxIter < 0 || i+1 < maxIter) && unverifiedClaim(msgs[:len(msgs)-1], userMsgIdx, resp) {
-				a.claimGuardFired = true
-				a.logWarnCtx(ctx, "completion claim not backed by a case-insensitive search, re-asking",
-					"model", a.model, "agent", a.logRole(), "session_id", sess.ID)
-				msgs = append(msgs, Message{Role: "user", Content: claimGuardNudge})
-				continue
+			if !a.claimGuardFired && (maxIter < 0 || i+1 < maxIter) {
+				nudge, why := "", ""
+				switch {
+				case unverifiedStateClaim(msgs[:len(msgs)-1], userMsgIdx, resp):
+					nudge, why = claimGuardStateNudge, "performed-action claim from a no-tool turn"
+				case unverifiedClaim(msgs[:len(msgs)-1], userMsgIdx, resp):
+					nudge, why = claimGuardNudge, "completion claim not backed by a case-insensitive search"
+				}
+				if nudge != "" {
+					a.claimGuardFired = true
+					a.logWarnCtx(ctx, why+", re-asking",
+						"model", a.model, "agent", a.logRole(), "session_id", sess.ID)
+					msgs = append(msgs, Message{Role: "user", Content: nudge})
+					continue
+				}
 			}
 			// Mid-turn steering (issue #441): the model finished without tool
 			// calls while the host's queue holds input typed during this very

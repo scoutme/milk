@@ -108,6 +108,43 @@ func callSearchesInsensitively(name, args string) bool {
 
 var shellSearchRE = regexp.MustCompile(`(?:^|[\s|;&(])(?:grep|egrep|fgrep|rg|ag|ack|git\s+grep)\b`)
 
+// performedStateRE matches a closing message that claims an action was
+// performed: first-person past ("I merged…"), a bare past participle leading
+// a line ("Merged and verified", "Committed `x`"), or a passive completion
+// ("the fix has been deployed"). Examples are illustrative, not exhaustive —
+// the semantic class is "state-changing verb".
+var performedStateRE = regexp.MustCompile(`(?i)` +
+	`\b(?:i|we)(?:\s+have|\s*'?ve|\s+just)?\s+(?:merged|launched|written|committed|pushed|recorded|removed|started|configured|updated|deleted|deployed|shipped|published|fixed|created|killed|installed|released)\b` +
+	`|(?:^|\n)\s*(?:merged|launched|written|committed|pushed|recorded|removed|started|configured|updated|deleted|deployed|shipped|published|fixed|created|killed|installed|released)\b` +
+	`|\b(?:has been|have been)\s+(?:merged|launched|deployed|released|shipped|deleted|removed|fixed|created|updated|installed)\b`)
+
+// claimGuardStateNudge is sent when the state-claim guard fires: the closing
+// message claims performed work while the turn ran no tool call at all — the
+// pure "intent-as-done" fabrication shape.
+const claimGuardStateNudge = "Your closing message claims you performed an action, but this turn contains no tool calls at all. " +
+	"Do not claim performed work without same-turn tool output. Either run the call whose output proves it now, " +
+	"or restate only what earlier tool outputs already established — naming which output — or narrow the claim to nothing beyond the facts."
+
+// unverifiedStateClaim reports whether the closing message claims a
+// state-changing action was performed while the turn contains no tool call
+// whatsoever. A turn with tool calls is left to the prompt rule and the
+// completion-claim guard: mechanical proof freshness is not decidable, but a
+// no-tool turn cannot have performed anything at all.
+func unverifiedStateClaim(msgs []Message, userMsgIdx int, resp string) bool {
+	if userMsgIdx < 0 || userMsgIdx >= len(msgs) || strings.TrimSpace(resp) == "" {
+		return false
+	}
+	if !performedStateRE.MatchString(resp) {
+		return false
+	}
+	for _, m := range msgs[userMsgIdx+1:] {
+		for range m.ToolCalls {
+			return false // some tool call ran; same-turn evidence may exist
+		}
+	}
+	return true
+}
+
 // unverifiedClaim reports whether the closing message resp of the turn that
 // started at userMsgIdx asserts an absolute absence (or a case-insensitive
 // search) that the turn's own tool calls do not back up.
