@@ -57,6 +57,17 @@ Everything merged since `v1.1.1` (2026-12-11).
 
 ### Fixed
 
+- **git-missing is rendered honestly everywhere it already classifies, and the
+  new-file preview no longer hardcodes `/dev/null`** — `git diff --no-index`
+  in the working-tree preview now uses `os.DevNull` (identical on unix,
+  correct on Windows, where `/dev/null` is not a path), and a test pins
+  `gitErrText`'s missing-git branch ("git is not installed") beside the
+  existing "not a git repository" case. Audit-driven analysis confirmed the
+  other surfaces already distinguish the two definitive classes
+  (`gitErrDefinitive` treats LookPath failures as definitive, the changeset
+  caches them, the files panel falls back to a bounded walk), so this closes
+  the one real parity suspect plus the test gap.
+
 - **`/update install` no longer fights the package manager (issue #508)**: the
   installers stamp the install channel beside the binary (`pypi`, `npm`,
   `install.sh`), and on a pip/npm install the command refuses to replace a file

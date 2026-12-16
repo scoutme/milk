@@ -295,6 +295,12 @@ func TestGitLog_NotARepo(t *testing.T) {
 	if got := gitErrText(err); got != "not a git repository" {
 		t.Errorf("gitErrText = %q", got)
 	}
+
+	// Missing git (LookPath failure) is the other definitive class and must
+	// not read as "not a repository": the binary itself is absent.
+	if got := gitErrText(&exec.Error{Name: "git", Err: exec.ErrNotFound}); got != "git is not installed" {
+		t.Errorf("gitErrText(missing git) = %q", got)
+	}
 }
 
 func TestGitShow_ScratchRepo(t *testing.T) {
