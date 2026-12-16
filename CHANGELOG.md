@@ -57,6 +57,15 @@ Everything merged since `v1.1.1` (2026-12-11).
 
 ### Fixed
 
+- **Windows: non-ASCII output renders correctly in the console** — milk now
+  switches a real console to UTF-8 (code page 65001) at startup; legacy
+  conhost decoded the OEM code page (measured `ibm850` on stock Windows 11),
+  garbling every accented character milk printed. Pipes and files are
+  byte-identical UTF-8 either way, and the getting-started/providers Windows
+  docs are updated to match the shipped reality (the `bash` tool resolves
+  Git Bash/sh/PowerShell per platform; PowerShell 5.1's *pipe* capture has
+  its own `[Console]::OutputEncoding` caveat, documented with the fix).
+
 - **git-missing is rendered honestly everywhere it already classifies, and the
   new-file preview no longer hardcodes `/dev/null`** — `git diff --no-index`
   in the working-tree preview now uses `os.DevNull` (identical on unix,

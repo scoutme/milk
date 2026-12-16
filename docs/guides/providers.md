@@ -244,7 +244,7 @@ Expected: a `tool_calls` array with `"name": "bash"`. If the call appears inside
 
 #### Windows and WSL2
 
-milk's Go core is cross-platform (config paths use `os.UserHomeDir()`, TUI uses bubbletea, no PTY or Unix-only syscalls), but the primary-agent `bash` tool hard-codes `sh -c` and will not work on native Windows. **WSL2 is the recommended path.**
+milk's Go core is cross-platform (config paths use `os.UserHomeDir()`, TUI uses bubbletea, no PTY or Unix-only syscalls), and the primary-agent `bash` tool resolves its shell per platform: on Windows it picks a real bash (`Git Bash`, or `sh`) first — models write POSIX — and falls back to `powershell -NoProfile -Command`, announcing the fallback in the tool result so the model knows POSIX syntax like `&&` may not parse (the Microsoft Store WSL launcher stub is never selected). **Native Windows is supported; WSL2 remains an option** for Claude Code interop and GPU inference.
 
 1. **Install WSL2** (PowerShell, Admin): `wsl --install` — installs Ubuntu, reboot when prompted. See the [Microsoft WSL2 guide](https://learn.microsoft.com/en-us/windows/wsl/install) for other distros.
 2. **Install Claude Code on Windows** — download the [Windows installer](https://claude.ai/code); `claude.exe` becomes available via WSL2 interop (`claude --version` from inside WSL2). If not found, add the install directory to `$PATH`: `export PATH="$PATH:/mnt/c/Users/<YourUser>/AppData/Local/Programs/claude"`.
@@ -260,11 +260,11 @@ milk's Go core is cross-platform (config paths use `os.UserHomeDir()`, TUI uses 
 | TUI (transcript, input, status bar) | Works — bubbletea + Windows Terminal VT support |
 | Cloud providers (Bedrock, OpenRouter, Groq) | Works — HTTP/HTTPS only |
 | Claude escalation via CLI subprocess | Works if `claude.exe` is on PATH |
-| Primary agent `bash` tool | **Broken** — hard-codes `sh -c` |
+| Primary agent `bash` tool | Works — Git Bash/`sh` when present, PowerShell fallback otherwise (the result says which) |
 | `scripts/llama-serve.sh` | **Broken** — no PowerShell equivalent |
-| `install.sh` | **Broken** — requires POSIX shell |
+| Installer | Works via `install.ps1` (`install.sh` needs a POSIX shell) |
 
-Tracked in [issue #38](https://github.com/scoutme/milk/issues/38).
+**Console encoding**: milk writes UTF-8 and switches a real console to UTF-8 (code page 65001) at startup, so non-ASCII renders correctly in both conhost and Windows Terminal. One consumer-side caveat remains: PowerShell 5.1 decodes a native command's *pipe* output with `[Console]::OutputEncoding` (often `ibm850`), which garbles UTF-8 no matter what the producer sent — set `[Console]::OutputEncoding = [Text.Encoding]::UTF8` before capturing, or use Windows Terminal / PowerShell 7.
 
 #### Troubleshooting
 

@@ -9,7 +9,7 @@ The fastest path to a working milk setup — no specific backend required. milk 
 | Go 1.26.2+ | no | only if building from source |
 | An inference server or cloud API key | no | any backend from [docs/guides/providers.md](../guides/providers.md); milk degrades gracefully if the primary or escalation agent is absent — see [docs/guides/operations.md — Graceful degradation](../guides/operations.md#graceful-degradation) |
 | `claude` CLI | no | only if you want Claude Code as an agent; not required otherwise |
-| Git Bash or WSL2 (Windows only) | yes (Windows) | milk's primary agent uses `sh`, `find`, `grep` — `cmd.exe`/PowerShell are not supported. See [docs/guides/providers.md — Windows and WSL2](../guides/providers.md#windows-and-wsl2) |
+| PowerShell or Git Bash (Windows only) | yes (Windows) | the `bash` tool uses Git Bash when present, PowerShell otherwise (the result says which); Git powers the project tree and changeset. See [docs/guides/providers.md — Windows and WSL2](../guides/providers.md#windows-and-wsl2) |
 
 ## Install
 
