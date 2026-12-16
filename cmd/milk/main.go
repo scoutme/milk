@@ -83,6 +83,10 @@ func main() {
 	// never blocks startup and is a pair of stats on platforms that never
 	// stage anything.
 	_ = updater.StartupUpdate()
+	// Windows: switch the console to UTF-8 before any output — legacy
+	// conhost renders the OEM code page, garbling every non-ASCII byte milk
+	// prints (see console_windows.go). No-op on pipes and on unix.
+	_ = ensureUTF8Console()
 	if err := rootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}
