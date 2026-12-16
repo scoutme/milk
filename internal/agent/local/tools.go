@@ -1373,7 +1373,7 @@ func runBash(ctx context.Context, args map[string]any, cwd string) (string, bool
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd := shellCommandContext(ctx, command)
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -1409,7 +1409,7 @@ func runBash(ctx context.Context, args map[string]any, cwd string) (string, bool
 		if err == nil {
 			return toolResult{
 				Output:   stdout.String(),
-				Error:    stderr.String(),
+				Error:    stderr.String() + shellUsedNote(),
 				ExitCode: 0,
 			}.String(), false
 		}
@@ -1425,7 +1425,7 @@ func runBash(ctx context.Context, args map[string]any, cwd string) (string, bool
 		}
 		return toolResult{
 			Output:   stdout.String(),
-			Error:    stderr.String(),
+			Error:    stderr.String() + shellUsedNote(),
 			ExitCode: code,
 		}.String(), false
 	case <-ctx.Done():
