@@ -66,6 +66,7 @@ func (m *model) separateMilkNote(text string) string {
 // model thought" and "what the model said" is structural, not an escape pair.
 func (m *model) appendTranscript(text string) {
 	m.closeOpenThinkBlock()
+	m.flushPendingNotices()
 	m.transcript.WriteString(m.separateMilkNote(text))
 	if m.ready {
 		atBottom := m.vp.AtBottom()
@@ -83,8 +84,43 @@ func (m *model) appendTranscript(text string) {
 // the viewport immediately instead.
 func (m *model) appendTranscriptStreamed(text string) {
 	m.closeOpenThinkBlock()
+	m.flushPendingNotices()
 	m.transcript.WriteString(m.separateMilkNote(text))
 	m.syncViewportThrottled()
+}
+
+// flushPendingNotices lands the system notices held while the welcome
+// screen was up (see appendNotice) ahead of the real content that is
+// arriving. Both append paths call it — the first user turn, the first
+// streamed response chunk, the first command output — so held notices stay
+// in order, are never dropped, and never land before the content that
+// dismissed the splash. No-op when nothing is held (or the bare test
+// constructions that never wired pendingNotices).
+func (m *model) flushPendingNotices() {
+	if m.pendingNotices == nil || m.pendingNotices.Len() == 0 {
+		return
+	}
+	text := m.pendingNotices.String()
+	m.pendingNotices.Reset()
+	m.transcript.WriteString(m.separateMilkNote(text))
+}
+
+// appendNotice records an automatic system notice (a [milk] status banner
+// such as "MCP servers reconnected to match current config"). While the
+// transcript is still empty the welcome screen is what renders, and an
+// appended banner would dismiss it before the user has done anything — the
+// splash rule: the hints stay up until the first user turn or the first
+// response, whichever comes first. So during that window the notice is
+// held in pendingNotices and flushed with the content that ends the
+// splash; afterwards it appends directly, exactly like appendTranscript.
+// Errors deliberately do NOT come through here: a genuine failure must
+// stay visible immediately rather than wait for the first turn.
+func (m *model) appendNotice(text string) {
+	if m.transcript.Len() == 0 && m.pendingNotices != nil {
+		m.pendingNotices.WriteString(text)
+		return
+	}
+	m.appendTranscript(text)
 }
 
 // retractFallbackNote is appended in place of an exact retraction when the
@@ -150,6 +186,10 @@ func (m *model) retractStreamed(from, to string) {
 // default until the user opens one, and open-and-pinned when the user is
 // watching. Throttled like appendTranscriptStreamed — see model.viewportDirty.
 func (m *model) appendThinkingStreamed(text string) {
+	// A response that opens with reasoning is still the response that ends
+	// the splash: land any held notices before the block opens, so the new
+	// block's anchor points past them instead of at them.
+	m.flushPendingNotices()
 	for i := range m.thinkBlocks {
 		if !m.thinkBlocks[i].closed {
 			m.thinkBlocks[i].buf.WriteString(text)
