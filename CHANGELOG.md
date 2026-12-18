@@ -9,6 +9,10 @@ the next release's entry.
 
 ## [Unreleased]
 
+## [1.1.4] "Willie" — 2026-12-18
+
+Everything merged since `v1.1.3` (2026-12-16).
+
 ### Fixed
 
 - **milk: startup notices no longer dismiss the splash screen** — automatic
@@ -17,6 +21,10 @@ the next release's entry.
   first streamed response. Also fixes the phantom "reconnect" banner: agents
   without MCP servers no longer report a change on the first config reload
   (nil vs empty cache comparison).
+- **packaging(npm): `milkai` installs track the current release again** —
+  `milk.releaseTag` stayed at `v1.1.1` through the 1.1.2/1.1.3 bumps, so
+  `npm i -g milkai` at those versions downloaded v1.1.1 binaries; restored
+  to `v1.1.4` (both fields are bumped per `packaging/README.md`).
 
 ## [1.1.3] "Tuna Spikes" — 2026-12-16
 
@@ -467,6 +475,7 @@ Everything merged since `v0.10.3` (2026-11-24) — the first stable release.
   wire-e2e for byte-stable tools arrays, and the selection-mode regression
   matrix.
 
-[Unreleased]: https://github.com/scoutme/milk/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/scoutme/milk/compare/v1.1.4...HEAD
+[1.1.4]: https://github.com/scoutme/milk/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/scoutme/milk/compare/v1.1.2...v1.1.3
 [1.0.0]: https://github.com/scoutme/milk/compare/v0.10.3...v1.0.0
