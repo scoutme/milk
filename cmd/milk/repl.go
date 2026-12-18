@@ -105,6 +105,20 @@ func agentConfigChanged(a, b config.Config) bool {
 		!reflect.DeepEqual(a.AgentTools, b.AgentTools)
 }
 
+// sameMCPServers compares an agent's effective server list against the
+// mcpServersSeen cache entry from the last build. The startup wiring only
+// records agents that actually have servers, so an unset entry (nil) and an
+// empty list are the same "no servers" state — a plain DeepEqual would
+// report a phantom change (and a "reconnected" banner that dismisses a
+// fresh session's splash screen) on the first config reload of every
+// MCP-less agent.
+func sameMCPServers(a, b []config.MCPServerConfig) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+	return reflect.DeepEqual(a, b)
+}
+
 // refreshMCPToolSets rebuilds the MCP toolset for the primary and escalation
 // agents when their EffectiveMCPServers has changed since it was last built
 // — on a config-write event (the config-watcher reload path, or right after
@@ -119,7 +133,7 @@ func (m model) refreshMCPToolSets() model {
 	m, changedPrimary = m.refreshMCPForRole(RolePrimary, activeLocalAgentConfig(m.st.cfg).Name)
 	m, changedEscalation = m.refreshMCPForRole(RoleEscalation, m.st.cfg.EscalationAgentConfig().Name)
 	if changedPrimary || changedEscalation {
-		m.appendTranscript(milkTag() + " MCP servers reconnected to match current config\n")
+		m.appendNotice(milkTag() + " MCP servers reconnected to match current config\n")
 	}
 	return m
 }
@@ -145,7 +159,7 @@ func (m model) refreshMCPForRoleForce(role AgentRole, agentName string, force bo
 		m.agents.mcpServersSeen = map[string][]config.MCPServerConfig{}
 	}
 	newServers := m.st.cfg.EffectiveMCPServers(agentName)
-	if !force && reflect.DeepEqual(newServers, m.agents.mcpServersSeen[agentName]) {
+	if !force && sameMCPServers(newServers, m.agents.mcpServersSeen[agentName]) {
 		return m, false
 	}
 	if force && len(newServers) == 0 {
@@ -811,6 +825,14 @@ type model struct {
 	// (ADR-0067) and is spliced in as fold containers at render time by
 	// transcriptDisplay — there is no second buffer variant to keep in lockstep.
 	transcript *strings.Builder
+	// pendingNotices holds automatic system notices (the [milk] status
+	// banners) that arrive while the transcript is still empty — i.e. while
+	// the welcome screen (splash) is up. The splash must survive until the
+	// first user turn or the first response, so such notices wait here and
+	// flush together with the content that ends the splash. Pointer like
+	// transcript: shared across model copies. Nil in bare test
+	// constructions → appendNotice falls back to appending directly.
+	pendingNotices *strings.Builder
 	// thinkBlocks are this session's reasoning blocks (see thinkblocks.go).
 	// Rendered at their anchor offsets as collapsible containers.
 	thinkBlocks []thinkBlock
@@ -1561,6 +1583,7 @@ func newModel(ctx context.Context, st *interactiveState, rtr *router.Router, age
 		agents:              agents,
 		ta:                  ta,
 		transcript:          &strings.Builder{},
+		pendingNotices:      &strings.Builder{},
 		currentTurnThinking: &strings.Builder{},
 		searchQuery:         &strings.Builder{},
 		shellHist:           &shellHistCache{},
@@ -3946,7 +3969,7 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// restart (the same live-rebuild path /agent switch uses).
 			var cmd tea.Cmd
 			m, cmd = m.rebuildRunners()
-			m.appendTranscript(milkTag() + " agents rebuilt from config\n")
+			m.appendNotice(milkTag() + " agents rebuilt from config\n")
 			return m, cmd
 		}
 		m = m.refreshMCPToolSets()
