@@ -9,6 +9,15 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Fixed
+
+- **milk: startup notices no longer dismiss the splash screen** — automatic
+  banners (`MCP servers reconnected…`, `agents rebuilt from config`) are held
+  while the transcript is empty and flush ahead of the first user turn or the
+  first streamed response. Also fixes the phantom "reconnect" banner: agents
+  without MCP servers no longer report a change on the first config reload
+  (nil vs empty cache comparison).
+
 ## [1.1.3] "Tuna Spikes" — 2026-12-16
 
 Everything merged since `v1.1.2` (2026-12-13).
