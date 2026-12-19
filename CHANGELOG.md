@@ -9,6 +9,17 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Fixed
+
+- **milk: an indented code fence no longer flattens the rest of the transcript
+  to raw markdown** — a fence nested in a list item (` ```sh ` under
+  "2. pick one:", valid CommonMark) was recognized as an opener but its closer
+  required column 0, so the block never closed: the colorizers hit
+  "incomplete block → emit verbatim" and split-turns stopped splitting at
+  blank lines, gluing every later message into the same raw stretch (literal
+  `**bold**` and `| pipes |` until restart). Openers and closers now share
+  the same indent rule (up to three spaces, mirroring `fenceOpensAt`).
+
 ## [1.1.4] "Willie" — 2026-12-18
 
 Everything merged since `v1.1.3` (2026-12-16).
