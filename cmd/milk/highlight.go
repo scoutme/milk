@@ -108,11 +108,10 @@ func splitTurns(text string) []string {
 			}
 			continue
 		}
-		if inFence && i+4 <= len(text) && text[i:i+4] == "\n```" {
-			after := text[i+4:]
-			if isClosingFence(after) {
+		if inFence && text[i] == '\n' {
+			if end := closingFenceEnd(text, i); end != -1 {
 				inFence = false
-				i += 4
+				i = end
 				continue
 			}
 		}
@@ -313,24 +312,50 @@ func balanceFences(s string) string {
 	return s + "```\n"
 }
 
-// findClosingFence returns the byte index of the first closing code fence in s.
-// A closing fence is \n``` followed by only optional whitespace then \n or end
-// of string — never a language tag. This prevents treating an opening fence
-// (e.g. \n```go) inside a block's body as the closing fence.
-// Returns -1 if no closing fence is found.
+// closingFenceEnd returns the byte index just past the ``` of a closing fence
+// whose line starts at nl (text[nl] must be '\n'), or -1 when there is none.
+// A closing fence is CommonMark-shaped — the mirror of fenceOpensAt, which
+// grants the same up-to-three-space indent to OPENERS: optional indent, ```,
+// then only whitespace to the end of the line, never a language tag. The
+// symmetry is load-bearing: an opener indented inside a list item ("   ```sh"
+// under "2. pick one:") used to open a block no closer could close (closers
+// required column 0), so the colorizers hit "incomplete block → emit verbatim"
+// and splitTurns stopped splitting at blank lines — one list-nested fence
+// painted the rest of the transcript as raw markdown.
+func closingFenceEnd(text string, nl int) int {
+	if nl < 0 || nl >= len(text) || text[nl] != '\n' {
+		return -1
+	}
+	j := nl + 1
+	for j < len(text) && j-nl-1 < 3 && (text[j] == ' ' || text[j] == '\t') {
+		j++
+	}
+	if j+3 > len(text) || text[j:j+3] != "```" {
+		return -1
+	}
+	if !isClosingFence(text[j+3:]) {
+		return -1
+	}
+	return j + 3
+}
+
+// findClosingFence returns the byte index of the newline that starts the first
+// closing code fence in s (see closingFenceEnd). Returns -1 if none. The
+// fence may carry indent, so callers that skip past it use
+// closingFenceEnd(s, idx) — idx+4 is not its end. This also prevents treating
+// an opening fence (e.g. \n```go) inside a block's body as the closing fence.
 func findClosingFence(s string) int {
 	start := 0
 	for {
-		idx := strings.Index(s[start:], "\n```")
-		if idx == -1 {
+		nl := strings.IndexByte(s[start:], '\n')
+		if nl == -1 {
 			return -1
 		}
-		idx += start
-		afterFence := s[idx+4:] // bytes after the three backticks
-		if isClosingFence(afterFence) {
-			return idx
+		nl += start
+		if closingFenceEnd(s, nl) != -1 {
+			return nl
 		}
-		start = idx + 1
+		start = nl + 1
 	}
 }
 
@@ -395,8 +420,8 @@ func colorizeCodeBlocks(text string) string {
 			break
 		}
 
-		code := remaining[:closeIdx+1]     // include trailing newline
-		remaining = remaining[closeIdx+4:] // skip past "\n```"
+		code := remaining[:closeIdx+1]                               // include trailing newline
+		remaining = remaining[closingFenceEnd(remaining, closeIdx):] // skip past "\n" + indent + "```"
 
 		// Consume an optional newline right after the closing fence.
 		if len(remaining) > 0 && remaining[0] == '\n' {
@@ -518,8 +543,9 @@ func colorizeMarkdownWidth(text string, width int) string {
 			remaining = ""
 			break
 		}
-		// Include the opening "```lang\n", block body, and closing "\n```".
-		blockEnd := 3 + closeIdx + 4 // len("```") + closeIdx + len("\n```")
+		// Include the opening "```lang\n", block body, and closing fence line
+		// ("\n" + optional indent + "```").
+		blockEnd := 3 + closingFenceEnd(afterOpen, closeIdx) // opener ``` + afterOpen up to just past the closer
 		sb.WriteString(remaining[:blockEnd])
 		remaining = remaining[blockEnd:]
 		if len(remaining) > 0 && remaining[0] == '\n' {

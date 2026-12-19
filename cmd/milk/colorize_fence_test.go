@@ -164,3 +164,51 @@ func TestTagLineHeadingStyles(t *testing.T) {
 		t.Errorf("label lost: %q", first)
 	}
 }
+
+// A fence indented inside a list item (CommonMark allows up to three spaces)
+// must CLOSE — fenceOpensAt grants openers that indent, so closers have to
+// grant it too. Before the fix the opener was seen and the closer was not
+// (closers required column 0), with cascading effects: splitTurns stopped
+// splitting at blank lines (gluing every later message into the same
+// segment) and both colorizers hit "incomplete block → emit verbatim" —
+// one list-nested fence painted the rest of the transcript as raw
+// **markdown** and | pipes |. Live TUI report, 2026-12-19.
+func TestIndentedListFenceKeepsLaterMessagesStyled(t *testing.T) {
+	oldTTY := isTTY
+	isTTY = true // the agent tag only carries its SGR on a TTY (paintLines)
+	t.Cleanup(func() { isTTY = oldTTY })
+
+	listTurn := "2. Then pick one:\n\n   **A. You run it**:\n   ```sh\n   echo hi\n   ```\n\n   **B. I run it**."
+	laterTurn := "it has a **pressure ladder**:\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+
+	var b strings.Builder
+	st := &interactiveState{}
+	writeSeedTurn(&b, st, session.Turn{Role: session.RoleAssistant, AgentName: "mimo-local", Content: listTurn})
+	writeSeedTurn(&b, st, session.Turn{Role: session.RoleAssistant, AgentName: "mimo-local", Content: laterTurn})
+	seed := b.String()
+
+	// The indented fence must not glue the two turns into one segment.
+	segs := splitTurns(seed)
+	fenceSeg, laterSeg := -1, -1
+	for i, seg := range segs {
+		if fenceSeg == -1 && strings.Contains(seg, "```sh") {
+			fenceSeg = i
+		}
+		if strings.Contains(seg, "**pressure ladder**") {
+			laterSeg = i
+		}
+	}
+	if fenceSeg == -1 || laterSeg == -1 {
+		t.Fatalf("segments missing (fence %d, later %d):\n%q", fenceSeg, laterSeg, seed)
+	}
+	if fenceSeg == laterSeg {
+		t.Errorf("indented fence glued the later message into its segment — the rest renders raw:\n%q", segs[laterSeg])
+	}
+
+	out := colorizeTranscriptWrapped(seed, ColorizeBalanced)
+	for _, raw := range []string{"**A. You run it**", "**B. I run it**", "**pressure ladder**"} {
+		if strings.Contains(out, raw) {
+			t.Errorf("%q rendered RAW markdown (verbatim path):\n%.400q", raw, out)
+		}
+	}
+}
