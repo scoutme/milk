@@ -11,6 +11,16 @@ the next release's entry.
 
 ### Fixed
 
+- **milk: the primary agent no longer reports actions it never ran** — since
+  v1.1.1 each earlier final reply was replayed with its reasoning, which
+  restates tool outputs ("PR merged (4584d95)… report briefly"); once those
+  outputs were compacted out of the history, the model copied the pattern and
+  answered "merge" with an invented merge hash and no tool call. Final replies
+  now go back without their reasoning (tool steps keep theirs), which costs no
+  prompt-cache hit: on the recorded turn, 5/5 fabricated replies became 8/8
+  `gh pr merge` calls. The no-tool claim backstop now also catches markdown
+  claims (`- **Merged** as …`, `PR #555 merged`) (ADR-0115).
+
 - **milk: an indented code fence no longer flattens the rest of the transcript
   to raw markdown** — a fence nested in a list item (` ```sh ` under
   "2. pick one:", valid CommonMark) was recognized as an opener but its closer
