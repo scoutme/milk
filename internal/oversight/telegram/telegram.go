@@ -1326,6 +1326,23 @@ func (n *Notifier) enqueue(item outItem) {
 	}
 }
 
+// RedactToken strips the bot token from an error string. HTTP client errors
+// embed the full request URL — *url.Error formats as
+// `Get "https://api.telegram.org/bot<token>/getMe": dial tcp …` — and every
+// error that leaves this package reaches a user-visible surface: the TUI
+// transcript (oversight ping failure), ACP stderr, and debug logs. Returns err
+// unchanged when it is nil or carries no token.
+func RedactToken(err error, token string) error {
+	if err == nil || token == "" {
+		return err
+	}
+	s := err.Error()
+	if !strings.Contains(s, token) {
+		return err
+	}
+	return errors.New(strings.ReplaceAll(s, token, "[redacted]"))
+}
+
 // apiGet calls a Telegram Bot API method with query params and decodes the JSON response.
 func (n *Notifier) apiGet(ctx context.Context, method string, params url.Values, out any) error {
 	u := n.cfg.APIBase + "/bot" + n.cfg.Token + "/" + method
@@ -1334,11 +1351,11 @@ func (n *Notifier) apiGet(ctx context.Context, method string, params url.Values,
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return err
+		return RedactToken(err, n.cfg.Token)
 	}
 	resp, err := n.client.Do(req)
 	if err != nil {
-		return err
+		return RedactToken(err, n.cfg.Token)
 	}
 	defer resp.Body.Close()
 	return json.NewDecoder(resp.Body).Decode(out)

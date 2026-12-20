@@ -20,6 +20,7 @@ import (
 	"github.com/scoutme/milk/internal/config"
 	"github.com/scoutme/milk/internal/mcpauth"
 	"github.com/scoutme/milk/internal/memory"
+	"github.com/scoutme/milk/internal/oversight/telegram"
 	"github.com/scoutme/milk/internal/tasks"
 )
 
@@ -863,11 +864,11 @@ func resolveTelegramBotName(token string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		"https://api.telegram.org/bot"+token+"/getMe", nil)
 	if err != nil {
-		return "", err
+		return "", telegram.RedactToken(err, token)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", err
+		return "", telegram.RedactToken(err, token)
 	}
 	defer resp.Body.Close()
 	var result struct {
@@ -893,11 +894,11 @@ func resolveTelegramChatID(token string) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		"https://api.telegram.org/bot"+token+"/getUpdates?limit=10", nil)
 	if err != nil {
-		return 0, err
+		return 0, telegram.RedactToken(err, token)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, telegram.RedactToken(err, token)
 	}
 	defer resp.Body.Close()
 	var result struct {
