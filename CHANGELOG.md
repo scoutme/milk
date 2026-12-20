@@ -9,6 +9,10 @@ the next release's entry.
 
 ## [Unreleased]
 
+## [1.1.5] "Marquee Soup" — 2026-12-20
+
+Everything merged since `v1.1.4` (2026-12-18).
+
 ### Fixed
 
 - **milk: the Telegram bot token no longer leaks into error messages** — a
@@ -503,7 +507,8 @@ Everything merged since `v0.10.3` (2026-11-24) — the first stable release.
   wire-e2e for byte-stable tools arrays, and the selection-mode regression
   matrix.
 
-[Unreleased]: https://github.com/scoutme/milk/compare/v1.1.4...HEAD
+[Unreleased]: https://github.com/scoutme/milk/compare/v1.1.5...HEAD
+[1.1.5]: https://github.com/scoutme/milk/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/scoutme/milk/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/scoutme/milk/compare/v1.1.2...v1.1.3
 [1.0.0]: https://github.com/scoutme/milk/compare/v0.10.3...v1.0.0
