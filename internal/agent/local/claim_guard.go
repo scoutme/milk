@@ -112,10 +112,15 @@ var shellSearchRE = regexp.MustCompile(`(?:^|[\s|;&(])(?:grep|egrep|fgrep|rg|ag|
 // performed: first-person past ("I merged…"), a bare past participle leading
 // a line ("Merged and verified", "Committed `x`"), or a passive completion
 // ("the fix has been deployed"). Examples are illustrative, not exhaustive —
-// the semantic class is "state-changing verb".
+// the semantic class is "state-changing verb". The line-leading form allows
+// markdown in front of the verb (a list bullet, bold/italic markers — "-
+// **Merged** as `4584d95`" is how the fabricated claims are actually
+// written), and a repo object followed by the verb ("PR #555 merged",
+// "branch … pushed") counts too.
 var performedStateRE = regexp.MustCompile(`(?i)` +
 	`\b(?:i|we)(?:\s+have|\s*'?ve|\s+just)?\s+(?:merged|launched|written|committed|pushed|recorded|removed|started|configured|updated|deleted|deployed|shipped|published|fixed|created|killed|installed|released)\b` +
-	`|(?:^|\n)\s*(?:merged|launched|written|committed|pushed|recorded|removed|started|configured|updated|deleted|deployed|shipped|published|fixed|created|killed|installed|released)\b` +
+	`|(?:^|\n)\s*(?:[-*+>]\s+|\d+[.)]\s+)?(?:\*\*|__|\*|_)?(?:merged|launched|written|committed|pushed|recorded|removed|started|configured|updated|deleted|deployed|shipped|published|fixed|created|killed|installed|released)\b` +
+	`|\b(?:PR|pull request|branch|tag|commit)\s+[#\x60]?[\w./-]+\x60?\s+(?:is\s+|was\s+)?(?:merged|pushed|deployed|released|published|deleted|tagged)\b` +
 	`|\b(?:has been|have been)\s+(?:merged|launched|deployed|released|shipped|deleted|removed|fixed|created|updated|installed)\b`)
 
 // claimGuardStateNudge is sent when the state-claim guard fires: the closing

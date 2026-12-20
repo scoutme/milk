@@ -226,3 +226,38 @@ func TestBuildAgentHistory_EscalationRenderingSuperset(t *testing.T) {
 		}
 	}
 }
+
+// TestBuildAgentHistory_FinalReplyReplaysWithoutReasoning pins ADR-0115: an
+// own final reply goes back without the reasoning it was streamed with (that
+// reasoning restates tool outputs the replayed history may no longer hold),
+// while a tool step keeps its reasoning — that one was part of an earlier
+// request, so the prefix cache needs it byte-equal.
+func TestBuildAgentHistory_FinalReplyReplaysWithoutReasoning(t *testing.T) {
+	sess := &session.Session{History: []session.Turn{
+		{Role: session.RoleUser, Agent: session.AgentLocal, AgentName: "mimo", Content: "merge", Sent: "merge"},
+		{Role: session.RoleAssistant, Agent: session.AgentLocal, AgentName: "mimo", Content: "Merged.",
+			SentReasoning: "PR merged (abc123). Report briefly.",
+			Trail:         []session.TrailStep{{Reasoning: "run gh pr merge", Calls: []session.TrailCall{{ID: "c1", Name: "bash", Args: `{"command":"gh pr merge 1"}`, Result: "MERGED"}}}}},
+		{Role: session.RoleUser, Agent: session.AgentLocal, AgentName: "mimo", Content: "thanks", Sent: "thanks"},
+		{Role: session.RoleAssistant, Agent: session.AgentLocal, AgentName: "mimo", Content: "You're welcome.", SentReasoning: "No tools needed."},
+	}}
+	for _, lazy := range []bool{false, true} {
+		msgs := buildAgentHistory(sess, 0, session.AgentLocal, "mimo", lazy)
+		var stepReasoning bool
+		for _, m := range msgs {
+			if m.Role != "assistant" {
+				continue
+			}
+			if len(m.ToolCalls) > 0 {
+				stepReasoning = stepReasoning || m.ReasoningContent == "run gh pr merge"
+				continue
+			}
+			if m.ReasoningContent != "" {
+				t.Errorf("lazy=%v: final reply %q replayed with reasoning %q", lazy, m.Content, m.ReasoningContent)
+			}
+		}
+		if !stepReasoning {
+			t.Errorf("lazy=%v: tool step must keep its reasoning (it was part of an earlier request)", lazy)
+		}
+	}
+}

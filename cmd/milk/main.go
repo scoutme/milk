@@ -1419,11 +1419,23 @@ func turnIsForAgent(t session.Turn, agent session.Agent) bool {
 // turn with a replayed tool trail yields the trail's tool-call and
 // tool-result messages followed by the turn's final text.
 //
-// Turns this very agent took are replayed as they went over the wire — the
-// user message as sent (Turn.Sent, context block included) and the final
-// reply with its reasoning — so the request that opens the next turn extends
-// the last one of this turn and prefix caches keep hitting (ADR-0112). Turns
-// recorded before that (no Sent) keep the "[user to <agent>]" label.
+// Turns this very agent took replay their user message as it went over the
+// wire (Turn.Sent, context block included), so the request that opens the
+// next turn extends the last one of this turn and prefix caches keep hitting
+// (ADR-0112). Turns recorded before that (no Sent) keep the "[user to
+// <agent>]" label.
+//
+// The final reply is replayed without its reasoning (Turn.SentReasoning stays
+// stored for display and --replay). That reasoning was never part of any
+// earlier request — the reply was the model's output — so dropping it costs
+// no prefix-cache hit. Replaying it did harm: a final reply's reasoning
+// restates tool outputs ("PR merged (4584d95), ls-remote empty… report
+// briefly"), and once the turn's trail is compacted, or the turn had none,
+// the model sees its own past reasoning citing outputs that appear nowhere in
+// the conversation, and copies that shape — claiming an action with no tool
+// call. Re-sending one recorded fabricating request to mimo-v2.6-flash: 5/5
+// replies claimed the merge with no tool call with the reasoning replayed,
+// 8/8 issued the gh call without it (ADR-0115).
 func formatOwnTurn(t session.Turn, selfAgent session.Agent, selfName string, replay local.TrailReplay) []local.Message {
 	own := turnIsOwn(t, selfAgent, selfName)
 	switch t.Role {
@@ -1441,11 +1453,7 @@ func formatOwnTurn(t session.Turn, selfAgent session.Agent, selfName string, rep
 		if t.Content == "" && replay.Note == "" {
 			return msgs
 		}
-		m := local.Message{Role: "assistant", Speaker: string(t.Agent), Content: t.Content + replay.Note}
-		if own {
-			m.ReasoningContent = t.SentReasoning
-		}
-		return append(msgs, m)
+		return append(msgs, local.Message{Role: "assistant", Speaker: string(t.Agent), Content: t.Content + replay.Note})
 	case session.RoleToolResult:
 		return []local.Message{{Role: "tool", Speaker: string(t.Agent), Content: t.Content}}
 	default:

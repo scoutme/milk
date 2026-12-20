@@ -2,7 +2,7 @@
 
 Date: 2026-12-08
 
-Status: Accepted
+Status: Accepted — amended by [ADR-0115](0115-final-reply-reasoning-not-replayed.md): the final reply's reasoning is no longer replayed (it caused fabricated actions; dropping it is cache-neutral). Tool-step reasoning still is.
 
 ## Context
 

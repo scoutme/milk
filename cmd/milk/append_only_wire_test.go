@@ -129,7 +129,9 @@ func runScriptedTurns(ctx context.Context, t *testing.T, ac config.AgentConfig, 
 }
 
 // checkAppendOnly asserts each turn's first request extends the previous
-// turn's last request, followed by that turn's final reply with reasoning.
+// turn's last request, followed by that turn's final reply — without its
+// reasoning (ADR-0115: the reply was output, never part of a request, so the
+// prefix still matches; replaying its reasoning taught claims without calls).
 func checkAppendOnly(t *testing.T, srv *reasoningScriptServer, firsts []int, sess *session.Session) {
 	t.Helper()
 	srv.mu.Lock()
@@ -155,15 +157,15 @@ func checkAppendOnly(t *testing.T, srv *reasoningScriptServer, firsts []int, ses
 			}
 		}
 		// The message right after is the previous turn's final reply,
-		// with the reasoning it was streamed with.
+		// replayed without the reasoning it was streamed with.
 		var reply struct {
 			Role      string `json:"role"`
 			Content   string `json:"content"`
 			Reasoning string `json:"reasoning_content"`
 		}
 		_ = json.Unmarshal(next[len(prev)], &reply)
-		if reply.Role != "assistant" || !strings.HasPrefix(reply.Content, "reply ") || !strings.HasPrefix(reply.Reasoning, "thinking about request") {
-			t.Errorf("turn %d: message after the previous request must be its final reply with reasoning, got %s", k, canon(next[len(prev)]))
+		if reply.Role != "assistant" || !strings.HasPrefix(reply.Content, "reply ") || reply.Reasoning != "" {
+			t.Errorf("turn %d: message after the previous request must be its final reply without reasoning, got %s", k, canon(next[len(prev)]))
 		}
 	}
 	for _, turn := range sess.History {

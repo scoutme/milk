@@ -192,6 +192,12 @@ func TestUnverifiedStateClaim_NoToolTurnClaimsPerformedWork(t *testing.T) {
 		"I deployed the release just now.",
 		"The hotfix has been deployed.",
 		"Committed `bac7eef` and pushed the branch.",
+		// Recorded fabrications (session 09c77202, 2026-12-19): markdown in
+		// front of the verb, or the repo object leading it.
+		"Done — PR #555 merged and everything's back on `main`:\n\n- **Merged** as `4584d95`, all 5 checks green.",
+		"Done:\n\n- **PR #555 merged** as `52d7400`.",
+		"1. *Pushed* the tag.",
+		"Branch `fix/colorize-indented-fence` deleted locally and remotely.",
 	} {
 		if !unverifiedStateClaim(turn, 0, resp) {
 			t.Errorf("no-tool turn claiming %q must be flagged", resp)
