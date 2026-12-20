@@ -11,6 +11,13 @@ the next release's entry.
 
 ### Fixed
 
+- **milk: the Telegram bot token no longer leaks into error messages** — a
+  failed Bot API call embeds the request URL (`Get "https://api.telegram.org/
+  bot<token>/getMe": dial tcp …`), which reached the TUI transcript, ACP
+  stderr, and debug logs whenever the oversight ping failed (or the setup
+  wizard's validation call failed); token-bearing errors are now redacted at
+  the source. Tokens printed before this fix should be revoked in @BotFather.
+
 - **milk: the primary agent no longer reports actions it never ran** — since
   v1.1.1 each earlier final reply was replayed with its reasoning, which
   restates tool outputs ("PR merged (4584d95)… report briefly"); once those
