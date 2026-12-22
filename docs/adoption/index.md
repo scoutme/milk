@@ -7,19 +7,22 @@ telemetry**: nothing is collected from your machine to build this
 page. Updated weekly; the raw snapshots live in the repository
 under `docs/adoption/snapshots/`.
 
-## Latest (2026-12-16)
+## Latest (2026-12-21)
 
 | channel | day | week | month |
 |---|---:|---:|---:|
-| `npm install -g milkai` | 28 | 648 | 648 |
-| `pip install milkai` | 18 | 347 | 544 |
+| `npm install -g milkai` | 226 | 731 | 1351 |
+| `pip install milkai` | 213 | 604 | 1130 |
 
 ### Release binary downloads (install.sh and npm's bundled fetch)
 
 | release | total | linux-amd64 | linux-arm64 | darwin-amd64 | darwin-arm64 | windows-amd64 |
 |---|---:|---:|---:|---:|---:|---:|
+| v1.1.5 | 38 | 24 | 2 | 3 | 2 | 7 |
+| v1.1.4 | 32 | 18 | 3 | 3 | 2 | 6 |
+| v1.1.3 | 11 | 2 | 2 | 2 | 2 | 3 |
 | v1.1.2 | 12 | 3 | 2 | 2 | 3 | 2 |
-| v1.1.1 | 57 | 35 | 7 | 5 | 2 | 8 |
+| v1.1.1 | 83 | 50 | 8 | 7 | 5 | 13 |
 | v1.1.0 | 6 | 1 | 1 | 1 | 1 | 2 |
 | v1.0.0 | 19 | 3 | 5 | 3 | 4 | 4 |
 | v0.9.5 | 5 | 1 | 1 | 1 | 1 | 1 |
@@ -41,15 +44,12 @@ under `docs/adoption/snapshots/`.
 | v0.6.0 | 20 | 5 | 3 | 3 | 4 | 5 |
 | v0.5.5 | 10 | 3 | 2 | 2 | 2 | 1 |
 | v0.5.4 | 8 | 2 | 1 | 1 | 1 | 3 |
-| v0.5.3 | 6 | 1 | 1 | 1 | 1 | 2 |
-| v0.5.2 | 6 | 2 | 1 | 1 | 1 | 1 |
-| v0.5.1 | 7 | 2 | 1 | 1 | 1 | 2 |
 | v0.10.3 | 54 | 18 | 1 | 1 | 11 | 23 |
 | v0.10.2 | 8 | 4 | 1 | 1 | 1 | 1 |
 | v0.10.1 | 7 | 3 | 1 | 1 | 1 | 1 |
 | v0.10.0 | 8 | 4 | 1 | 1 | 1 | 1 |
 
-Repository engagement: **8** stars, 1 forks, 2 open issues.
+Repository engagement: **8** stars, 1 forks, 3 open issues.
 
 ## History
 
@@ -57,6 +57,7 @@ Repository engagement: **8** stars, 1 forks, 2 open issues.
 |---|---:|---:|---:|---:|
 | 2026-12-13 | 349 | 372 | 213 | 8 |
 | 2026-12-16 | 352 | 648 | 347 | 8 |
+| 2026-12-21 | 440 | 731 | 604 | 8 |
 
 *What these numbers mean:* a download is not an install and an
 install is not active use. npm counts include registry mirrors and
