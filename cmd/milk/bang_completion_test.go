@@ -129,6 +129,18 @@ func TestBangCompletion_InsertsPlainPath(t *testing.T) {
 	repo := gitRepo(t)
 	writeFiles(t, repo, "docs/sess-a.md", "docs/sess-b.md")
 
+	// The @-index builds asynchronously and a lookup only waits
+	// fileIndexTabWait (250ms) on the very first build for a cwd — a
+	// starved runner answers mid-build with an empty snapshot, handleTab
+	// finds no candidates and returns the buffer untouched (CI: macOS,
+	// 2026-12-22: "@ trigger survived into the buffer: \"cat @sess\"").
+	// Warm the index with a generous wait first so all three scenarios
+	// below run timing-independent (same pattern as
+	// TestBuildTabMatchesMode_BangSuppressesSlashKeepsPaths).
+	if indexFor(repo).get(5*time.Second) == nil {
+		t.Fatal("file index did not build for the fixture repo")
+	}
+
 	file := func(t *testing.T, line string) string {
 		t.Helper()
 		if !strings.HasPrefix(line, "cat ") {
