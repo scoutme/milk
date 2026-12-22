@@ -24,11 +24,6 @@ concurrency:
 
 jobs:
   test:
-    # Snapshot PRs are opened by the adoption workflow (github-actions[bot])
-    # and get their real checks from a workflow_dispatch run; the pull_request
-    # instance would sit at the "approve workflow run" gate forever. Skipped
-    # jobs satisfy required status checks, so bot PRs unblock themselves.
-    if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -71,7 +66,6 @@ jobs:
   # The job that would have caught #440: install.sh must survive `set -e`
   # (a silent exit before its first message is exactly the shipped bug).
   shell:
-    if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     name: shell (install scripts, #440)
     runs-on: ubuntu-latest
     steps:
@@ -81,7 +75,6 @@ jobs:
         run: sh scripts/test-install.sh
 
   windows:
-    if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     name: windows (build + vet blocking, tests advisory)
     runs-on: windows-latest
     steps:
@@ -104,7 +97,6 @@ jobs:
         run: go test ./...
 
   site:
-    if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     name: site build
     runs-on: ubuntu-latest
     steps:
