@@ -1,7 +1,9 @@
 ---
 # PR / main test gate (issue #328). Keeps `main` honest without a maintainer
-# running the suite by hand: fmt, vet, tests and -race on Linux + macOS, a
-# Windows build/vet gate with advisory tests, and the docs site build.
+# running the suite by hand: fmt, vet, tests (Linux also writes and uploads the
+# coverage profile to Codecov — README badge, via the CODECOV_TOKEN secret) and
+# -race on Linux + macOS, a Windows build/vet gate with advisory tests, and the docs
+# site build.
 # release.yml (tag-triggered release builds) is separate and stays untouched.
 #
 # Every workflow must take its Go version from go.mod (`go-version-file`):
@@ -55,8 +57,28 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # Linux also writes the coverage profile behind the README badge (and the
+      # coverage link awesome-go asks for); macOS keeps the plain run so both
+      # matrix legs stay the same wall-time gate.
       - name: go test
+        if: runner.os != 'Linux'
         run: go test ./...
+
+      - name: go test (coverage)
+        if: runner.os == 'Linux'
+        run: go test ./... -coverprofile=coverage.out
+
+      # Uploads to the registered codecov.io repo through the CODECOV_TOKEN
+      # secret (fork PRs carry no secret — the action falls back to tokenless
+      # there). fail_ci_if_error stays false either way: a rejected upload must
+      # warn, never redden the test gate.
+      - name: upload coverage to Codecov
+        if: runner.os == 'Linux'
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.out
+          fail_ci_if_error: false
 
       # The job that would have caught #323 statistically; cmd/milk under
       # -race is ~1 min, affordable on every push.

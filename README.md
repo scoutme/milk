@@ -9,6 +9,7 @@
   <img alt="Platforms: Linux, macOS, Windows, WSL2" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20WSL2-lightgrey">
   <a href="https://github.com/scoutme/milk"><img alt="Stars" src="https://img.shields.io/github/stars/scoutme/milk?style=flat"></a>
   <a href="https://github.com/scoutme/milk/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/scoutme/milk/total"></a>
+  <a href="https://codecov.io/gh/scoutme/milk"><img alt="Codecov coverage" src="https://codecov.io/gh/scoutme/milk/branch/main/graph/badge.svg"></a>
 </p>
 
 milk routes each prompt between a cheap primary agent and a deeper escalation agent while keeping one shared conversation. Routine work stays fast and inexpensive; hard turns move to the stronger model with full context, and follow-up turns stay there until you switch back.
