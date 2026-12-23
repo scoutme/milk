@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/scoutme/milk/internal/testutil"
 	"github.com/scoutme/milk/internal/tmux"
 )
 
@@ -190,6 +191,13 @@ func newCovSession(t *testing.T, suffix string) string {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not available")
+	}
+	// An rc-less HOME makes interactive zsh run its newuser-install menu,
+	// which sits in the foreground and swallows every keystroke typed into
+	// the pane — the typed command never runs and the poll times out. Fresh
+	// HOMEs (CI runners, HOME-isolated runs) have no .zshrc; seed one.
+	if err := testutil.EnsureShellRC(os.Getenv("HOME")); err != nil {
+		t.Fatalf("seed shell rc: %v", err)
 	}
 	sess := fmt.Sprintf("claude-cov-%d-%s", os.Getpid(), suffix)
 	_ = tmux.KillSession(sess) // stale session from a crashed run

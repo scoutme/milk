@@ -25,9 +25,12 @@ func TestResolveAPIKey(t *testing.T) {
 		want string
 	}{
 		{"literal key, no cmd", config.AgentConfig{APIKey: "sk-lit"}, "sk-lit"},
-		{"token_cmd wins", config.AgentConfig{APIKey: "sk-lit", TokenCmd: "echo -n from-cmd"}, "from-cmd"},
+		// printf, not `echo -n`: POSIX leaves echo's -n handling
+		// implementation-defined — macOS sh (bash in POSIX mode) prints the
+		// literal "-n", which failed TestResolveAPIKey on the macos runner.
+		{"token_cmd wins", config.AgentConfig{APIKey: "sk-lit", TokenCmd: "printf from-cmd"}, "from-cmd"},
 		{"token_cmd failure falls back", config.AgentConfig{APIKey: "sk-lit", TokenCmd: "exit 3"}, "sk-lit"},
-		{"token_cmd empty output falls back", config.AgentConfig{APIKey: "sk-lit", TokenCmd: "echo -n ''"}, "sk-lit"},
+		{"token_cmd empty output falls back", config.AgentConfig{APIKey: "sk-lit", TokenCmd: "printf ''"}, "sk-lit"},
 		{"no key at all", config.AgentConfig{}, ""},
 	}
 	for _, c := range cases {

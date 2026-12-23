@@ -183,6 +183,11 @@ func TestEvalHomeCoverage(t *testing.T) {
 // --- harness entry points (NewHarness / RunScenario were 0%) ---
 
 func TestNewHarnessAndRunScenarioNoAdapters(t *testing.T) {
+	// The ghost-judge lookup runs config.Load(), which CREATES default config
+	// when none exists — on a fresh CI runner that would write the real
+	// ~/.milk/config.json and trip every TestMain canary running in parallel
+	// (PR #562 CI: cmd/milk + internal/agent/local both FATALed on it).
+	t.Setenv("MILK_CONFIG_ROOT", t.TempDir())
 	if _, err := NewHarness([]string{"ghost-adapter"}, ""); err == nil {
 		t.Fatal("NewHarness with unknown adapter: want error")
 	}
