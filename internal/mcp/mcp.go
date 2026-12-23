@@ -145,8 +145,8 @@ type Client struct {
 	proc       *exec.Cmd
 	procStdin  io.WriteCloser
 	procStdout *bufio.Reader
-	procStderr *bytes.Buffer // captured subprocess stderr
-	stdioMu    sync.Mutex    // serialises JSON-RPC over the single stdio channel
+	procStderr *syncBuf   // captured subprocess stderr (race-safe)
+	stdioMu    sync.Mutex // serialises JSON-RPC over the single stdio channel
 }
 
 // New builds a Client from an MCPServerConfig but does not connect yet.
@@ -270,7 +270,7 @@ func (c *Client) connectStdio(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("mcp %q: stdout pipe: %w", c.cfg.Name, err)
 	}
-	var stderrBuf bytes.Buffer
+	var stderrBuf syncBuf
 	cmd.Stderr = &stderrBuf
 	if err := cmd.Start(); err != nil {
 		return c.wrapStdioErr("start", err, &stderrBuf)
@@ -385,9 +385,28 @@ func (c *Client) isStdio() bool {
 	return strings.ToLower(c.cfg.Transport) == "stdio"
 }
 
+// syncBuf is a bytes.Buffer that stays safe while os/exec's copier goroutine
+// writes the child's stderr concurrently with the error-path reads in
+// wrapStdioErr. All access goes through the mutex.
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+// Write implements io.Writer for cmd.Stderr.
+func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
+
+// String returns the stderr captured so far.
+func (s *syncBuf) String() string { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+// Len returns the number of stderr bytes captured so far.
+func (s *syncBuf) Len() int { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Len() }
+
 // wrapStdioErr wraps an error from a stdio phase, appending the subprocess
 // stderr content when non-empty so diagnostic output is never silently lost.
-func (c *Client) wrapStdioErr(phase string, err error, stderr *bytes.Buffer) error {
+// The buffer is a syncBuf: os/exec's copier goroutine keeps writing the
+// child's stderr while these error paths read it, so every access locks.
+func (c *Client) wrapStdioErr(phase string, err error, stderr *syncBuf) error {
 	if stderr != nil && stderr.Len() > 0 {
 		return fmt.Errorf("mcp %q: %s: %w\nsubprocess stderr:\n%s", c.cfg.Name, phase, err, strings.TrimSpace(stderr.String()))
 	}
