@@ -13,8 +13,11 @@ import (
 // set on every call and would panic on a second call in the same process.
 var mainRan bool
 
-// requireShowcaseTools skips when the preflight toolchain (tmux + vhs) is
-// incomplete — every full-run branch below passes the preflight first.
+// requireShowcaseTools skips when the full preflight toolchain (tmux + vhs)
+// is incomplete. Only runs whose opts are neither verify nor tape-only reach
+// the vhs preflight check — those (and any test that brings its own fake via
+// vhsBin) should use requireTmux instead so they still run on CI, where vhs
+// is not installed.
 func requireShowcaseTools(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
@@ -22,6 +25,16 @@ func requireShowcaseTools(t *testing.T) {
 	}
 	if _, err := exec.LookPath("vhs"); err != nil {
 		t.Skip("vhs not available")
+	}
+}
+
+// requireTmux skips only when tmux is missing. Tests behind it either never
+// reach the vhs preflight (verify / -tape-only runs) or supply their own
+// fake vhs binary — so they are safe on CI images without vhs installed.
+func requireTmux(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not available")
 	}
 }
 
@@ -124,7 +137,7 @@ func TestRunPreflightVHSMissing(t *testing.T) {
 
 // A bad -milk value dies at resolveMilk, after both preflight checks.
 func TestRunResolveMilkPreflight(t *testing.T) {
-	requireShowcaseTools(t)
+	requireTmux(t)
 	err := run(runOpts{
 		manifestPath: minimalManifest(t),
 		milkBin:      filepath.Join(t.TempDir(), "no-such-milk"),
@@ -171,7 +184,7 @@ func TestRunNoStateRoot(t *testing.T) {
 // Full -verify pass against a fake subject: preflight, clean config, seeds,
 // session default (session == ""), Verify's report and the success return.
 func TestRunVerifySuccess(t *testing.T) {
-	requireShowcaseTools(t)
+	requireTmux(t)
 	manifest, _ := liveManifest(t)
 	err := run(runOpts{
 		manifestPath:    manifest,
@@ -191,7 +204,7 @@ func TestRunVerifySuccess(t *testing.T) {
 // openLive: the error carries the report-less Verify error plus the
 // session hint line.
 func TestRunVerifyFailure(t *testing.T) {
-	requireShowcaseTools(t)
+	requireTmux(t)
 	manifest, _ := liveManifest(t)
 	err := run(runOpts{
 		manifestPath:    manifest,
@@ -217,7 +230,7 @@ func TestRunVerifyFailure(t *testing.T) {
 // Full -tape-only run: calibrate the beats, materialize the record roots,
 // write the tape, then stop before the vhs recording.
 func TestRunCalibrateTapeOnly(t *testing.T) {
-	requireShowcaseTools(t)
+	requireTmux(t)
 	manifest, workdir := liveManifest(t)
 	err := run(runOpts{
 		manifestPath:    manifest,
@@ -252,7 +265,7 @@ func TestRunCalibrateTapeOnly(t *testing.T) {
 // Calibration failing at the readiness wait returns the error annotated
 // with the session hint (the runner-B twin of TestRunVerifyFailure).
 func TestRunCalibrateFailure(t *testing.T) {
-	requireShowcaseTools(t)
+	requireTmux(t)
 	manifest, _ := liveManifest(t)
 	err := run(runOpts{
 		manifestPath:    manifest,
@@ -318,7 +331,7 @@ func TestMainDeriveSuccess(t *testing.T) {
 // The full record pass: a fake vhs "records" an .mp4 output, so the run
 // stops at the mp4-is-the-recording success path (no gif derive).
 func TestRunRecordMP4Output(t *testing.T) {
-	requireShowcaseTools(t)
+	requireTmux(t)
 	dir := t.TempDir()
 	plot := filepath.Join(dir, "plot")
 	if err := os.MkdirAll(plot, 0o755); err != nil {
@@ -331,6 +344,9 @@ func TestRunRecordMP4Output(t *testing.T) {
 	if err := os.WriteFile(vhs, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The preflight resolves vhs from PATH (vhsBin only names the binary to
+	// execute), so expose the fake there too — CI images have no real vhs.
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	manifest := filepath.Join(dir, "showcase.yaml")
 	yaml := `name: record
 output: ` + out + `
@@ -368,7 +384,7 @@ beats:
 // The beat's skip_if matches the pane, so the timings table prints the
 // "skipped" state too.
 func TestRunCalibrateKeepAndSkipped(t *testing.T) {
-	requireShowcaseTools(t)
+	requireTmux(t)
 	dir := t.TempDir()
 	plot := filepath.Join(dir, "plot")
 	if err := os.MkdirAll(plot, 0o755); err != nil {
@@ -478,7 +494,7 @@ func TestRunDeriveToStdout(t *testing.T) {
 
 // A relative (non-".") workdir resolves against the invocation directory.
 func TestRunVerifyRelativeWorkdir(t *testing.T) {
-	requireShowcaseTools(t)
+	requireTmux(t)
 	dir := t.TempDir()
 	manifest := filepath.Join(dir, "showcase.yaml")
 	yaml := `name: relwd
@@ -513,7 +529,7 @@ beats:
 // Fast failure paths after the preflight: unwritable temp root (MkdirTemp),
 // unparseable source config (WriteCleanConfig), failing seed (RunSeeds).
 func TestRunPostPreflightErrors(t *testing.T) {
-	requireShowcaseTools(t)
+	requireTmux(t)
 	fake := writeFakeMilk(t, readyMilk)
 
 	t.Run("temp root not creatable", func(t *testing.T) {
