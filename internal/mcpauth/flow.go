@@ -189,7 +189,19 @@ func waitForCallback(ctx context.Context, ln net.Listener, state string, timeout
 	})
 
 	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close() //nolint:errcheck
+	// Shutdown, not Close: Close force-kills active connections, which can
+	// sever the callback page the handler has written but not yet flushed —
+	// the browser (and TestWaitForCallback_Branches under -race) then sees
+	// EOF instead of "Authorization complete". Shutdown closes the listener
+	// at once (no new callbacks) but lets the in-flight response flush;
+	// the forced Close is the fallback when that grace period expires.
+	defer func() {
+		shCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shCtx); err != nil {
+			_ = srv.Close()
+		}
+	}()
 
 	select {
 	case res := <-resultCh:
