@@ -31,6 +31,9 @@ timeout: 120s                # one wait beyond this = broken beat = failed calib
 # every recording opens on the same defaults and the panels *appear* on cue).
 strip_config_keys:
   - remote_oversight
+# tool-mutating beats must not hang on an unanswered permission ask —
+# the recorder can't answer the [Y/n/a/d] prompt
+allow_tools: true
 
 terminal:
   width: 1200                # vhs px
@@ -77,10 +80,7 @@ beats:
       - type: "/tasks"
       - key: Enter
         wait: "pending     showcase-tour-demo"
-        extract:
-          pattern: '([0-9a-f]{8})\s+pending\s+showcase-tour-demo'
-          name: task_id
-      - type: "/task done {{task_id}}"
+      - type: "/task done showcase-tour-demo"
       - key: Enter
         wait: "marked done"
 
