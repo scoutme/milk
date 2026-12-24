@@ -1,7 +1,6 @@
 package local
 
 import (
-	"bytes"
 	"context"
 	"strings"
 	"testing"
@@ -15,8 +14,7 @@ import (
 // (never an invented id). The derive-from-session tooling reads milk.log for
 // per-turn timing and needs these attributable in a multi-session log.
 func TestLogDebugCtx_Sess_StampSessionID(t *testing.T) {
-	var buf bytes.Buffer
-	restore := captureMilkLog(&buf)
+	buf, restore := captureMilkLog()
 	t.Cleanup(restore)
 
 	a := &Agent{model: "m"}
