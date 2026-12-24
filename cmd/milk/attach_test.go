@@ -459,3 +459,51 @@ func TestAttachContentLines_WrappedDimChunksStayDim(t *testing.T) {
 		}
 	}
 }
+
+// A job's label is its full task text (local.Job.Label), so it can be far
+// wider than the terminal. The header must wrap to the viewport (issue #568):
+// no row may exceed the width, the body still starts after the blank
+// separator, and the joints cover every row boundary so the shared
+// click/copy coordinate space stays aligned with what's rendered.
+func TestAttachContentLines_LongLabelWrapsHeader(t *testing.T) {
+	old := isTTY
+	isTTY = true
+	t.Cleanup(func() { isTTY = old })
+
+	m := layoutTestModel(t, 60, 30)
+	mgr := local.NewManager(context.Background(), 1)
+	job := spawnJobWithLiveContent(t, mgr, "job", "task body line one\ntask body line two")
+	label := strings.Repeat("survey this repo for the next release: ", 8) // ~304 cols
+	m.startAttach(attachBackground, job.ID, label, job.Live)
+
+	lines, joints := m.attachContentRowsJ()
+	vw := m.vpWidth()
+	if vw < 10 {
+		t.Fatalf("fixture viewport too narrow to test: vw=%d", vw)
+	}
+	for i, l := range lines {
+		if w := ansi.StringWidth(ansi.Strip(l)); w > vw {
+			t.Errorf("row %d is %d cols, wider than vw %d: %q", i, w, vw, ansi.Strip(l))
+		}
+	}
+	blank := -1
+	for i, l := range lines {
+		if ansi.Strip(l) == "" {
+			blank = i
+			break
+		}
+	}
+	if blank < 2 {
+		t.Fatalf("expected the long header to wrap to several rows before the blank separator, blank at row %d (rows=%d)", blank, len(lines))
+	}
+	headerText := strings.Join(lines[:blank], "\n")
+	if !strings.Contains(headerText, "── attached: ") || !strings.Contains(headerText, "Esc to detach") {
+		t.Errorf("wrapped header lost its text: %q", headerText)
+	}
+	if body := strings.Join(lines[blank+1:], "\n"); !strings.Contains(body, "task body line one") {
+		t.Errorf("body missing below the header: %q", lines)
+	}
+	if len(joints) != len(lines)-1 {
+		t.Errorf("joints: got %d, want %d (rows-1)", len(joints), len(lines)-1)
+	}
+}

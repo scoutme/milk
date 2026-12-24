@@ -129,13 +129,25 @@ func (m *model) clearAttachSelection() {
 // note when applicable), a blank separator, then the wrapped body. This is
 // the single coordinate space shared by rendering (syncAttachedContent) and
 // selection (attachSelectionText / handleAttachMouse) so line indices can't
-// drift between what's shown and what a click maps to: line 0 is the
-// "── attached: … ──" header, the body starts after the blank line.
+// drift between what's shown and what a click maps to: line 0 is the first
+// row of the "── attached: … ──" header (which wraps to the viewport when
+// the label is long — a job label is its full task text, issue #568), the
+// body starts after the blank line.
 func (m *model) attachContentRowsJ() ([]string, []string) {
 	vw := m.vpWidth()
 	header := dim(fmt.Sprintf("── attached: %s — Esc to detach ──", m.attached.label))
 	if m.attached.kind == attachWorkflow && m.workflowState != nil && m.workflowState.ParallelExec {
 		header += "\n" + dim("parallel workflow — worker output is not streamed live; per-item start/finish lines appear instead")
+	}
+	// The label is the job's full task text (local.Job.Label) and can be far
+	// wider than the terminal: wrap the header to the viewport exactly like
+	// the body (issue #568), so a long label can't push the task body below
+	// the fold. Keep the unwrapped plain for the joints walk — wrapped
+	// header rows then join as soft wraps, the body's own pattern — while
+	// the parallel-note break stays hard in both.
+	headerPlain := ansi.Strip(expandTabsForWrap(header))
+	if vw > 0 {
+		header = wrapRows(header, vw)
 	}
 	body := m.attached.buf.Snapshot()
 	bodyPlain := ansi.Strip(expandTabsForWrap(body))
@@ -143,10 +155,10 @@ func (m *model) attachContentRowsJ() ([]string, []string) {
 		body = wrapRows(body, vw)
 	}
 	full := header + "\n\n" + body
-	// One gap walk over the combined rows+plain: header hard breaks, the
-	// blank-line seam and the body's soft wraps all come out of the same
-	// derivation (same rule as the transcript's copy joints).
-	joints := rowsJoints(full, ansi.Strip(expandTabsForWrap(header))+"\n\n"+bodyPlain)
+	// One gap walk over the combined rows+plain: the header's soft wraps and
+	// hard breaks, the blank-line seam and the body's soft wraps all come
+	// out of the same derivation (same rule as the transcript's copy joints).
+	joints := rowsJoints(full, headerPlain+"\n\n"+bodyPlain)
 	return strings.Split(full, "\n"), joints
 }
 
