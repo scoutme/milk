@@ -453,6 +453,21 @@ func (m *model) panelOffsetPtr(region panelRegion) *int {
 // pads every row to the inner width. Scrolling, selection, and padding are
 // therefore identical across panels — only content (sidePanelLines) differs
 // per panel.
+// flattenPanelRow collapses every line break and tab in s to a space so a
+// panel element renders as exactly one row. Panel builders pass user-authored
+// text (a background job's full task text, a shell's command, a percept's
+// body) as single elements, and renderSidePanel counts elements — lines[:h]
+// — rather than rendered rows: one embedded newline would grow the panel
+// block past its allotted height, JoinHorizontal would pad the transcript to
+// match, and the view would end one row taller than the terminal, cutting
+// the status bar off the bottom of the screen (it becomes invisible).
+func flattenPanelRow(s string) string {
+	if !strings.ContainsAny(s, "\n\r\t") {
+		return s
+	}
+	return strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s)
+}
+
 func (m *model) renderSidePanel(region panelRegion, h int) string {
 	if !isTTY {
 		return strings.Repeat("\n", h)
@@ -502,7 +517,11 @@ func (m *model) renderSidePanel(region panelRegion, h int) string {
 		// Never let a line outgrow the panel (issue #212): an over-wide row
 		// would push the scrollbar column out of the visible area. Builders
 		// wrap/truncate their own content — this clamp is the guarantee that
-		// the frame holds even if one of them ever doesn't.
+		// the frame holds even if one of them ever doesn't. The same holds
+		// for row count: flatten any embedded line break first, or one
+		// element renders as two rows and the whole panel (and with it the
+		// status bar below) grows past the terminal.
+		line = flattenPanelRow(line)
 		line = ansi.Truncate(line, inner, "…")
 		if lineW := ansi.StringWidth(ansi.Strip(line)); lineW < inner {
 			line += strings.Repeat(" ", inner-lineW)
