@@ -365,10 +365,10 @@ func (m model) handleTaskCmd(arg string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// execTask runs `/task done <id>` and returns the message to show (no trailing newline).
+// execTask runs `/task done <id|title>` and returns the message to show (no trailing newline).
 func execTask(arg string, store *tasks.Store) string {
 	const donePrefix = "done "
-	const usage = " usage: /task done <id>"
+	const usage = " usage: /task done <id|title>"
 	if !strings.HasPrefix(arg, donePrefix) {
 		return milkTag() + usage
 	}
@@ -380,9 +380,51 @@ func execTask(arg string, store *tasks.Store) string {
 		return milkTag() + " task store not available"
 	}
 	if err := store.Complete(id); err != nil {
+		// Ids win; a unique exact title is the fallback, so `/task done` also
+		// accepts the human-readable argument (a static recording cannot type
+		// a per-run random id). Ambiguity resolves to the id error — no guess.
+		if resolved, ok := resolveTaskTitle(store, id); ok {
+			if cerr := store.Complete(resolved); cerr != nil {
+				return fmt.Sprintf("%s task %q: %v", milkTag(), id, cerr)
+			}
+			return fmt.Sprintf("%s task %s marked done", milkTag(), resolved)
+		}
 		return fmt.Sprintf("%s task %q: %v", milkTag(), id, err)
 	}
 	return fmt.Sprintf("%s task %s marked done", milkTag(), id)
+}
+
+// resolveTaskTitle maps a task title onto its id so `/task done` accepts the
+// human-readable argument. The OPEN task wins when a title was recreated after
+// a completion (createLocked hands back the open one on duplicate Creates);
+// two open tasks sharing a title (possible only via a rename) resolves to no
+// match rather than a guess. Globals are included so a promoted task resolves
+// by title too.
+func resolveTaskTitle(store *tasks.Store, title string) (string, bool) {
+	list, err := store.List(tasks.ListOpts{IncludeGlobal: true})
+	if err != nil {
+		return "", false
+	}
+	open, doneID := "", ""
+	for _, t := range list {
+		if t.Title != title {
+			continue
+		}
+		if t.Status == tasks.StatusDone {
+			if doneID == "" {
+				doneID = t.ID
+			}
+			continue
+		}
+		if open != "" {
+			return "", false // two open duplicates — never guess
+		}
+		open = t.ID
+	}
+	if open != "" {
+		return open, true
+	}
+	return doneID, doneID != ""
 }
 
 // handleBgCmd handles /bg — list, start, and stop background agents.

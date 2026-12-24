@@ -9,6 +9,14 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Changed
+
+- **milk: `/task done` accepts a task title** — after the id (which still
+  wins), a unique exact title resolves to its task, so the command can take
+  the human-readable argument a user sees in `/tasks`; an ambiguous open
+  title reports the id error instead of guessing, and a recreated title
+  prefers the open task over the completed one.
+
 ## [1.1.5] "Marquee Soup" — 2026-12-20
 
 Everything merged since `v1.1.4` (2026-12-18).
