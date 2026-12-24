@@ -278,6 +278,12 @@ type queuedPrompt struct {
 
 type interactiveState struct {
 	sess *session.Session
+	// hostNotes queues slash-command results until they can be appended to
+	// session history without racing a running dispatch turn's AddTurns —
+	// the model must see state changes like `/task done`, but the transcript
+	// alone is display-only (hostnotes.go).
+	hostNotesMu sync.Mutex
+	hostNotes   []string
 	// claudeApproved records that the user allowed the implicit Claude CLI for
 	// this session (fallback_core.go).
 	claudeApproved bool
