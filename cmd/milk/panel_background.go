@@ -103,8 +103,12 @@ func renderBackgroundShellLine(s local.ShellInfo, inner int) string {
 }
 
 // fitBackgroundRowLine assembles a badge + truncated label + dim elapsed
-// suffix into exactly inner columns.
+// suffix into exactly inner columns — and always as one rendered row: the
+// label is user-authored (a job's full task text, a shell's command) and can
+// carry line breaks, which would split this element in two and grow the
+// panel past its height (see flattenPanelRow).
 func fitBackgroundRowLine(badge, label, elapsed string, inner int) string {
+	label = flattenPanelRow(label)
 	suffix := fmt.Sprintf(" %s", dim(elapsed))
 	suffixW := utf8.RuneCountInString(elapsed) + 1
 	prefix := fmt.Sprintf("  %s ", badge)
