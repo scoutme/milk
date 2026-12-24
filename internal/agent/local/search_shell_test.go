@@ -258,8 +258,11 @@ func TestBackgroundShell_OwnerFromBoardIdentity(t *testing.T) {
 	if out, _ := runKillBash(other, map[string]any{"shell_id": s.id}); isToolError(out) {
 		t.Fatalf("cross-owner kill_bash failed: %s", out)
 	}
+	// settled, not done: the exit goroutine closes done *before* its
+	// obs.Info("bgshell.exit") — waiting only for done lets that line outlive
+	// the test and race the next test's log capture (CI data race).
 	select {
-	case <-s.done:
+	case <-s.settled:
 	case <-time.After(5 * time.Second):
 		t.Fatal("shell was not stopped")
 	}

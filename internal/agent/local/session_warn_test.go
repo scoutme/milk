@@ -5,18 +5,45 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/scoutme/milk/internal/obs"
 )
 
 // captureMilkLog swaps obs's package logger for a text handler writing into
-// buf and returns a restore func (issue #455: asserting what actually lands
-// on a milk.log line instead of trusting the plumbing).
-func captureMilkLog(buf *bytes.Buffer) func() {
+// a fresh syncBuffer and returns the buffer plus a restore func (issue #455:
+// asserting what actually lands on a milk.log line instead of trusting the
+// plumbing). The buffer is guarded because the obs logger is global: any
+// goroutine still alive from another test — a background shell's exit line
+// fires after its own test's wait returns — can write into this capture
+// while the test reads (CI race: TestBackgroundShell_OwnerFromBoardIdentity's
+// bgshell.exit vs TestLogWarnSess_ExplicitID's String()).
+func captureMilkLog() (*syncBuffer, func()) {
+	buf := &syncBuffer{}
 	prev := obs.Logger()
 	obs.SetLogger(slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	return func() { obs.SetLogger(prev) }
+	return buf, func() { obs.SetLogger(prev) }
+}
+
+// syncBuffer is a bytes.Buffer behind one mutex. slog's handler serializes
+// its own writes, but the test reads via String() from its own goroutine —
+// only a lock shared by both sides covers the pair.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // TestLogWarnCtx_StampsSessionIDFromContext: plain milk.log WARN lines fired
@@ -24,8 +51,7 @@ func captureMilkLog(buf *bytes.Buffer) func() {
 // at TUI/ACP turn entry), while job= attribution keeps working and lines
 // without a session stay clean — never an invented id.
 func TestLogWarnCtx_StampsSessionIDFromContext(t *testing.T) {
-	var buf bytes.Buffer
-	restore := captureMilkLog(&buf)
+	buf, restore := captureMilkLog()
 	t.Cleanup(restore)
 
 	a := &Agent{model: "m", jobID: "job_7"}
@@ -63,8 +89,7 @@ func TestLogWarnCtx_StampsSessionIDFromContext(t *testing.T) {
 // TestLogWarnSess_ExplicitID: the scanSSE path (no ctx in scope) threads the
 // session id through explicitly — same attribution, empty id adds nothing.
 func TestLogWarnSess_ExplicitID(t *testing.T) {
-	var buf bytes.Buffer
-	restore := captureMilkLog(&buf)
+	buf, restore := captureMilkLog()
 	t.Cleanup(restore)
 
 	a := &Agent{model: "m"}
