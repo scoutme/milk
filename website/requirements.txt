@@ -1,2 +1,4 @@
 mkdocs-redirects
-mkdocs-material>=9.5
+# [imaging] pulls pillow + cairosvg: required by the social plugin's share
+# cards (og:image) — dropping the extra silently breaks og-tag generation.
+mkdocs-material[imaging]>=9.5

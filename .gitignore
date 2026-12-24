@@ -60,3 +60,4 @@ demo/.workdirs/
 
 # Evaluation data published under /eval-data/ (scrubbed run outputs, incl. *.out/*.log)
 !docs/eval-data/**
+website/.cache/

@@ -60,6 +60,10 @@ nav:
 
 plugins:
   - search
+  - social:
+      # share cards: emits og:/twitter: meta + renders the og:image per page
+      # (needs the [imaging] extra in requirements.txt — pillow + cairosvg)
+      cards: true
   - redirects:
       redirect_maps:
         # pre-IA-restructure URLs (ADR-0054) — keep old links working
