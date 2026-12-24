@@ -2131,6 +2131,10 @@ func (m model) handleAgentDone(msg agentDoneMsg) (tea.Model, tea.Cmd) {
 	m.activeToolUse = ""
 	m.cancelTurn = nil
 	m.busyHint = ""
+	// The dispatch goroutine has finished its History appends (its
+	// completion message is happens-after them) — safe to land host notes
+	// queued while the turn was busy (hostnotes.go).
+	m.drainHostNotes()
 
 	if m.pendingForceFresh {
 		m.st.lastEscalationContextHash = ""
@@ -5011,6 +5015,10 @@ func (m model) submitInput(input, label string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) dispatchAgent(input string) (tea.Model, tea.Cmd) {
+	// Land host notes queued while the previous turn was busy: this runs
+	// before the turn goroutine starts, so the History append cannot race it
+	// (hostnotes.go).
+	m.drainHostNotes()
 	m.busy = true
 	m.spinnerFrame = 0
 	m.currentTurnChars = 0

@@ -17,6 +17,16 @@ the next release's entry.
   title reports the id error instead of guessing, and a recreated title
   prefers the open task over the completed one.
 
+### Fixed
+
+- **milk: slash-command results now reach the model** — the transcript was
+  display-only, so state changes made through slash commands were invisible
+  to the model: after `/task done` it could narrate the task as still pending
+  while `marked done` sat on screen (found recording the showcase tour).
+  Results are queued on the session state and flushed at race-free points
+  (idle, turn completion, dispatch start), recorded as host-note user turns
+  every agent replays; session-switch commands are excluded.
+
 ## [1.1.5] "Marquee Soup" — 2026-12-20
 
 Everything merged since `v1.1.4` (2026-12-18).

@@ -218,6 +218,11 @@ func (m model) handleSlashInput(cmd, rest string) (tea.Model, tea.Cmd) {
 	if output != "" {
 		m.colorizeForce = true // slash command output may be large — force full re-colorize
 		m.appendTranscript(output + "\n")
+		if hostNoteEligible(cmd) {
+			// The transcript is display-only: record the result so the next
+			// model turn sees it too (hostnotes.go).
+			m.queueHostNote(output)
+		}
 		m.st.notifier.NotifyResponse(context.Background(), "milk", cmd+": "+output)
 	}
 	if dispatch != "" {
@@ -294,7 +299,11 @@ func (m *model) refreshSessionScopedState(oldSessionID string) error {
 
 // handleTasksCmd handles `/tasks` — lists current session + global tasks in the transcript.
 func (m model) handleTasksCmd(arg string) (tea.Model, tea.Cmd) {
-	m.appendTranscript(execTasks(m.taskStore))
+	out := execTasks(m.taskStore)
+	m.appendTranscript(out)
+	// Recorded for the model too: the listing is what the user saw, so a
+	// later turn can't contradict it from stale tool knowledge (hostnotes.go).
+	m.queueHostNote(out)
 	return m, nil
 }
 
@@ -361,7 +370,12 @@ func wireTaskStoreRedraw(p *tea.Program, store *tasks.Store) {
 
 // handleTaskCmd handles `/task done <id>` shortcut.
 func (m model) handleTaskCmd(arg string) (tea.Model, tea.Cmd) {
-	m.appendTranscript(execTask(arg, m.taskStore) + "\n")
+	out := execTask(arg, m.taskStore) + "\n"
+	m.appendTranscript(out)
+	// The critical host note: without it the model's next turn still
+	// believes its create_task result (pending) and narrates the task as
+	// pending despite `marked done` on screen (hostnotes.go).
+	m.queueHostNote(out)
 	return m, nil
 }
 
