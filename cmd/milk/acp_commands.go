@@ -312,15 +312,33 @@ func (as *acpSession) runSlashCommand(t *acpTurn, prompt string) (handled bool, 
 	}
 	for _, c := range acpCommandTable() {
 		if c.name == cmd {
+			var out, dispatch string
 			if c.runTurn != nil {
-				out, dispatch := c.runTurn(t, rest)
-				return true, ansi.Strip(out), dispatch
+				out, dispatch = c.runTurn(t, rest)
+			} else {
+				out, dispatch = c.run(as, rest)
 			}
-			out, dispatch := c.run(as, rest)
-			return true, ansi.Strip(out), dispatch
+			out = ansi.Strip(out)
+			// Record the result for the model too (hostnotes.go): the
+			// client echo alone leaves the next turn narrating stale state
+			// — the pre-#575 TUI bug, mirrored here (issue #576). A command
+			// prompt holds turnMu with no model turn of its own, so the
+			// queue drains before this returns.
+			as.recordSlashNote(cmd, out)
+			return true, out, dispatch
 		}
 	}
 	return true, fmt.Sprintf("%s is only available in the milk TUI. Available over ACP: %s", cmd, acpCommandNames()), ""
+}
+
+// recordSlashNote queues an ACP slash result so the next model turn sees it
+// (hostnotes.go). Deliberately only for commands found in the table: the
+// TUI-only fallback message is client UX, not model context.
+func (as *acpSession) recordSlashNote(cmd, out string) {
+	if out == "" || !hostNoteEligible(cmd) {
+		return
+	}
+	as.st.queueHostNote(out, false)
 }
 
 func acpCommandNames() string {
@@ -359,6 +377,12 @@ func (as *acpSession) runBusySafeCommand(prompt string) (resp acp.PromptResponse
 		as.emitHistoryMessage(histUser, msgID, prompt)
 		out, _ := c.run(as, rest)
 		if out = ansi.Strip(out); out != "" {
+			// Mid-turn: queue only (turnRunning) — this goroutine must not
+			// append to History while the running turn's goroutine owns it.
+			// The running turn's end-drain collects the note (hostnotes.go).
+			if hostNoteEligible(cmd) {
+				as.st.queueHostNote(out, true)
+			}
 			as.notify(acp.AgentMessageChunk(as.liveID("busycmd"), out))
 		}
 		return acp.PromptResponse{MessageID: msgID}, true

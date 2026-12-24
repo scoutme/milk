@@ -22,9 +22,10 @@ import (
 //     finished; its completion message is happens-after its appends),
 //   - at dispatchAgent start (the turn goroutine has not started yet).
 //
-// Recorded turns use RoleUser with Agent "": rendered as `User: [milk] …`
-// on resume, and visible to every agent (session.go's Agent "" match), so
-// primary and escalation both see what the user saw.
+// queue discipline: TUI — idle queue-time, handleAgentDone, dispatchAgent
+// start; ACP — command execution under turnMu (no model turn of its own),
+// busy-safe commands queue-only, runTurn drains at start and end (issue
+// #576).
 
 // hostNoteEligible reports whether a slash command's shared-tail output
 // should be recorded for the model. Session-switch commands are excluded:
@@ -45,17 +46,49 @@ func hostNoteEligible(cmd string) bool {
 	return true
 }
 
-// queueHostNote records a slash-command result for the model: appends to the
-// shared queue, then flushes immediately when no dispatch turn is running.
-// While a turn runs the queue is drained at that turn's completion.
-func (m *model) queueHostNote(text string) {
-	if m.st == nil || text == "" {
+// queueHostNote appends a slash result to the shared queue and drains it
+// immediately unless a turn is running elsewhere (turnRunning). It lives on
+// interactiveState so both hosts share one implementation: the TUI wraps it
+// with its m.busy flag, ACP with its own turn state (acp_commands.go /
+// acp_session.go — issue #576).
+func (st *interactiveState) queueHostNote(text string, turnRunning bool) {
+	if st == nil || text == "" {
 		return
 	}
-	m.st.hostNotesMu.Lock()
-	m.st.hostNotes = append(m.st.hostNotes, text)
-	m.st.hostNotesMu.Unlock()
-	m.flushHostNotesIfIdle()
+	st.hostNotesMu.Lock()
+	st.hostNotes = append(st.hostNotes, text)
+	st.hostNotesMu.Unlock()
+	if !turnRunning {
+		st.drainHostNotes()
+	}
+}
+
+// drainHostNotes moves every queued note into session history as a user turn
+// and persists the session. Callers must guarantee no turn is appending to
+// History concurrently (see the queue discipline above).
+func (st *interactiveState) drainHostNotes() {
+	if st == nil || st.sess == nil {
+		return
+	}
+	st.hostNotesMu.Lock()
+	notes := st.hostNotes
+	st.hostNotes = nil
+	st.hostNotesMu.Unlock()
+	if len(notes) == 0 {
+		return
+	}
+	for _, n := range notes {
+		st.sess.AddTurn(session.Turn{Role: session.RoleUser, Content: n})
+	}
+	_ = session.Save(st.sess)
+}
+
+// queueHostNote is the TUI wrapper: m.busy is this host's turn-running flag.
+func (m *model) queueHostNote(text string) {
+	if m.st == nil {
+		return
+	}
+	m.st.queueHostNote(text, m.busy)
 }
 
 // flushHostNotesIfIdle drains the queue only when no turn is running —
@@ -68,22 +101,8 @@ func (m *model) flushHostNotesIfIdle() {
 	m.drainHostNotes()
 }
 
-// drainHostNotes moves every queued note into session history as a user turn
-// and persists the session. Callers must guarantee no dispatch turn is
+// drainHostNotes is the TUI wrapper; callers guarantee no dispatch turn is
 // appending concurrently (see the queue discipline above).
 func (m *model) drainHostNotes() {
-	if m.st == nil || m.st.sess == nil {
-		return
-	}
-	m.st.hostNotesMu.Lock()
-	notes := m.st.hostNotes
-	m.st.hostNotes = nil
-	m.st.hostNotesMu.Unlock()
-	if len(notes) == 0 {
-		return
-	}
-	for _, n := range notes {
-		m.st.sess.AddTurn(session.Turn{Role: session.RoleUser, Content: n})
-	}
-	_ = session.Save(m.st.sess)
+	m.st.drainHostNotes()
 }

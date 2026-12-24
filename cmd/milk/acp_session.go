@@ -696,6 +696,11 @@ func (as *acpSession) prompt(ctx context.Context, req acp.PromptRequest) (acp.Pr
 // its image blocks ride the turn as attachments.
 func (as *acpSession) runTurn(ctx context.Context, prompt string, media *acpPromptMedia) (acp.PromptResponse, error) {
 
+	// Host notes left queued by a busy-safe command whose turn ended between
+	// its queue and that turn's drain — flush before this turn appends
+	// anything (hostnotes.go, issue #576).
+	as.st.drainHostNotes()
+
 	msgID := as.liveID("msg")
 	// Accept-echo of the user's message under the exact ID this turn's
 	// PromptResponse returns (the schema's messageId identity rule). milk's
@@ -732,6 +737,10 @@ func (as *acpSession) runTurn(ctx context.Context, prompt string, media *acpProm
 		as.turnCtx = nil
 		as.mu.Unlock()
 		cancel()
+		// End-drain: this goroutine has finished appending to History, so
+		// busy-safe notes queued mid-turn are safe to record now
+		// (hostnotes.go, issue #576).
+		as.st.drainHostNotes()
 	}()
 
 	// replied tracks whether the client got any message text this turn, so a

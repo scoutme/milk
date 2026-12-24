@@ -26,6 +26,12 @@ the next release's entry.
   Results are queued on the session state and flushed at race-free points
   (idle, turn completion, dispatch start), recorded as host-note user turns
   every agent replays; session-switch commands are excluded.
+- **milk: ACP slash-command results reach the model too** — the editor host
+  echoed command output to the client but never recorded it, so an
+  ACP-driven `/task done` left the next turn narrating stale state (issue
+  #576); ACP now shares the same host-note queue: command results drain
+  while idle, busy-safe results wait for the running turn's end-drain, and
+  `runTurn` flushes at start and end.
 
 ## [1.1.5] "Marquee Soup" — 2026-12-20
 
