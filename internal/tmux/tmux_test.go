@@ -89,6 +89,20 @@ func TestSendKeysStripsTrailingNewline(t *testing.T) {
 	}
 }
 
+// TestSendKeys_TextStartingWithDash pins the "--" option terminator: without
+// it tmux parses a dash-leading string as its own flags ("invalid flag -") and
+// the text never reaches the pane — hit while typing the showcase report's
+// markdown list ("- this root's working tree vs HEAD").
+func TestSendKeys_TextStartingWithDash(t *testing.T) {
+	name := newTestSession(t)
+	if err := SendKeys(name, "- leading dash item"); err != nil {
+		t.Fatalf("SendKeys: %v", err)
+	}
+	if err := PollPaneContains(context.Background(), name, "- leading dash item", 25*time.Millisecond); err != nil {
+		t.Fatalf("PollPaneContains: %v", err)
+	}
+}
+
 func TestSendKeyAndSendBackspace(t *testing.T) {
 	name := newTestSession(t)
 	// Type something, then send Backspace once and confirm the deletion.

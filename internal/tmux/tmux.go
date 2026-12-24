@@ -41,10 +41,13 @@ func KillSession(name string) error {
 // TUIs like Claude Code and milk require an explicit Enter key event (sent
 // separately via SendEnter) to submit, so a trailing "\n" here just leaves
 // the prompt sitting unsubmitted and the adapter hangs waiting for a response
-// that never starts.
+// that never starts. "--" ends option parsing: without it tmux parses a
+// dash-leading string (markdown lists, negative flags) as its own flags —
+// "invalid flag -" — and the text never arrives (hit while typing the
+// showcase's root-comparison report list).
 func SendKeys(session, text string) error {
 	text = strings.TrimRight(text, "\n")
-	return exec.Command("tmux", "send-keys", "-t", session, "-l", text).Run()
+	return exec.Command("tmux", "send-keys", "-t", session, "-l", "--", text).Run()
 }
 
 // SendEnter submits whatever the target textarea holds.
