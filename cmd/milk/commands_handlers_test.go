@@ -1024,4 +1024,60 @@ func TestHandleTasksCmd(t *testing.T) {
 	if !strings.Contains(cmdOut(t, up, "/task done missing"), "task \"no-such-task\"") {
 		t.Error("/task done for an unknown id must report the error")
 	}
+
+	// /task done accepts a unique exact title — ids win, but a human-readable
+	// argument must work too (a static showcase recording cannot type the
+	// per-run random id the extract beat would capture).
+	titleTask, err := store.Create("title-resolvable task", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _ = m.handleSlashInput(cmdTask, "done title-resolvable task")
+	out = cmdOut(t, up, "/task done by title")
+	if !strings.Contains(out, "marked done") {
+		t.Errorf("/task done by title = %q, want the completion notice", out)
+	}
+	listed, _ := store.List(tasks.ListOpts{})
+	for _, tk := range listed {
+		if tk.ID == titleTask.ID && tk.Status != "done" {
+			t.Errorf("title resolution left status %q, want done", tk.Status)
+		}
+	}
+
+	// An ambiguous title is never guessed: Create dedups open titles, so two
+	// OPEN tasks can only share one via a rename — resolve to the id error.
+	if _, err := store.Create("rename target A", nil); err != nil {
+		t.Fatal(err)
+	}
+	b, err := store.Create("rename target B", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(b.ID, tasks.StatusPending, "rename target A"); err != nil {
+		t.Fatal(err)
+	}
+	up, _ = m.handleSlashInput(cmdTask, "done rename target A")
+	if !strings.Contains(cmdOut(t, up, "/task done ambiguous"), "task \"rename target A\"") {
+		t.Error("/task done with an ambiguous title must report the id error, not guess")
+	}
+
+	// Prefer the OPEN task when a title cycles done → recreated: createLocked
+	// skips done duplicates, so resolution must land on the fresh open id.
+	cyc, err := store.Create("cycled task", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Complete(cyc.ID); err != nil {
+		t.Fatal(err)
+	}
+	cyc2, err := store.Create("cycled task", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cyc2.ID == cyc.ID {
+		t.Fatal("create after completion must hand back a fresh open task")
+	}
+	if rid, ok := resolveTaskTitle(store, "cycled task"); !ok || rid != cyc2.ID {
+		t.Errorf("resolveTaskTitle(cycled) = %q,%v want open id %q", rid, ok, cyc2.ID)
+	}
 }
