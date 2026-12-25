@@ -55,7 +55,7 @@ fish_add_path ~/.local/bin
 Pin a release by setting `MILK_VERSION`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/scoutme/milk/main/install.sh | MILK_VERSION=v0.7.3 sh
+curl -fsSL https://raw.githubusercontent.com/scoutme/milk/main/install.sh | MILK_VERSION=v1.1.5 sh
 ```
 
 #### From source
@@ -89,6 +89,8 @@ milk --version
 pip install milkai
 ```
 
+The same official release binary, shipped as one wheel per release platform — `milk` lands on your `PATH` and nothing is downloaded at install time. Works on Linux, macOS and Windows; the channel is built and checksum-verified from the [`packaging/`](packaging/) tree.
+
 #### Via npm
 
 ```sh
@@ -97,15 +99,13 @@ npm install -g milkai
 
 The same official release binary, downloaded and checksum-verified on install by the package's postinstall, then exposed as `milk` on your `PATH`.
 
-The same official release binary, shipped as one wheel per release platform — `milk` lands on your `PATH` and nothing is downloaded at install time. Works on Linux, macOS and Windows; the channel is built and checksum-verified from the [`packaging/`](packaging/) tree.
-
 ### Windows and WSL2
 
-milk's primary agent runs shell tools through `sh`, `find`, and `grep`. `cmd.exe` and PowerShell cannot provide those tools, so **WSL2 is the supported full setup**. A native Windows amd64 build is available, but the built-in bash tool does not work there; the TUI, HTTP/Bedrock providers, and Claude CLI escalation do.
+milk's primary agent runs shell tools through `sh`, `find`, and `grep`. On native Windows the `bash` tool resolves a real bash (Git Bash, or `sh`) first — models write POSIX — and falls back to PowerShell, announcing the fallback in the tool result; Git powers the project tree and changeset. **Native Windows is supported; WSL2 remains an option** for full POSIX tool parity and GPU inference. Both paths below work.
 
 WSL2 requires virtualization enabled in BIOS/UEFI. `wsl --install` is available on Windows 10 version 2004 or newer and on Windows 11.
 
-#### Recommended: install inside WSL2
+#### Inside WSL2 (full POSIX parity)
 
 In an **Administrator PowerShell**:
 
@@ -137,7 +137,7 @@ milk
 
 To persist the `PATH` change, add the same `export` line to `~/.bashrc` or `~/.zshrc`; for fish use `fish_add_path ~/.local/bin`.
 
-#### Native Windows (optional, limited)
+#### Native Windows
 
 In **PowerShell**:
 
@@ -153,10 +153,10 @@ milk --version
 
 Native builds are currently amd64 only.
 
-Because the built-in bash tool needs a POSIX shell, launch `milk` from Git Bash or use WSL2 for full tool support. To pin a native install:
+The bash tool picks up Git Bash (or any `sh`) automatically and falls back to PowerShell otherwise — the result says which shell ran; use WSL2 if you need full POSIX tool parity. To pin a native install:
 
 ```powershell
-$env:MILK_VERSION = "v0.7.3"
+$env:MILK_VERSION = "v1.1.5"
 irm https://raw.githubusercontent.com/scoutme/milk/main/install.ps1 | iex
 ```
 
@@ -233,16 +233,16 @@ Both roles accept any backend. The only routing constraint is that the escalatio
 
 | `provider` value | Backend |
 | --- | --- |
-| `claude-cli` | Claude Code CLI, run as a `claude` subprocess |
 | `local`, `""`, or omitted | Any OpenAI-compatible server: llama.cpp, Ollama, LM Studio, vLLM, Azure OpenAI |
 | `bedrock` | AWS Bedrock Converse API with SigV4 signing |
 | `aider-cli` | aider CLI |
 | `subprocess` | Generic NDJSON subprocess (the smolagents adapter is bundled) |
+| `claude-cli` | Claude Code CLI, run as a `claude` subprocess |
 | any other value | Bearer-token HTTP: OpenRouter, Groq, Together.ai, GitHub Models, and similar |
 
 `claude-cli` requires the `claude` binary on `PATH`; `aider-cli` requires the `aider-chat` Python package; `subprocess` requires `smolagents[litellm]`.
 
-A built-in `"claude"` entry using `claude-cli` is always available and is the default escalation agent. See [Providers & configuration](docs/guides/providers.md) for configuration examples and Windows/WSL2 notes.
+A built-in `"claude"` entry using `claude-cli` is always available and is the default escalation agent — a zero-config convenience (it kicks in when `claude` is on `PATH`), not a recommendation; any `agents` entry can serve either role. See [Providers & configuration](docs/guides/providers.md) for configuration examples and Windows/WSL2 notes.
 
 ## How it works
 

@@ -1,8 +1,9 @@
 # Community
 
-A place for people building, experimenting with and evolving AI coding
-harnesses and agentic development workflows. milk is where we started, not the
-boundary: you don't need to use it to take part.
+A place for people using milk and shaping agentic development workflows
+around it. Most of the conversation is about using it day to day — setup,
+workflows, agents, integrations — and experimenting with harnesses is
+welcome too: milk is where we started, not the boundary.
 
 ## Where to talk
 
