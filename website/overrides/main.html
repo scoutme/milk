@@ -6,24 +6,16 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@800;900&display=swap" rel="stylesheet">
 <style>
-  /* Every page here is a single flat entry (no nested nav sections), so the
-     primary sidebar just duplicates the top nav tabs with a mostly-empty
-     column below them. Hide it — .md-content is a flex child and reclaims
-     the freed space automatically. Also hide the mobile drawer toggle,
-     which would otherwise open an equally-redundant off-canvas copy. */
-  .md-sidebar--primary,
-  label.md-header__button[for="__drawer"] {
-    /*display: none;*/
-  }
+  /* (An earlier global sidebar-hiding rule lived here; the docs IA is no
+     longer flat, and the sidebar is genuinely useful since the restructure.)
 
   {% if page is defined and page.url == 'adr/' %}
   /* Decisions page (adr/): exclude the sidebars there. The section has a
      single nav page, so the primary column is a one-item duplicate of the
      Decisions tab, and the page carries no headings, so the TOC column is
-     empty. The drawer toggle goes with the primary sidebar (same pairing
-     as the global rule above) so mobile can't open a hidden drawer — the
-     top tabs remain the navigation on that page. ADR detail pages keep
-     their sidebars. */
+     empty. The drawer toggle goes with the primary sidebar so mobile can't
+     open a hidden drawer — the top tabs remain the navigation on that page.
+     ADR detail pages keep their sidebars. */
   .md-sidebar--primary,
   .md-sidebar--secondary,
   label.md-header__button[for="__drawer"] {

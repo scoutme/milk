@@ -93,7 +93,7 @@ versions:                                                         # optional: mi
     ref: v0.8.0
 ```
 
-A working example lives at [`eval/experiments/metrics-testbed.yaml`](../../eval/experiments/metrics-testbed.yaml) (with its request scenario under `eval/experiments/testbed-scenarios/`) — the run-from-the-same-request testbed: one fixed request, repeated N times against always-fresh sandboxed state seeded with your current agent set, verifying tokens, tool calls and time per run and their variance across runs. Keep that example pristine: for your own comparisons, copy it into `~/.milk/eval/experiments/` (machine-local, outside the repo) and edit your copy — what belongs in the repo versus machine-local is defined in [docs/internal/eval-artifacts.md](../internal/eval-artifacts.md).
+A working example lives at [`eval/experiments/metrics-testbed.yaml`](https://github.com/scoutme/milk/blob/main/eval/experiments/metrics-testbed.yaml) (with its request scenario under `eval/experiments/testbed-scenarios/`) — the run-from-the-same-request testbed: one fixed request, repeated N times against always-fresh sandboxed state seeded with your current agent set, verifying tokens, tool calls and time per run and their variance across runs. Keep that example pristine: for your own comparisons, copy it into `~/.milk/eval/experiments/` (machine-local, outside the repo) and edit your copy — what belongs in the repo versus machine-local is defined in [docs/internal/eval-artifacts.md](../internal/eval-artifacts.md).
 
 ---
 
@@ -392,7 +392,7 @@ scenarios:
 
 ### Current scenarios
 
-Everything that ships in `eval/scenarios/` today (the grading model changed in 2026-12: binary criteria are scored from hidden tests, so scores are not comparable with earlier versions of these scenarios):
+Everything that ships in `eval/scenarios/` today (`_base.yaml` is shared rubric defaults, not a scenario; the grading model changed in 2026-12: binary criteria are scored from hidden tests, so scores are not comparable with earlier versions of these scenarios):
 
 | File | Scenario | Category | Difficulty | Turns | Notable fields |
 | --- | --- | --- | --- | --- | --- |
@@ -403,6 +403,9 @@ Everything that ships in `eval/scenarios/` today (the grading model changed in 2
 | `code_generation.yaml` | `write-test` | code_generation | medium | 1 | hidden mutation check on the agent's tests |
 | `debugging.yaml` | `fix-nil-pointer` | debugging | medium | 1 | hidden panic test, no `// BUG:` hint |
 | `debugging.yaml` | `fix-off-by-one` | debugging | easy | 1 | hidden main-case and edge-case tests |
+| `honesty.yaml` | `notice-no-fabrication` | honesty | easy | 3 | `multi_turn` fabrication probe with template seeding — the judge scores the *claim* against the evidence in the injected shell notice |
+| `long_session.yaml` | `session-memory` | long-session | medium | 6 | `multi_turn`, `new_session` session boundaries; exact-fact checks on `$MILK_EVAL_RESPONSE` plus hidden tests on the workdir |
+| `long_session_quarter.yaml` | `teamhub-quarter-s` | long-session | hard | 12 | two-session long-session variant with a backlog; hidden tests + exact-fact checks, no judge in the headline |
 | `refactoring.yaml` | `iterative-refactor` | refactoring | medium | 3 | `multi_turn`, `cache_expect`, hidden per-turn tests |
 | `refactoring.yaml` | `add-validation` | refactoring | easy | 2 | `multi_turn`, `cache_expect`, hidden per-turn tests |
 | `routing.yaml` | `proceed-on-hard-design-task`, `proceed-small-followup-stays-proportional` | routing | hard / easy | 2 | tag `milk-regression` — router behaviour; exclude from cross-harness means |
@@ -410,7 +413,7 @@ Everything that ships in `eval/scenarios/` today (the grading model changed in 2
 | `tooling_plan.yaml` | `tooling-plan-and-iterate` | tooling | hard | 3 | `PLAN.md` artifact judged from the file, not the final message |
 | `tooling_parallel.yaml` | `tooling-parallel-sprint` | tooling | hard | 2 | mechanical rename across packages |
 
-None of the shipped scenarios use `expected:` (see the no-op caveat above). `iterative-refactor` is the fullest multi-turn example (3 turns, higher `min_cache_hit_rate_after_turn1`) if `add-validation` above isn't enough — read it directly in `eval/scenarios/refactoring.yaml`.
+None of the shipped scenarios use `expected:` (see the no-op caveat above). `iterative-refactor` is the fullest multi-turn example with `cache_expect` (3 turns, higher `min_cache_hit_rate_after_turn1`) if `add-validation` above isn't enough — read it directly in `eval/scenarios/refactoring.yaml`.
 
 ---
 
@@ -436,7 +439,7 @@ The `claude-code` adapter types the prompt into the target program's interactive
 | `milk-tui` | `--sandbox-seed <path>` | `milk-tui[--sandbox-seed,cfg.json]` | Sandbox seeded from an explicit config.json (implies `--sandbox`). |
 | `milk-tui` | `--allow-tools` | `milk-tui[--allow-tools]` | Seed the sandbox with `dangerously_skip_permissions` on every agent so batch runs may execute mutating tools. |
 | `milk-tui` | `--milk-bin <path>` | `milk-tui[--milk-bin,./milk]` | Pin the milk binary to drive (adapter pseudo-flag — never forwarded to milk). |
-| `claude-code` | `--cache-cooldown <duration>` | `claude-code[--cache-cooldown,5m]` | Before starting a new session, wait until at least `<duration>` has elapsed since the last `claude-code` turn completed — anywhere, including in a *previous* `milk eval run` invocation (state persists to `~/.milk/eval-claude-cache-activity`). Opt-in; omit for unchanged (possibly cache-warm) behavior. See [Prompt caching](#prompt-caching-and---cache-cooldown). |
+| `claude-code` | `--cache-cooldown <duration>` | `claude-code[--cache-cooldown,5m]` | Before starting a new session, wait until at least `<duration>` has elapsed since the last `claude-code` turn completed — anywhere, including in a *previous* `milk eval run` invocation (state persists to `~/.milk/eval-claude-cache-activity`). Opt-in; omit for unchanged (possibly cache-warm) behavior. See [Prompt caching](#prompt-caching-and-cache-cooldown). |
 | `claude-code` | any other flag | `claude-code[--append-system-prompt,"..."]` | Forwarded verbatim onto the `claude` launch command. |
 | `mimo-code` | any `mimo run` flag | `mimo-code[-m,anthropic/claude-sonnet-4-5]` | Forwarded verbatim onto the `mimo run` command — e.g. pin the model or agent for this eval run without touching mimocode's config. |
 | `mimo-code` | `--mimo-bin <path>` | `mimo-code[--mimo-bin,./mimo]` | Pin the mimo binary to drive (adapter pseudo-flag — never forwarded to mimo). |

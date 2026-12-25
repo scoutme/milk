@@ -2,7 +2,7 @@
 
 milk supports multiple agent backends. Use `/agent add` in the TUI to register them, `/agent list` to see what's configured, and `/agent switch <name> as primary|escalation` to assign roles. Each backend is a named entry under `agents` in `~/.milk/config.json`; the active primary agent is set by `agent`, the escalation agent by `escalation_agent`.
 
-**There is no preferred or default backend for either role.** Every backend — inference-server (local/cloud HTTP, Bedrock), subprocess (aider-cli, smolagents), and `claude-cli` alike — can serve as primary or escalation. Claude Code CLI being listed first below is a zero-config-built-in convenience, not an endorsement over any other option; likewise local inference is one option for the primary role among several, not a requirement. The only constraint milk expects you to honor yourself: **the escalation agent should be smarter (and typically pricier) than the primary agent; the primary agent should be cheaper than the escalation agent.**
+**There is no preferred or default backend for either role.** Every backend — inference-server (local/cloud HTTP, Bedrock), subprocess (aider-cli, smolagents), and `claude-cli` alike — can serve as primary or escalation. `claude-cli` ships a zero-config built-in entry as a convenience (see [Subprocess backends](#subprocess-backends)), not an endorsement over any other option; likewise local inference is one option for the primary role among several, not a requirement. The only constraint milk expects you to honor yourself: **the escalation agent should be smarter (and typically pricier) than the primary agent; the primary agent should be cheaper than the escalation agent.**
 
 `claude-cli` as primary is a special case worth calling out: it works, but it's not a smart pattern for the everyday fast path — every "primary" turn spawns a full Claude Code subprocess, and self-escalation (the `escalate()` tool call a primary agent can use on its own) isn't available to it, since that tool is built into the local agent's tool loop specifically; only explicit `/escalate` works. Where it's genuinely useful: bootstrapping milk with only Claude Code available (e.g. letting it configure other agents for you via `/agent add`), or deliberately running Claude Code in both roles pointed at different backends/models.
 
@@ -14,7 +14,7 @@ The agent handling the fast path — most turns, most tool calls. Configurable v
 
 ## Escalation agent
 
-The agent handling turns the primary agent hands off — set via `escalation_agent` in the config root, switch at runtime with `/agent switch <name> as escalation`. Can be Claude Code CLI (`provider: "claude-cli"`), or any inference-server backend using the same protocols as the primary agent, with a role-aware system prompt (no `escalate` tool; it knows it's the escalation target). See [docs/guides/workflows.md](workflows.md) for how a turn gets routed here and what happens across the handoff.
+The agent handling turns the primary agent hands off — set via `escalation_agent` in the config root, switch at runtime with `/agent switch <name> as escalation`. Can be any `agents` entry — inference-server (local/cloud HTTP, Bedrock), subprocess (aider-cli, smolagents), or `claude-cli` — with a role-aware system prompt (no `escalate` tool; it knows it's the escalation target). See [docs/guides/workflows.md](workflows.md) for how a turn gets routed here and what happens across the handoff.
 
 ### Same backend, two tiers — the routing principle in practice
 
@@ -41,49 +41,18 @@ A common, valid pattern: one provider, two agent entries at different model weig
 
 All backends milk supports can serve as primary or escalation (see the principle above); cross-cutting config that applies *regardless* of which backend you pick — context window, prompt tiering, custom prompts, wire-format overrides, dynamic tokens — lives in [Cross-cutting agent configuration](#cross-cutting-agent-configuration) below, not repeated per backend.
 
-### Claude Code CLI
+### Choose your backend
 
-**Provider**: `claude-cli` — runs the `claude` binary as a subprocess, not via HTTP.
+| `provider` value | What it runs | Needs installed | Notes |
+|---|---|---|---|
+| `local`, `""`, or omitted | Any OpenAI-compatible server: llama.cpp, Ollama, LM Studio, vLLM | a local server | works fully offline |
+| any other value | Bearer-token HTTP: OpenRouter, Groq, Together.ai, GitHub Models, Azure OpenAI, and similar | an API key | cloud or self-hosted endpoint |
+| `bedrock` | AWS Bedrock Converse API with SigV4 signing | AWS credentials | native Bedrock path incl. prompt-caching hooks |
+| `aider-cli` | the aider CLI as a child process | `aider-chat` (pip) | see [aider](#aider) |
+| `subprocess` | any NDJSON subprocess (smolagents adapter bundled) | `smolagents[litellm]` | see [smolagents](#smolagents-huggingface) |
+| `claude-cli` | Claude Code CLI as a child process | `claude` binary | zero-config built-in entry |
 
-```json
-{ "name": "claude", "provider": "claude-cli", "bin": "claude" }
-```
-
-A built-in entry named `"claude"` with `provider: "claude-cli"` is always available even if not listed explicitly in `agents`, and is the default `escalation_agent` (a default of convenience — see the principle above). With several `claude-cli` entries (e.g. one per backend via `settings.env`), `escalation_agent` picks which one runs; leaving it unset runs `"claude"` — your own entry of that name if you define one, otherwise the built-in.
-
-| Field | Default | Description |
-|---|---|---|
-| `bin` | `"claude"` | Path to the `claude` binary |
-| `dangerously_skip_permissions` | `false` | Auto-approve all tool uses without prompting |
-| `allowed_tools` | — | Tools pre-approved; passed as `--allowedTools` |
-| `add_dirs` | — | Extra directories; passed as `--add-dir` |
-| `settings` | — | JSON object passed via `--settings` (same schema as Claude's `settings.local.json`, e.g. `{"env": {...}}`) |
-
-#### Claude CLI against a non-Anthropic backend
-
-`claude-cli` isn't tied to Anthropic's hosted API — the `claude` binary reads its backend from environment variables, which `settings.env` can override per agent entry. This example points Claude Code at an entirely different, OpenAI-key-style provider that happens to speak the Anthropic wire format:
-
-```json
-{
-  "name": "claude-alt-backend",
-  "provider": "claude-cli",
-  "settings": {
-    "env": {
-      "ANTHROPIC_BASE_URL": "https://your-provider.example.com/anthropic",
-      "ANTHROPIC_AUTH_TOKEN": "sk-...",
-      "ANTHROPIC_MODEL": "your-model[1m]",
-      "ANTHROPIC_DEFAULT_SONNET_MODEL": "your-model[1m]",
-      "ANTHROPIC_DEFAULT_OPUS_MODEL": "your-model[1m]",
-      "ANTHROPIC_DEFAULT_HAIKU_MODEL": "your-model[1m]",
-      "CLAUDE_CODE_USE_BEDROCK": "0"
-    }
-  }
-}
-```
-
-Claude CLI can also be a **tool-agent** — called inline during another agent's tool loop — see [docs/guides/tooling.md — claude-cli as a tool-agent](tooling.md#claude-cli-as-a-tool-agent).
-
----
+Every row can be `agent` or `escalation_agent`; the per-backend sections below are field references, the role sections above explain how they get used.
 
 ### Local llama.cpp / Ollama / LM Studio
 
@@ -244,13 +213,13 @@ Expected: a `tool_calls` array with `"name": "bash"`. If the call appears inside
 
 #### Windows and WSL2
 
-milk's Go core is cross-platform (config paths use `os.UserHomeDir()`, TUI uses bubbletea, no PTY or Unix-only syscalls), and the primary-agent `bash` tool resolves its shell per platform: on Windows it picks a real bash (`Git Bash`, or `sh`) first — models write POSIX — and falls back to `powershell -NoProfile -Command`, announcing the fallback in the tool result so the model knows POSIX syntax like `&&` may not parse (the Microsoft Store WSL launcher stub is never selected). **Native Windows is supported; WSL2 remains an option** for Claude Code interop and GPU inference.
+milk's Go core is cross-platform (config paths use `os.UserHomeDir()`, TUI uses bubbletea, no PTY or Unix-only syscalls), and the primary-agent `bash` tool resolves its shell per platform: on Windows it picks a real bash (`Git Bash`, or `sh`) first — models write POSIX — and falls back to `powershell -NoProfile -Command`, announcing the fallback in the tool result so the model knows POSIX syntax like `&&` may not parse (the Microsoft Store WSL launcher stub is never selected). **Native Windows is supported; WSL2 remains an option** for full POSIX tool parity, GPU inference, and Windows-side tool interop (e.g. a `claude` binary installed on Windows).
 
 1. **Install WSL2** (PowerShell, Admin): `wsl --install` — installs Ubuntu, reboot when prompted. See the [Microsoft WSL2 guide](https://learn.microsoft.com/en-us/windows/wsl/install) for other distros.
-2. **Install Claude Code on Windows** — download the [Windows installer](https://claude.ai/code); `claude.exe` becomes available via WSL2 interop (`claude --version` from inside WSL2). If not found, add the install directory to `$PATH`: `export PATH="$PATH:/mnt/c/Users/<YourUser>/AppData/Local/Programs/claude"`.
-3. **Install Go inside WSL2**: `sudo apt update && sudo apt install -y golang-go git` (or the [official installer](https://go.dev/doc/install) for a newer version).
-4. **Install milk** inside WSL2 with the standard Linux steps: `curl -fsSL https://raw.githubusercontent.com/scoutme/milk/main/install.sh | sh`.
-5. **GPU inference (optional)** — NVIDIA drivers on Windows surface inside WSL2 via `/dev/dxg`, no separate Linux driver needed. The [reference llama.cpp setup](#reference-setup-nvidia-gpu-ubuntuwsl2-llamacpp-from-source) works as-is.
+2. **Install Go inside WSL2**: `sudo apt update && sudo apt install -y golang-go git` (or the [official installer](https://go.dev/doc/install) for a newer version).
+3. **Install milk** inside WSL2 with the standard Linux steps: `curl -fsSL https://raw.githubusercontent.com/scoutme/milk/main/install.sh | sh`.
+4. **GPU inference (optional)** — NVIDIA drivers on Windows surface inside WSL2 via `/dev/dxg`, no separate Linux driver needed. The [reference llama.cpp setup](#reference-setup-nvidia-gpu-ubuntuwsl2-llamacpp-from-source) works as-is.
+5. **Claude Code (optional)** — only if you want Claude Code as an agent: download the [Windows installer](https://claude.ai/code); `claude.exe` becomes available via WSL2 interop (`claude --version` from inside WSL2). If not found, add the install directory to `$PATH`: `export PATH="$PATH:/mnt/c/Users/<YourUser>/AppData/Local/Programs/claude"`.
 
 **What works on native Windows** (`go build ./cmd/milk/`, no WSL2):
 
@@ -259,7 +228,7 @@ milk's Go core is cross-platform (config paths use `os.UserHomeDir()`, TUI uses 
 | Config load / session storage | Works |
 | TUI (transcript, input, status bar) | Works — bubbletea + Windows Terminal VT support |
 | Cloud providers (Bedrock, OpenRouter, Groq) | Works — HTTP/HTTPS only |
-| Claude escalation via CLI subprocess | Works if `claude.exe` is on PATH |
+| Escalation via a subprocess backend (`claude-cli`, `aider-cli`) | Works if the binary is on PATH |
 | Primary agent `bash` tool | Works — Git Bash/`sh` when present, PowerShell fallback otherwise (the result says which) |
 | `scripts/llama-serve.sh` | **Broken** — no PowerShell equivalent |
 | Installer | Works via `install.ps1` (`install.sh` needs a POSIX shell) |
@@ -273,65 +242,6 @@ milk's Go core is cross-platform (config paths use `os.UserHomeDir()`, TUI uses 
 **VRAM OOM / server crash during inference**: reduce `LLAMA_CTX_SIZE`/`LLAMA_GPU_LAYERS` in `~/.milk/llama.env`, or use `--cache-type-k`/`--cache-type-v q8_0` (see the tuning examples above).
 
 **Tool call appears as raw text in `content`**: `--jinja` missing.
-
----
-
-### AWS Bedrock
-
-**Auth**: AWS SigV4. milk uses the native Bedrock Converse API — no OpenAI-compat layer.
-
-#### Step 1 — IAM permissions
-
-```json
-{ "Version": "2012-10-17", "Statement": [{ "Effect": "Allow",
-    "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
-    "Resource": "arn:aws:bedrock:*::foundation-model/*" }] }
-```
-
-If using inference profiles, add the profile ARN to `Resource` or use `"*"`.
-
-#### Step 2 — Configure credentials
-
-Resolved in order: explicit `aws_key_id`/`aws_secret`/`aws_token` fields → env vars `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_SESSION_TOKEN`/`AWS_REGION`. For temporary (STS-assumed) credentials, set `aws_auth_refresh: true` at the config root — milk refreshes automatically before each Claude turn and before local Bedrock calls at startup.
-
-`aws_refresh_cmd` (per agent entry) wires a `credential_process`-compatible command directly into the SigV4 transport: on a 403, milk runs it, swaps credentials atomically, and retries once — no restart needed.
-
-#### Step 3 — Add the backend entry
-
-```json
-{ "name": "haiku", "url": "https://bedrock-runtime.eu-central-1.amazonaws.com",
-  "model": "anthropic.claude-3-haiku-20240307-v1:0", "provider": "bedrock", "aws_region": "eu-central-1" }
-```
-
-Cross-region inference profiles use the profile ARN as `model`:
-
-```json
-{ "name": "haiku-profile", "url": "https://bedrock-runtime.eu-central-1.amazonaws.com",
-  "model": "arn:aws:bedrock:eu-central-1:123456789012:application-inference-profile/abc123",
-  "provider": "bedrock", "aws_region": "eu-central-1" }
-```
-
-Verify: `milk --new --primary "say hi in one word"`.
-
-#### Prompt caching (`prompt_caching`) — ⚠️ experimental, not live-tested
-
-> This was implemented and unit-tested against AWS's documented Converse API contract, but has **not** been exercised against a real Bedrock endpoint — no Bedrock agent was available during development. The request-side gating (never sends `cachePoint` unless you opt in) is verified; live behavior on a real account/model/region is not. Contrast with local-agent implicit caching for OpenAI-compatible providers (e.g. Xiaomi MiMo), which *has* been live-verified and needs no config flag.
-
-Set `"prompt_caching": true` on a `provider: "bedrock"` entry to enable explicit `cachePoint` breakpoints on the Converse API request. Off by default and must be opted in explicitly — sending `cachePoint` to a model/region that doesn't support it is a hard API error, not a graceful no-op. Uses up to 3 of Bedrock's 4 allowed breakpoints:
-
-- One right after the stable system-prompt prefix — anchored there specifically (not at the end of the `system` array) so it caches independently of any per-turn percepts/current-need orientation that follow it; those change often and would otherwise invalidate the whole system block on every change.
-- Two more as a rolling "double buffer" over the last two conversation messages, so a retry/edit that drops the newest message still leaves the next-to-last marker as a fallback anchor instead of forcing a full recompute.
-
-Cache-hit stats appear in the same `cache:NN%` display used elsewhere.
-
-#### Troubleshooting
-
-| Error | Cause | Fix |
-|---|---|---|
-| `403 Credential should be scoped to a valid region` | `aws_region` unset, `AWS_REGION` absent | Add `"aws_region"` |
-| `403 Credential should be scoped to correct service` | Wrong `aws_service` | Remove it or set `"bedrock"` |
-| `UnknownOperationException` | Wrong URL/ARN format | Verify `bedrock-runtime.<region>.amazonaws.com`, no path suffix |
-| `404` on model | Model not enabled in account | Bedrock console → Model access |
 
 ---
 
@@ -403,7 +313,70 @@ If a deployment exposes the endpoint directly without `/v1`, add `"chat_path": "
 
 ---
 
-### aider
+### AWS Bedrock
+
+**Auth**: AWS SigV4. milk uses the native Bedrock Converse API — no OpenAI-compat layer.
+
+#### Step 1 — IAM permissions
+
+```json
+{ "Version": "2012-10-17", "Statement": [{ "Effect": "Allow",
+    "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+    "Resource": "arn:aws:bedrock:*::foundation-model/*" }] }
+```
+
+If using inference profiles, add the profile ARN to `Resource` or use `"*"`.
+
+#### Step 2 — Configure credentials
+
+Resolved in order: explicit `aws_key_id`/`aws_secret`/`aws_token` fields → env vars `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_SESSION_TOKEN`/`AWS_REGION`. For temporary (STS-assumed) credentials, set `aws_auth_refresh: true` at the config root — milk refreshes automatically before each Claude turn and before local Bedrock calls at startup.
+
+`aws_refresh_cmd` (per agent entry) wires a `credential_process`-compatible command directly into the SigV4 transport: on a 403, milk runs it, swaps credentials atomically, and retries once — no restart needed.
+
+#### Step 3 — Add the backend entry
+
+```json
+{ "name": "haiku", "url": "https://bedrock-runtime.eu-central-1.amazonaws.com",
+  "model": "anthropic.claude-3-haiku-20240307-v1:0", "provider": "bedrock", "aws_region": "eu-central-1" }
+```
+
+Cross-region inference profiles use the profile ARN as `model`:
+
+```json
+{ "name": "haiku-profile", "url": "https://bedrock-runtime.eu-central-1.amazonaws.com",
+  "model": "arn:aws:bedrock:eu-central-1:123456789012:application-inference-profile/abc123",
+  "provider": "bedrock", "aws_region": "eu-central-1" }
+```
+
+Verify: `milk --new --primary "say hi in one word"`.
+
+#### Prompt caching (`prompt_caching`) — ⚠️ experimental, not live-tested
+
+> This was implemented and unit-tested against AWS's documented Converse API contract, but has **not** been exercised against a real Bedrock endpoint — no Bedrock agent was available during development. The request-side gating (never sends `cachePoint` unless you opt in) is verified; live behavior on a real account/model/region is not. Contrast with local-agent implicit caching for OpenAI-compatible providers (e.g. Xiaomi MiMo), which *has* been live-verified and needs no config flag.
+
+Set `"prompt_caching": true` on a `provider: "bedrock"` entry to enable explicit `cachePoint` breakpoints on the Converse API request. Off by default and must be opted in explicitly — sending `cachePoint` to a model/region that doesn't support it is a hard API error, not a graceful no-op. Uses up to 3 of Bedrock's 4 allowed breakpoints:
+
+- One right after the stable system-prompt prefix — anchored there specifically (not at the end of the `system` array) so it caches independently of any per-turn percepts/current-need orientation that follow it; those change often and would otherwise invalidate the whole system block on every change.
+- Two more as a rolling "double buffer" over the last two conversation messages, so a retry/edit that drops the newest message still leaves the next-to-last marker as a fallback anchor instead of forcing a full recompute.
+
+Cache-hit stats appear in the same `cache:NN%` display used elsewhere.
+
+#### Troubleshooting
+
+| Error | Cause | Fix |
+|---|---|---|
+| `403 Credential should be scoped to a valid region` | `aws_region` unset, `AWS_REGION` absent | Add `"aws_region"` |
+| `403 Credential should be scoped to correct service` | Wrong `aws_service` | Remove it or set `"bedrock"` |
+| `UnknownOperationException` | Wrong URL/ARN format | Verify `bedrock-runtime.<region>.amazonaws.com`, no path suffix |
+| `404` on model | Model not enabled in account | Bedrock console → Model access |
+
+---
+
+### Subprocess backends
+
+The last three backends run a third-party CLI as a child process rather than speaking HTTP — aider, smolagents, and Claude Code CLI. `claude-cli` additionally ships a zero-config built-in entry named `"claude"` (see below): a convenience for getting started, not a preference over the others.
+
+#### aider
 
 **Provider**: `aider-cli` — invokes the `aider` binary directly, no adapter script.
 
@@ -418,7 +391,7 @@ If a deployment exposes the endpoint directly without `/v1`, add `"chat_path": "
 Or a cloud provider:
 
 ```json
-{ "name": "aider", "provider": "aider-cli", "model": "claude-opus-4-5", "api_key": "sk-ant-..." }
+{ "name": "aider", "provider": "aider-cli", "model": "openai/gpt-4o", "api_key": "sk-..." }
 ```
 
 Set as escalation agent: `{ "escalation_agent": "aider" }`.
@@ -438,7 +411,7 @@ Verify: `milk --new --escalate "list the Go files in this directory"`.
 
 ---
 
-### smolagents (HuggingFace)
+#### smolagents (HuggingFace)
 
 **Provider**: `subprocess` — runs the bundled `milk-smolagent` adapter (auto-deployed to `~/.milk/scripts/milk-smolagent` on first use, no manual install), which wraps HuggingFace smolagents and translates its stream to milk's NDJSON protocol.
 
@@ -468,6 +441,50 @@ Set as escalation agent: `{ "escalation_agent": "smolagent" }`.
 | `extra_args` | array | — | Raw CLI args forwarded verbatim |
 
 Verify: `milk --new --escalate "say hello"`.
+
+---
+
+#### Claude Code CLI
+
+**Provider**: `claude-cli` — runs the `claude` binary as a subprocess, not via HTTP.
+
+```json
+{ "name": "claude", "provider": "claude-cli", "bin": "claude" }
+```
+
+A built-in entry named `"claude"` with `provider: "claude-cli"` is always available even if not listed explicitly in `agents`, and is the default `escalation_agent` (a default of convenience — see the principle above). With several `claude-cli` entries (e.g. one per backend via `settings.env`), `escalation_agent` picks which one runs; leaving it unset runs `"claude"` — your own entry of that name if you define one, otherwise the built-in.
+
+| Field | Default | Description |
+|---|---|---|
+| `bin` | `"claude"` | Path to the `claude` binary |
+| `dangerously_skip_permissions` | `false` | Auto-approve all tool uses without prompting |
+| `allowed_tools` | — | Tools pre-approved; passed as `--allowedTools` |
+| `add_dirs` | — | Extra directories; passed as `--add-dir` |
+| `settings` | — | JSON object passed via `--settings` (same schema as Claude's `settings.local.json`, e.g. `{"env": {...}}`) |
+
+##### Claude CLI against a non-Anthropic backend
+
+`claude-cli` isn't tied to Anthropic's hosted API — the `claude` binary reads its backend from environment variables, which `settings.env` can override per agent entry. This example points Claude Code at an entirely different, OpenAI-key-style provider that happens to speak the Anthropic wire format:
+
+```json
+{
+  "name": "claude-alt-backend",
+  "provider": "claude-cli",
+  "settings": {
+    "env": {
+      "ANTHROPIC_BASE_URL": "https://your-provider.example.com/anthropic",
+      "ANTHROPIC_AUTH_TOKEN": "sk-...",
+      "ANTHROPIC_MODEL": "your-model[1m]",
+      "ANTHROPIC_DEFAULT_SONNET_MODEL": "your-model[1m]",
+      "ANTHROPIC_DEFAULT_OPUS_MODEL": "your-model[1m]",
+      "ANTHROPIC_DEFAULT_HAIKU_MODEL": "your-model[1m]",
+      "CLAUDE_CODE_USE_BEDROCK": "0"
+    }
+  }
+}
+```
+
+Claude CLI can also be a **tool-agent** — called inline during another agent's tool loop — see [docs/guides/tooling.md — claude-cli as a tool-agent](tooling.md#claude-cli-as-a-tool-agent).
 
 ---
 
@@ -623,7 +640,7 @@ The replay costs one prompt evaluation — at cached-discount rates far less tha
   "cache_warming": "auto" }
 ```
 
-**On Bedrock** (`provider: "bedrock"`) warming needs [`prompt_caching`](#prompt-caching-prompt_caching--️-experimental-not-live-tested) as well: Bedrock caches only up to explicit `cachePoint` blocks, so without them there is nothing to keep warm and the replay is skipped (config validation warns). With both on, the replay is a non-streaming Converse call with `maxTokens: 1`, built from the same messages, tools and `cachePoint` placement as the real turn — so it reads, and refreshes, exactly the prefix the next turn will read. Bedrock's prompt cache on Claude models has a provider-stated 5-minute TTL (reported in the usage response) that each read resets, which the 4-minute cadence lands inside. When the settled history ends on the assistant's answer, a one-character user message is appended *after* the last `cachePoint` (Converse would otherwise treat the trailing assistant turn as a prefill). The chain stops early, with a warning, if a replay reports no cache read and no cache write (the prefix is below the model's minimum cacheable size, or caching is unsupported for that model/region) or is stopped by a content filter/guardrail. The `cache warm replay sent` log carries `cached_tokens`, `cache_write_tokens` and `stop_reason`.
+**On Bedrock** (`provider: "bedrock"`) warming needs [`prompt_caching`](#prompt-caching-prompt_caching-experimental-not-live-tested) as well: Bedrock caches only up to explicit `cachePoint` blocks, so without them there is nothing to keep warm and the replay is skipped (config validation warns). With both on, the replay is a non-streaming Converse call with `maxTokens: 1`, built from the same messages, tools and `cachePoint` placement as the real turn — so it reads, and refreshes, exactly the prefix the next turn will read. Bedrock's prompt cache on Claude models has a provider-stated 5-minute TTL (reported in the usage response) that each read resets, which the 4-minute cadence lands inside. When the settled history ends on the assistant's answer, a one-character user message is appended *after* the last `cachePoint` (Converse would otherwise treat the trailing assistant turn as a prefill). The chain stops early, with a warning, if a replay reports no cache read and no cache write (the prefix is below the model's minimum cacheable size, or caching is unsupported for that model/region) or is stopped by a content filter/guardrail. The `cache warm replay sent` log carries `cached_tokens`, `cache_write_tokens` and `stop_reason`.
 
 ```json
 { "name": "haiku", "provider": "bedrock", "model": "…",
@@ -746,7 +763,7 @@ Scope: local agents (OpenAI-compatible, Bedrock native, Responses API) only — 
 
 ### Project instructions (`disable_project_instructions`)
 
-milk loads the target repo's own `AGENTS.md` into the primary/local agent's system prompt, the same way Claude Code loads `CLAUDE.md` and OpenCode loads `AGENTS.md` — repo-specific conventions the model wouldn't otherwise know. Searches upward from the working directory to the repo root (first `AGENTS.md` found wins); falls back to `CLAUDE.md` when no `AGENTS.md` exists, since a local model has no other path to it (the escalation agent's own Claude CLI subprocess already loads `CLAUDE.md` natively, so milk only injects `AGENTS.md` on that path, never `CLAUDE.md`, to avoid sending it twice). Content is cached by file mtime and capped at 12,000 chars.
+milk loads the target repo's own `AGENTS.md` into the primary/local agent's system prompt, the same way Claude Code loads `CLAUDE.md` and OpenCode loads `AGENTS.md` — repo-specific conventions the model wouldn't otherwise know. Searches upward from the working directory to the repo root (first `AGENTS.md` found wins); falls back to `CLAUDE.md` when no `AGENTS.md` exists, since a local model has no other path to it (a `claude-cli` escalation agent loads `CLAUDE.md` natively, so milk only injects `AGENTS.md` on that path, never `CLAUDE.md`, to avoid sending it twice). Content is cached by file mtime and capped at 12,000 chars.
 
 On by default. Set `"disable_project_instructions": true` on an agent entry to turn it off — e.g. a repo's instructions file is irrelevant or wrong for that particular agent.
 
@@ -905,7 +922,7 @@ Common to all inference-server providers (everything except `claude-cli`):
 | `tls_skip_verify` | bool | Disable TLS cert verification (dev/self-signed only) |
 | `tls_ca_cert` | string | Path to PEM CA cert for private endpoints |
 | `aws_region`, `aws_key_id`, `aws_secret`, `aws_token`, `aws_service`, `aws_refresh_cmd` | — | Bedrock-only, see [AWS Bedrock](#aws-bedrock) |
-| `prompt_caching` | bool | Bedrock-only, experimental — see [Prompt caching](#prompt-caching-prompt_caching--️-experimental-not-live-tested) |
+| `prompt_caching` | bool | Bedrock-only, experimental — see [Prompt caching](#prompt-caching-prompt_caching-experimental-not-live-tested) |
 | `context_window_tokens` | int | See [Context window declaration](#context-window-declaration-context_window_tokens) |
 | `system_prompt_tier` | string | See [System prompt verbosity](#system-prompt-verbosity-system_prompt_tier) |
 | `tool_description_tier` | string | `"lean"` (default), `"compact"`, `"full"` — see [Tool description diet](#tool-description-diet-tool_description_tier) |
@@ -945,7 +962,7 @@ Common to all inference-server providers (everything except `claude-cli`):
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `agent` | string | first non-cli entry | Name of the active primary backend |
-| `escalation_agent` | string | `"claude"` | Name of the escalation backend |
+| `escalation_agent` | string | `"claude"` | Name of the escalation backend — the default resolves to the built-in `claude-cli` convenience entry; any `agents` name works |
 | `aws_auth_refresh` | bool | `false` | Run the Claude Code credential-process command before each Bedrock call |
 | `sticky_escalation` | bool | `true` | See [docs/guides/workflows.md — Sticky and auto-sticky escalation](workflows.md#sticky-and-auto-sticky-escalation) |
 | `copy_on_select` | bool | `false` | Copy a mouse selection to the clipboard on button release instead of requiring right-click / Ctrl+C |

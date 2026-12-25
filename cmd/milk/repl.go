@@ -2725,7 +2725,7 @@ func (m *model) welcomeScreen() string {
 			dim("type a message and press Enter to start"),
 			"",
 			dim("routing: "+primaryName+" ↔ "+escName+"  ·  /escalate to pin  ·  /primary to unpin"),
-			dim("/need — set current goal  ·  F1-F6 — memory/tasks/background/workflow/project/git  ·  /think view — reasoning stream"),
+			dim("F1-F6 — memory/tasks/background/workflow/project/git  ·  /think view — reasoning stream"),
 			dim("/config — view config  ·  /config init — reconfigure  ·  /config open — edit in $EDITOR"),
 			dim("--new — fresh session  ·  --resume — resume last session  ·  /help for all commands"),
 		)
