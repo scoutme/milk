@@ -19,6 +19,21 @@ the next release's entry.
 
 ### Fixed
 
+- **install.ps1: ARM64 Windows no longer downloads a nonexistent binary** —
+  Windows-on-ARM now gets the amd64 build (which runs under x64 emulation)
+  with a notice, instead of failing on a `milk-windows-arm64.exe` that is
+  never published; the closing "cmd.exe / PowerShell are not supported" text
+  replaced by the real story (Git Bash/`sh` first, PowerShell fallback,
+  WSL2 for full POSIX parity). Version-pin examples refreshed (issue #580).
+- **init wizard: the escalation step no longer reads as a Claude Code
+  prerequisite** — the question is "Hand hard tasks to a stronger agent?"
+  with Claude Code named as what the wizard wires when available; any other
+  backend can serve afterwards via `/agent add` / `/agent switch` (issue #582).
+- **contextreduce: one default for `protected_tools`** — `DefaultPolicy()`
+  listed `ask_user` while the config normalizer and ADR-0058 say
+  `["bash","read_file"]`; the fallback now matches (issue #581). No behavior
+  change: the normalizer already supplied the effective list.
+
 - **docs & site: native Windows install documented, Claude Code un-centered**
   — the docs told Windows users "run this inside WSL2" (getting-started) and
   even claimed the bash tool "does not work" natively (README), while
