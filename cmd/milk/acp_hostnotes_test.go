@@ -94,3 +94,27 @@ func TestACPHostNoteDrainsWhenIdle(t *testing.T) {
 		t.Fatalf("idle note not drained: %d host notes", n)
 	}
 }
+
+// The queue's defensive guards are no-ops, never panics: a nil state (the
+// TUI wrapper pre-checks, but the state method guards itself), an empty note,
+// and a state whose session is not bound yet — where a queued note waits
+// instead of being lost, and flushes once a session arrives.
+func TestACPHostNoteQueueGuards(t *testing.T) {
+	var nilState *interactiveState
+	nilState.queueHostNote("[milk] x", false)
+	nilState.drainHostNotes()
+
+	unbound := &interactiveState{}
+	unbound.queueHostNote("", false)         // empty: dropped, never queued
+	unbound.queueHostNote("[milk] x", false) // queued; nothing to drain into yet
+	unbound.drainHostNotes()
+	if unbound.sess != nil {
+		t.Fatal("nil-sess drain bound a session")
+	}
+
+	unbound.sess = &session.Session{}
+	unbound.drainHostNotes()
+	if n := hostNoteCount(unbound.sess); n != 1 {
+		t.Fatalf("queued note lost across the unbound window: %d host notes", n)
+	}
+}
