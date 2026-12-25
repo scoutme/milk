@@ -1,7 +1,7 @@
 # Stability policy
 
 What milk guarantees across versions, and what may change. The living record
-of *changes* is the [changelog](../../CHANGELOG.md); this document is the
+of *changes* is the [changelog](https://github.com/scoutme/milk/blob/main/CHANGELOG.md); this document is the
 contract a release may not break without a major version bump.
 
 ## Stable within a major version (additive only)

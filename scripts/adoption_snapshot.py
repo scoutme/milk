@@ -53,6 +53,11 @@ def platform_of(asset_name):
     return name
 
 
+def semver_key(tag):
+    """Numeric release ordering — a lexicographic sort puts v0.10.x before v0.5.x."""
+    return tuple(int(x) for x in tag.lstrip("v").split("-")[0].split(".") if x.isdigit())
+
+
 def collect():
     snap = {"repo": REPO, "package": NPM_PKG}
 
@@ -69,7 +74,7 @@ def collect():
         rel[r["tag_name"]] = {"released": r.get("published_at", "")[:10],
                               "binary_downloads": binary_total,
                               "by_platform": dict(sorted(by_platform.items()))}
-    snap["github_releases"] = dict(sorted(rel.items()))
+    snap["github_releases"] = dict(sorted(rel.items(), key=lambda kv: semver_key(kv[0])))
 
     repo = fetch(f"https://api.github.com/repos/{REPO}")
     snap["github_repo"] = {"stars": repo.get("stargazers_count", 0),
@@ -121,7 +126,7 @@ def page(snap):
              "| release | total | linux-amd64 | linux-arm64 | darwin-amd64 | darwin-arm64 | windows-amd64 |",
              "|---|---:|---:|---:|---:|---:|---:|",
              ]
-    for tag, r in reversed(list(snap["github_releases"].items())):
+    for tag, r in sorted(snap["github_releases"].items(), key=lambda kv: semver_key(kv[0]), reverse=True):
         bp = r["by_platform"]
         g = lambda p: bp.get(p, 0)
         lines.append(f"| {tag} | {r['binary_downloads']} | {g('linux-amd64')} | "

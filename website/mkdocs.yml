@@ -56,7 +56,10 @@ nav:
       - Evaluation (milk eval): reference/eval.md
       - ACP integration: reference/acp-integration.md
       - Specification & CLI reference: reference/spec.md
+      - Stability policy: reference/stability.md
   - Decisions: adr/README.md
+  - Community: community.md
+  - Adoption: adoption/index.md
 
 plugins:
   - search
@@ -85,8 +88,13 @@ exclude_docs: |
 
 # Articles are published but kept out of the nav: they are reached from links
 # (the README, announcements, docs/articles/index.md), not browsed as docs.
+# ADR detail pages are likewise linked from adr/README.md and cross-references,
+# not listed in the nav (only the Decisions index is). Keeping them declared
+# here keeps the build's not-in-nav warnings meaningful: a page warned about
+# is a page genuinely missing from the nav.
 not_in_nav: |
   articles/
+  adr/0*.md
 
 markdown_extensions:
   - admonition
