@@ -91,16 +91,6 @@ func (m *model) queueHostNote(text string) {
 	m.st.queueHostNote(text, m.busy)
 }
 
-// flushHostNotesIfIdle drains the queue only when no turn is running —
-// History must not be written from the UI goroutine while the dispatch
-// goroutine is appending.
-func (m *model) flushHostNotesIfIdle() {
-	if m.busy {
-		return
-	}
-	m.drainHostNotes()
-}
-
 // drainHostNotes is the TUI wrapper; callers guarantee no dispatch turn is
 // appending concurrently (see the queue discipline above).
 func (m *model) drainHostNotes() {
