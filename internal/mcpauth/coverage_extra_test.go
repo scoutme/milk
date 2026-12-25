@@ -303,3 +303,34 @@ func TestOpenURL(t *testing.T) {
 		t.Errorf("OpenURL: %v", err)
 	}
 }
+
+// TestWaitForCallback_ShutdownFallsBackToClose covers the deferred shutdown
+// sequence: a client that sends partial request headers and then stalls keeps
+// its connection in header-read (StateActive), which is exactly what
+// Shutdown's 2s grace waits on — the grace expires, Shutdown returns an error,
+// and the forced Close fallback runs. Every other test here exits through the
+// graceful path; this is the branch codecov flagged as missing lines on #566.
+func TestWaitForCallback_ShutdownFallsBackToClose(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		c, derr := net.Dial("tcp", ln.Addr().String())
+		if derr != nil {
+			return
+		}
+		defer c.Close()
+		// Request line + partial headers, never terminated: the server is
+		// actively reading, never idle, so Shutdown cannot finish early.
+		_, _ = c.Write([]byte("GET /callback?code=x HTTP/1.1\r\nHost: 127.0.0.1\r\n"))
+		time.Sleep(3 * time.Second) // outlive Shutdown's 2s grace
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// Short callback timeout: waitForCallback returns on time.After and its
+	// defer runs Shutdown → (grace expires) → Close.
+	if _, err := waitForCallback(ctx, ln, "s1", 300*time.Millisecond); err == nil {
+		t.Fatal("timeout path must return an error")
+	}
+}
