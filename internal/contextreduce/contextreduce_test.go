@@ -15,7 +15,10 @@ func TestDefaultPolicy(t *testing.T) {
 		ToolCompactThresholdPct: 65,
 		ToolPruneThresholdPct:   75,
 		InstructionsTrimChars:   4000,
-		ProtectedTools:          []string{"bash", "read_file", "ask_user"},
+		// Contract (issue #581): this list must match the config normalizer's
+		// default (internal/config AgentContextReduction) and ADR-0058 —
+		// one source of truth for what survives tools_prune.
+		ProtectedTools: []string{"bash", "read_file"},
 	}
 	if !reflect.DeepEqual(p, want) {
 		t.Errorf("DefaultPolicy() = %+v, want %+v", p, want)

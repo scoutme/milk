@@ -2,7 +2,7 @@
 # Usage: irm https://raw.githubusercontent.com/scoutme/milk/main/install.ps1 | iex
 #
 # Environment variables:
-#   $env:MILK_VERSION - Release tag to install, e.g. v0.2.0 (default: latest)
+#   $env:MILK_VERSION - Release tag to install, e.g. v1.1.5 (default: latest)
 
 $ErrorActionPreference = 'Stop'
 
@@ -24,14 +24,19 @@ if (-not $Version) {
     } catch { }
 }
 if (-not $Version) {
-    throw "No published releases found. Set `$env:MILK_VERSION to a specific tag (e.g. v0.1.0), or build from source via WSL2: curl -fsSL https://raw.githubusercontent.com/$Repo/main/install-from-source.sh | sh"
+    throw "No published releases found. Set `$env:MILK_VERSION to a specific tag (e.g. v1.1.5), or build from source via WSL2: curl -fsSL https://raw.githubusercontent.com/$Repo/main/install-from-source.sh | sh"
 }
 
 # ── detect arch ───────────────────────────────────────────────────────────────
 
 $Arch = switch ($env:PROCESSOR_ARCHITECTURE) {
     'AMD64' { 'amd64' }
-    'ARM64' { 'arm64' }
+    'ARM64' {
+        # No native arm64 build is published yet (README: amd64 only) — the
+        # amd64 binary runs fine under Windows x64 emulation.
+        "No native arm64 build is published — installing the amd64 build (runs under Windows x64 emulation)." | Write-Warn
+        'amd64'
+    }
     default { throw "Unsupported architecture: $env:PROCESSOR_ARCHITECTURE" }
 }
 
@@ -93,8 +98,8 @@ Write-Host "  milk              # interactive mode"
 Write-Host "  milk 'your prompt' # single-shot mode"
 Write-Host "  milk --help       # all options"
 Write-Host ""
-Write-Host "Requirements: milk's local agent uses Unix shell tools (sh, find, grep)."
-Write-Host "Run milk from Git Bash or WSL2 — cmd.exe / PowerShell are not supported."
+Write-Host "Shell tools: milk's bash tool resolves Git Bash or sh first, with a PowerShell"
+Write-Host "fallback (announced in the tool result). WSL2 is recommended for full POSIX parity."
 Write-Host ""
 Write-Host "Config file: $env:USERPROFILE\.milk\config.json (created on first run)"
 Write-Host ""

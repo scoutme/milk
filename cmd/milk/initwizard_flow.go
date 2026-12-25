@@ -463,10 +463,12 @@ func initWizardPrompt(st *initWizardState) string {
 	case initStepEscalation:
 		yn, note := "[Y/n]", ""
 		if initWizardEscalationDefault() == "n" {
-			yn, note = "[y/N]", "\n"+dim("  the claude CLI was not found on your PATH — install and sign in to Claude Code first, or answer n")
+			yn, note = "[y/N]", "\n"+dim("  the claude CLI was not found on your PATH — answer y if you use Claude Code\n  (install it first), or answer n and wire any other backend later: /agent add")
 		}
-		return milkTag() + " " + lbl + bold("When a task is too hard for the primary, hand it to Claude Code?") + "\n" +
-			dim("         This is the \"escalation\": a stronger AI milk switches to for the hard prompts.") + note + "\n" +
+		return milkTag() + " " + lbl + bold("Hand hard tasks to a stronger agent?") + "\n" +
+			dim("         This is the \"escalation\": a stronger AI milk switches to for the hard prompts.\n"+
+				"         The wizard wires Claude Code when the claude CLI is available; any other\n"+
+				"         backend can serve afterwards (/agent add, /agent switch <name> as escalation).") + note + "\n" +
 			milkTag() + " use Claude Code as escalation agent? " + dim(yn) + ": "
 	case initStepImport:
 		var b strings.Builder

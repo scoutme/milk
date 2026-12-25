@@ -62,6 +62,9 @@ const trimMarker = "\n... (truncated) ...\n"
 const compactDescCap = 120
 
 // DefaultPolicy returns the enabled policy with the documented defaults.
+// ProtectedTools matches the config normalizer's default
+// (internal/config AgentContextReduction: ["bash","read_file"]) and
+// ADR-0058 — one source of truth for what survives tools_prune.
 func DefaultPolicy() Policy {
 	return Policy{
 		Enabled:                 true,
@@ -69,7 +72,7 @@ func DefaultPolicy() Policy {
 		ToolCompactThresholdPct: defaultToolCompactThresholdPct,
 		ToolPruneThresholdPct:   defaultToolPruneThresholdPct,
 		InstructionsTrimChars:   defaultInstructionsTrimChars,
-		ProtectedTools:          []string{"bash", "read_file", "ask_user"},
+		ProtectedTools:          []string{"bash", "read_file"},
 	}
 }
 
