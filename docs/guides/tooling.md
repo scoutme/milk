@@ -42,6 +42,8 @@ The primary agent (HTTP or Bedrock backends) has these tools available with no c
 | `wait_background_agent(job_id, timeout_secs?)` | job ID + optional wait bound (default 60s, max 600s) | the job's result once finished; a "still running" note at the timeout (never an error) — blocks the turn, so use only when genuinely dependent on the answer |
 | `send_background_agent(job_id, message)` | job ID + follow-up input | ok — the input reaches a *running* job as an extra user message at its next step ("fix the green ball" without respawning); finished jobs cannot receive input |
 
+Wire-level schema deferral (`tool_search`, default `auto` since issue #480) may add a `tool_search(query, limit?)` tool and replace rarely used schemas with stubs — see [providers.md — Deferred tools](providers.md#deferred-tools-tool_search).
+
 Self-escalation (`escalate(reason)`) is covered in [docs/guides/workflows.md](workflows.md#routing). Memory tools (`record_memory`, `get_memory`, `list_memory`, `forget_memory`) and task tools (`create_task`, `update_task`, `list_tasks`, `complete_task`) are covered in [docs/guides/operations.md — Memory tools](operations.md#memory-tools). The memory tools are registered wherever milk's own tool loop runs — live turns, workflow roles, agent-as-tool peers, and background subagent forks (the last two scoped to their invoker's memory visibility) — and honor `limits.included_tools`/`limits.excluded_tools` like the rest of the built-in set.
 
 ### `spawn_background_agent` — forking yourself for background research
@@ -68,7 +70,7 @@ The agent's one way to ask a clarifying question instead of proceeding on a gues
 - ACP typed-chat floor (clients without form dialogs, issue #266): the next `session/prompt` is consumed as the answer — never routed to a model — even mid-turn (it is taken before the turn lock, so answering can't deadlock against the turn that asked). A `cancel`/`quit`/`abort` word withdraws the question unanswered; a recognized `/command` withdraws it and runs instead; synthetic follow-up prompts are never answers.
 - An unanswered question comes back as guidance ("proceed on your own best judgment; don't ask again"), never as an error — the model continues instead of retrying the call.
 - In non-interactive embedders (single-prompt mode, tool agents with no host ask) the tool fails with a clear "not available" error, exactly like `open_file`.
-- `ask_user` is in the default `protected_tools` set (ADR-0058) — a question survives context pressure like `bash` and `read_file`.
+- The default `protected_tools` set is `["bash", "read_file"]` (ADR-0058) — `ask_user` is **not** in it: under context pressure (≥75%) it is pruned unless already observed in use.
 
 ---
 
