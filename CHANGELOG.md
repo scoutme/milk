@@ -19,6 +19,27 @@ the next release's entry.
 
 ### Fixed
 
+- **docs & site: native Windows install documented, Claude Code un-centered**
+  — the docs told Windows users "run this inside WSL2" (getting-started) and
+  even claimed the bash tool "does not work" natively (README), while
+  `install.ps1`, win_amd64 release assets and wheels all shipped; the site's
+  home page had no Windows path at all. The native PowerShell install is now
+  documented everywhere, README matches the Git Bash/PowerShell fallback
+  reality, and Claude Code is framed as one backend among several: providers
+  orders backends neutrally (inference-server first, claude-cli in the
+  subprocess group) with a choose-your-backend table, spec.md demotes its
+  Claude-only section, and the setup narrative states the quick path works
+  with no Claude installed. Also fixed: `/need` slash-command documentation
+  (the command never existed — goals are set via the model's `<milk:need:>`
+  tag), `/task done` documented as `<id|title>`, host notes documented,
+  `protected_tools` default corrected to `["bash","read_file"]`, spec.md's
+  flag/command tables completed, dead in-page anchors and cross-file links
+  repaired, and stability/community/adoption added to the site nav.
+- **milk: the welcome tips no longer advertise a nonexistent `/need` slash
+  command** (the goal is the model's `<milk:need:>` tag; the stale tip was the
+  only code remnant of the removed command).
+- **adoption page: releases sorted by version number** — the lexicographic
+  sort placed v0.10.x after v0.5.x.
 - **milk: slash-command results now reach the model** — the transcript was
   display-only, so state changes made through slash commands were invisible
   to the model: after `/task done` it could narrate the task as still pending

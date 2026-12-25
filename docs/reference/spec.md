@@ -46,7 +46,7 @@ Routing mechanics, session states, and the native `/workflow` engine are covered
 
 ---
 
-## Project layout
+## Project layout (abridged)
 
 ```
 cmd/milk/
@@ -91,6 +91,14 @@ internal/
   obs/              OpenTelemetry file exporters (~/.milk/otel/)
   claudesettings/   ~/.claude/settings.json reader (allowed tools, directories, AWS refresh command)
   oversight/        remote oversight interface (Telegram notifier)
+  transport/acp/    ACP v2 wire protocol (JSON-RPC types, session/update kinds); streamjson/ — NDJSON event streams
+  contextreduce/    context-reduction ladder: tool/percept pruning when the prompt crowds the context window
+  plugin/           plugin system: marketplaces, installs, plugin agents/commands/skills/MCP shims
+  theme/            theme data: builtin themes, palette/ANSI derivation
+  tasks/            task store backing /tasks and /task done
+  events/           host-agnostic Host interface (notifications, permission prompts, structured input)
+  loop/             loop detection: doom-loop gate + n-gram repetition monitor
+  updater/          self-update: release checks, download + binary replacement
   tags/             milk tag constants (<milk:need:>, <milk:percept:>, <milk:escalate:>)
 ```
 
@@ -108,7 +116,9 @@ Any agent can be exposed as a callable tool to any other agent (Agent-as-Tool) �
 
 ---
 
-## Claude CLI escalation mechanics
+## Backend-specific escalation notes
+
+### Claude CLI escalation mechanics
 
 Implementation detail for the `claude-cli` provider specifically — see [docs/guides/providers.md — Claude Code CLI](../guides/providers.md#claude-code-cli) for configuration, and [docs/guides/workflows.md — Context handoff](../guides/workflows.md#context-handoff) for the cross-provider handoff format.
 
@@ -133,7 +143,7 @@ Implementation detail for the `claude-cli` provider specifically — see [docs/g
   Claude Code replays the system prompt recorded on the session's first request (`--system-prompt-snapshot`, default on), so a system-prompt file on resume only takes effect if that turn compacts — milk passes the full static block for exactly that case. Context that is new for the turn (dynamic summary, re-injected instructions) travels in a `<milk-context>` block prepended to the prompt, omitted when there is nothing new or it is identical to the previous resumed turn's block (`claude.WithTurnContext`, `cliRunner.Execute`).
 - `session_id` is extracted from the first NDJSON message and persisted to the milk session file.
 
-### Permission prompt flow
+#### Permission prompt flow
 
 milk passes `--permission-prompt-tool stdio` on every invocation. When Claude wants to use a tool that isn't pre-approved, it emits a `control_request` NDJSON event and pauses; milk intercepts it and, in TUI mode, routes a blocking prompt through the bubbletea message queue (ADR-0015):
 
@@ -146,7 +156,7 @@ The prompt shows the tool name, key arguments, and — for `workingDir` blocks �
 
 `dangerously_skip_permissions` bypasses this flow entirely (auto-approve all); `/skip-permissions on|off` overrides it per session without restarting. `allowed_tools`/`add_dirs` pre-approve specific tools/directories without ever prompting.
 
-#### Pre-flight "Stream closed" failures
+##### Pre-flight "Stream closed" failures
 
 A second failure class sits *before* the permission-prompt handler: Claude Code's directory-trust pre-flight check. When it fires, the tool returns `"Stream closed"` — no `control_request` event, no prompt, the turn ends silently with partial output. milk handles this in two layers:
 
@@ -166,6 +176,9 @@ milk [flags] <prompt> --output-format json|stream-json  # machine-readable singl
 milk serve --acp              # long-lived ACP v2 agent server (editor embedding)
 milk update check             # check GitHub for a newer milk release
 milk update install           # download and install it (replaces the milk binary)
+milk version                  # print the build version
+milk server start|stop|status # manage the local inference server (per agent)
+milk config docs|mcp|agent    # config how-tos; headless MCP/agent config management
 ```
 
 `--output-format` and `milk serve --acp` are machine-readable output
@@ -174,13 +187,13 @@ and, for ACP integration specifically, [docs/reference/acp-integration.md](acp-i
 
 ### Interactive mode
 
-`milk` with no prompt argument starts a REPL built on charmbracelet/bubbletea. The input prompt uses `❯` as the prefix. The status bar reflects the current routing state and active agent. The header line shows the logo, the tagline, the **running version** (`github.com/scoutme/milk v0.7.2  sess:…  ctrl+o palette  /help` — bold against the dim identity group, yellow `dev` for builds without version metadata), the session token/cache totals, and the discoverability pair `ctrl+o palette  /help` (the command-palette key sits beside `/help` in every width variant; under the supermilk skin both hints carry the accent — [ADR-0077](../adr/0077-tui-skins.md)); on narrow terminals the right group degrades to `v…  sess:…  ctrl+o palette  /help`, keeping the version and both hints visible (the CLI equivalent is `milk --version`, ACP clients get it from `initialize`'s `implementation.version`).
+`milk` with no prompt argument starts a REPL built on charmbracelet/bubbletea. The input prompt uses `❯` as the prefix. The status bar reflects the current routing state and active agent. The header line shows the logo, the tagline, the **running version** (`github.com/scoutme/milk vX.Y.Z  sess:…  ctrl+o palette  /help` — bold against the dim identity group, yellow `dev` for builds without version metadata), the session token/cache totals, and the discoverability pair `ctrl+o palette  /help` (the command-palette key sits beside `/help` in every width variant; under the supermilk skin both hints carry the accent — [ADR-0077](../adr/0077-tui-skins.md)); on narrow terminals the right group degrades to `v…  sess:…  ctrl+o palette  /help`, keeping the version and both hints visible (the CLI equivalent is `milk --version`, ACP clients get it from `initialize`'s `implementation.version`).
 
 **The terminal's own tab/window title carries the same state** (`window_title.go`, [ADR-0076](../adr/0076-bubbletea-v2-ui-modernization.md)): `milk <glyph> <agent> · <state>` — the glyph *replaces the separator after the app name*, sitting right before the agent like the status bar's spinner, so a long agent name can hide the state word in a truncated tab title but never the glyph (`● … idle`, `⠋ … working`, `? … needs input` for permission/elicitation asks). The working glyph rotates with the status-bar spinner on the 80ms busy tick; the OSC title is rewritten only when the string changes (issue #367). While the terminal window is unfocused the input area renders dimmed with no blinking cursor and restores instantly on focus (`tea.BlurMsg`/`FocusMsg`), so a backgrounded tab stays quiet.
 
-**Slash commands:** `/escalate`, `/primary`, `/sessions`, `/new`, `/clear`, `/resume`, `/drop`, `/paste`, `/skip-permissions`, `/agent`, `/colorize`, `/theme`, `/think`, `/tools`, `/need`, `/workflow`, `/config`, `/init`, `/open`, `/update`, `/restart`, `/interrupt`, `/notifications`, `/help`, `/exit`, plus `/permissions`, `/mcp`, `/tips`, `/bg`, `/attach`, `/otel`, `/metrics`, `/usage`, `/tasks`, `/history`, `/reload` (`/help` in-app always lists the full current set; `/list` is a deprecated hidden alias of `/sessions`, kept one release)
+**Slash commands:** `/escalate`, `/primary`, `/sessions`, `/new`, `/clear`, `/resume`, `/drop`, `/paste`, `/skip-permissions`, `/agent`, `/colorize`, `/theme`, `/think`, `/tools`, `/workflow`, `/config`, `/init`, `/open`, `/update`, `/restart`, `/interrupt`, `/notifications`, `/help`, `/exit`, plus `/permissions`, `/mcp`, `/tips`, `/bg`, `/attach`, `/otel`, `/metrics`, `/usage`, `/tasks`, `/task done <id>`, `/history`, `/reload`, `/queue`, `/root`, `/setup`, `/server`, `/bash`, `/keys`, `/plugins`, and the memory/panel commands below — `/learn`, `/memory`, `/forget`, `/export`, `/panel` (`/help` in-app always lists the full current set; `/quit` is an alias of `/exit`, and `/list` is a deprecated hidden alias of `/sessions`, kept one release)
 
-**Memory commands:** `/learn <statement>`, `/memory [global|session|<pattern>]`, `/memory show <pattern or #id>`, `/forget <pattern or #id>`, `/export [--no-reasoning] [session <id|prefix>] [json|<path>]` — reasoning (`<reasoning>…</reasoning>` fences / JSON `thinking` fields) is included by default and stripped by the flag (deterministic either way — fold state never enters an export); see [docs/guides/operations.md — Memory](../guides/operations.md#memory).
+**Memory commands:** `/learn <statement>`, `/memory [global|session|<pattern>]`, `/memory show <pattern or #id>`, `/memory stale` (which global percepts are due for archiving), `/memory archive` (list archived percepts), `/memory restore <id>` (bring an archived percept back), `/forget <pattern or #id>`, `/export [--no-reasoning] [session <id|prefix>] [json|<path>]` — reasoning (`<reasoning>…</reasoning>` fences / JSON `thinking` fields) is included by default and stripped by the flag (deterministic either way — fold state never enters an export); see [docs/guides/operations.md — Memory](../guides/operations.md#memory).
 
 **Panel commands:** `/panel memory`, `/panel tasks`, `/panel background`, `/panel workflow`, `/panel files`, `/panel git` (also F1-F6) — see [docs/guides/operations.md — Keyboard shortcuts](../guides/operations.md#keyboard-shortcuts) and [docs/guides/workflows.md](../guides/workflows.md#the-native-workflow-engine). Panel open/closed choices are durable preferences by default (`remember_panel_state`, ADR-0078): saved to the folder's `~/.milk/panel-state/<name>-<hash>.json` on every manual toggle, restored at startup, and never overturned by content-driven auto-open. The memory panel is closed by default and opens when the percept store has content.
 
@@ -203,6 +216,7 @@ Multi-value positions — `/mcp assign|unassign` on both sides of `for`, and the
 | `/agent switch <name> as primary\|escalation` | Switch role to the named backend (prompts if args missing) |
 | `/agent add` | Add a backend via interactive wizard |
 | `/agent add name=… url=… model=… [provider=…] [api_key=…] [aws_region=…]` | Add inline |
+| `/agent remove <name>` | Remove a backend from config (must not be active) |
 | `/agent tool list [<agent>\|global]` | List tool-agents (effective merged for primary by default) |
 | `/agent tool enable\|disable <tool> [for <agent>\|global]` | Enable/disable a tool-agent entry (prompts for missing args) |
 | `/agent tool add <tool> description=<desc> [for <agent>\|global]` | Add a new tool-agent entry (prompts for missing args) |
@@ -257,7 +271,7 @@ A colour is `"#rrggbb"` (any ground) or `{"dark":"#rrggbb","light":"#rrggbb"}` (
 
 **/tools** manages the tool-call fold containers ([ADR-0102](../adr/0102-tool-call-fold-containers.md)): `/tools` (status: block count and fold state), `/tools expand` / `/tools collapse` (pin every block open/closed — defining the turn-tidy status, the same rule as `/think expand`), `/tools view` (swap the main area to a tool-only stream of full inputs and outputs; Esc returns). Every main-turn tool call renders as a fold container — header `▸ <tool> · <summary> — N lines` (one row, truncated to fit), `· running` until the outcome lands, `· error` on failure — folded by default, click a header to toggle (the Ctrl+T double-press folds these with the thinking blocks). Expanded shows the pretty-printed input and the result as the model consumed it (capped identically). The container replaces the streamed `»` hint line on the main turn's stream; background jobs, workflow live views and agent-as-tool runs keep their hints (the workflow view receives the identical line), and the inline file-edit diff renders right after the container. One row + surface signature keep the two fold families' click ordinals disjoint ([ADR-0067](../adr/0067-thinking-first-class-view.md) reasoning blocks are unaffected); a `/resume` switch clears the blocks with the transcript, and restart does not replay them from the persisted trail (resume parity with reasoning). Busy-safe, TUI-only.
 
-**/need** sets the current session goal (`/need <one-sentence goal>`); the primary agent calls this automatically when the user states a new objective. Shown in the memory panel and injected into escalation context. The goal is restart-safe: a load within `NeedRestartGrace` (10 min) of the session's last activity (every turn and every need write stamps it) is a **resume** and never touches need state — only a genuinely paused session lets the load-time housekeeping run (a need predating the session's last escalation turn is treated as fulfilled and cleared, or the goal ages past 24h).
+**Session goal (need)**: the current session goal is set by the model — either agent tags its output stream with `<milk:need:NONCE>…</milk:need:NONCE>` (intercepted like `<milk:percept:>`), and the latest tag becomes the session's need. Shown in the memory panel and injected into escalation context; an agent's custom `prompt`/`prompt_file` can place it via the `{{milk:need}}` placeholder. The goal is restart-safe: a load within `NeedRestartGrace` (10 min) of the session's last activity (every turn and every need write stamps it) is a **resume** and never touches need state — only a genuinely paused session lets the load-time housekeeping run (a need predating the session's last escalation turn is treated as fulfilled and cleared, or the goal ages past 24h).
 
 **/workflow** runs a named multi-agent pipeline in the background (`/workflow status` and `/workflow cancel` manage it) — see [docs/guides/workflows.md — The native `/workflow` engine](../guides/workflows.md#the-native-workflow-engine).
 
@@ -285,6 +299,7 @@ The CLI's `--local`/`--global` config-save flags are spelled as `--local`/`--glo
 | Subcommand | Action |
 |---|---|
 | `/update` / `/update check` | Check GitHub now (15s timeout); explicit checks bypass the 24h throttle. In the TUI, a release already found is reported without a new request |
+| `/update status` | Show the update state and the available release |
 | `/update install` | Download and apply the newest release (status-bar progress in the TUI). The binary is replaced in place; the running milk process must be restarted to use it — `/restart` does exactly that. On package-manager installs (a `<binary>.channel` stamp of `pypi`/`npm`, issue #508) it refuses and routes to the manager's own update instead — see docs/guides/operations.md — Self-update |
 | `/update install force` (also `/update force`) | Override the install-channel refusal and replace the binary in place anyway, after a warning that the package manager may revert it on its next install (CLI: `milk update install --force`) | On Windows the running `milk.exe` is renamed aside and the verified download takes its place (applied on restart); if the rename is refused the download is staged as `milk.exe.new` and swapped in automatically at the next start (`staged — … applied on next start`), with a printed temp-path manual fallback only when staging is denied too (see docs/guides/operations.md — Self-update) |
 | `/update skip` | Suppress the pending release: its tag is written to `update_skipped_version` and filtered from every later check (including the startup check) until a newer release appears |
@@ -330,11 +345,14 @@ Not available over ACP (the client cannot survive its server process being repla
 | `--primary` | Force route to primary agent for this turn; breaks ESCALATION_WAITING state |
 | `--new` | Start a new session (old sessions for cwd untouched) |
 | `--session <id|prefix|name>` | Target a stored session by exact id, unambiguous id prefix, or cwd-scoped name; with `--new`, the new session's name. An unknown reference is an error (no silent create) unless `--new` is also given |
-| `--continue` | No-op explicit alias of the default resume behavior (the default already resumes) |
+| `--continue` (`-c`) | No-op explicit alias of the default resume behavior (the default already resumes) |
 | `--list` | List sessions for current cwd |
 | `--list --all` | List all sessions across all directories |
 | `--drop [--session <ref>]` | Delete the referenced session, or — without a ref — the cwd's current session |
+| `--agent <name>` | Override the primary agent for this run (by configured name) |
+| `--escalation-agent <name>` | Override the escalation agent for this run (by configured name) |
 | `--output-format text\|json\|stream-json` | Single-prompt mode only (ignored by the REPL); `text` (default) is unchanged, `json`/`stream-json` emit machine-readable output — see [docs/guides/tooling.md](../guides/tooling.md#machine-readable-output) |
+| `--replay <id|prefix>` | Replay a recorded session through a local loopback server instead of a model — the stored turns are served verbatim (zero LLM cost, tools never execute) |
 | `--turn-timeout <duration>` | Single-prompt mode only: hard wall-clock budget for the run (default `20m`, `0` disables). On expiry the turn fails with a named `turn budget of … exceeded (--turn-timeout, 0 disables)` error on stderr (exit 1), `stream-json` adds a `system/error` banner before the terminal `result`, and any text streamed before the kill is kept as partial output. TUI/session turns are bounded by `limits.turn_deadline_secs` instead |
 
 **Resumed sessions in the TUI.** When the TUI starts on a stored session (the default for the cwd, or `--session`/`--continue`), the transcript is pre-populated with its prior user/assistant turns instead of the welcome screen, under a `[milk] resumed session …` banner. The window mirrors ACP's history replay: the first 10 and last 200 turns, each message capped at 8 KB, with a gap marker pointing at `/export` for the rest; tool calls and reasoning are not replayed. `--new` (and a session with no history) starts empty; `/new`, `/clear` and `/drop` keep the visible transcript as is.
@@ -343,13 +361,13 @@ Not available over ACP (the client cannot survive its server process being repla
 
 ## Configuration
 
-`~/.milk/config.json` — see [docs/guides/providers.md](../guides/providers.md) for the full `agents`/provider field reference, [docs/guides/workflows.md](../guides/workflows.md#customizing-the-rules-block) for the `rules` block, and [docs/guides/tooling.md](../guides/tooling.md) for `agent_tools`/`mcp_servers`. This section covers the remaining root-level behavior fields.
+`~/.milk/config.json` — see [docs/guides/providers.md](../guides/providers.md) for the full `agents`/provider field reference, [docs/guides/workflows.md](../guides/workflows.md#customizing-the-rules-block) for the `rules` block, and [docs/guides/tooling.md](../guides/tooling.md) for `agent_tools`/`mcp_servers`. This section covers selected root-level behavior fields; others exist and live in the guides and ADRs — `permissions`, `memory`, `loop_detection`, `remote_oversight`, `theme`, `show_tips`, `animations`, `direct_bash`, `need_expiry_hours`, `shell_binaries`, `disable_models_dev_lookup` and more are not covered here.
 
-```json
+```jsonc
 {
   "agent": "local",
   "agents": [ { "name": "local", "url": "http://localhost:8080", "model": "qwen2.5-coder", "provider": "local" } ],
-  "escalation_agent": "claude",
+  "escalation_agent": "claude", // built-in convenience fallback: a claude-cli entry named "claude" is always available, so it needn't be listed in `agents` above
   "colorization": "balanced",
   "show_reasoning": true,
   "think_fold_default": "folded",
@@ -366,7 +384,7 @@ Not available over ACP (the client cannot survive its server process being repla
 }
 ```
 
-`agent` names the active primary backend; empty defaults to the first non-`claude-cli` entry. `escalation_agent` selects which entry handles escalated turns (default `"claude"`) — a built-in `claude-cli` entry named `"claude"` is always available even if unlisted.
+`agent` names the active primary backend; empty falls back to the first entry that isn't an external-process backend — the fallback scan skips `claude-cli`, `aider-cli`, `subprocess` and plugin entries (the first inference-server entry wins). `escalation_agent` selects which entry handles escalated turns (default `"claude"` — a default of convenience, not a recommendation) — a built-in `claude-cli` entry named `"claude"` is always available even if unlisted.
 
 ### `colorization` field
 
@@ -476,5 +494,5 @@ milk's own, not ports:
 - **[Aider](https://aider.chat/)** — its [repo map](https://aider.chat/2023/10/22/repomap.html) design informed `project_map`'s outline contract (definition lines, never bodies) and its reference-ranked budget pruning, plus the `project_map_context` push/hybrid (ADR-0081).
 
 The full comparison (findings, what was and wasn't adopted, and why) lives in a design analysis
-kept out of this published site — see the `prompt-context-management-review.md` doc in the
-repository root's `docs/` directory on [GitHub](https://github.com/scoutme/milk).
+kept out of this published site — see `docs/internal/analysis/prompt-context-management-review.md`
+in the repository on [GitHub](https://github.com/scoutme/milk).

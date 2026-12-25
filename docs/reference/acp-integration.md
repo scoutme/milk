@@ -62,7 +62,7 @@ milk serve --acp
 | `session/cancel` | client → agent (notification) | ✅ real |
 | `session/update` (`state_update`) | agent → client | ✅ real: `running` at turn start, `idle` at turn end |
 | `session/update` (`config_option_update`) | agent → client | ✅ real: pushed when a slash command (`/think`, `/escalate`, `/primary`) moves an option's value, so the client's settings UI never drifts from the commands. Not sent for changes made through `session/set_config_option` itself (its response already carries the state) |
-| `session/update` (`available_commands_update`) | agent → client | ✅ real, sent once right after the `session/new` response. Advertises exactly the commands listed under "Slash commands" below (no per-argument granularity; the list itself is static for the process, while the config it may edit is re-read from disk at `session/new` — see "The setup wizard" below) |
+| `session/update` (`available_commands_update`) | agent → client | ✅ real, sent once right after the `session/new` response. Advertises exactly the commands listed under "Slash commands" below, plus any slash commands contributed by installed plugins (`milk plugins`) (no per-argument granularity; the list itself is static for the process, while the config it may edit is re-read from disk at `session/new` — see "The setup wizard" below) |
 | `session/update` (`agent_message_chunk`) | agent → client | ✅ real: turn output as **one chunk per completed turn, not per token** (see caveat below), plus occasional out-of-turn notices — the background-follow-up and update-available announcements |
 | `session/update` (`user_message` / `agent_message` / `agent_thought` upserts) | agent → client | ✅ real: chat-history replay on `session/resume` (and resume-by-default adoption) plus the accept-echo of each user message at turn start (same `messageId` the `session/prompt` response returns). Upsert semantics: the same `messageId` patches rather than duplicates |
 | `session/update` (`user_message_chunk`) | agent → client | ✅ real: the v1-client fallback shape of the accept-echo and replay (v1 has no message upserts; same `messageId` appends into one message) |
@@ -77,15 +77,18 @@ history — the old wrong shape; history replay is standardized via
 `session/resume`'s `replayFrom` instead), `$/cancel_request` as a
 standalone per-request cancel — returns the standard JSON-RPC **`-32601`
 method not found** error. That's a deliberate, documented gap, not a bug: see
-[Deferred](#deferred-not-silently-missing) below.
+[Deferred](#known-gaps-vs-the-full-design-deferred-not-silently-missing) below.
 
 ## Slash commands
 
 A `session/prompt` whose text starts with a known slash command is executed by
-milk itself rather than sent to the model. Output comes back as one
+milk itself rather than sent to the model as a prompt. Output comes back as one
 `agent_message_chunk` (ANSI stripped) between the usual `running`/`idle`
-`state_update`s. The advertised list and the executable list come from one
-table (`cmd/milk/acp_commands.go`), so nothing is advertised that doesn't run.
+`state_update`s — and is also recorded as a host note the model sees on its
+next turn, so a command's result (a finished task, a config change) is
+model-visible context, not just client output. The advertised list and the
+executable list come from one table (`cmd/milk/acp_commands.go`), so nothing is
+advertised that doesn't run.
 
 | Command | Effect |
 |---|---|
@@ -100,6 +103,7 @@ table (`cmd/milk/acp_commands.go`), so nothing is advertised that doesn't run.
 | `/resume <id\|prefix\|name>` | switch this conversation to a stored session — exact id, unambiguous id prefix, or cwd-scoped name; bare `/resume` lists what is resumable |
 | `/drop [<id\|prefix\|name>]` | delete the current session (the conversation lands on a fresh one), or exactly the referenced one (conversation untouched) |
 | `/skip-permissions [on\|off]` | approve every tool call without asking (seeded from `dangerously_skip_permissions`, like the TUI) |
+| `/permissions [mode allow-all\|deny-all\|off \| default allow\|deny [safety] \| timeout <secs> [safety]]` | show the permission-ask policy (session mode, timed answers, pending asks) or override it for this session |
 | `/think [on\|off]` | show or hide `agent_thought_chunk` updates for this session (default on, as before, unless `show_reasoning` is set to false) |
 | `/interrupt` | cancel the running turn — the typed equivalent of `session/cancel` for surfaces that only have the prompt channel. Intercepted **before** `turnMu`, so it never queues behind the turn it targets; with no turn running it reports "nothing to interrupt". Recognized only as the input's **first token** (`/interrupt <words>` still counts, rest ignored) — an occurrence mid-input is ordinary prompt text, like every other slash command |
 | `/config` | print the merged config as fenced JSON |
@@ -118,7 +122,10 @@ table (`cmd/milk/acp_commands.go`), so nothing is advertised that doesn't run.
 TUI-only commands (`/panel`, `/colorize`, `/paste`, `/attach`, `/mcp`,
 `/reload`, `/workflow reconfigure`,
 `/task add`, …) are **not** advertised. If sent anyway they get a "only available in the
-milk TUI" reply instead of reaching the model. `/list` is executable but no
+milk TUI" reply instead of reaching the model. Commands contributed by
+installed plugins (`milk plugins`) are recognized, advertised and executed
+through the same table, so `availableCommands` includes whatever the installed
+set provides. `/list` is executable but no
 longer advertised — the deprecated alias of `/sessions`, kept one release with
 a rename hint. Text that merely mentions a
 command mid-sentence is an ordinary prompt. Routing pins from `/escalate` and
@@ -450,7 +457,7 @@ readability):
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":2,"info":{"name":"my-editor"}}}
 
 // ← agent responds
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"info":{"name":"milk","version":"0.9.0"},"capabilities":{"session":{"delete":{}}}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"info":{"name":"milk","version":"X.Y.Z"},"capabilities":{"session":{"delete":{}}}}}
 
 // → client sends
 {"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/home/me/myproject"}}
