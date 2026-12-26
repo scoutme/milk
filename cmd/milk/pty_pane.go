@@ -32,6 +32,11 @@ type ptyPaneState struct {
 	// second press inside ptyCtrlCKillWindow escalates to forceKillPTYPane.
 	// Touched on the UI goroutine only (handlePTYKey runs there).
 	lastCtrlC time.Time
+	// scrollOff is the view's distance above the live bottom, in lines
+	// (0 = following the shell). Written by the reader (the scrollback
+	// hook freezes a scrolled view) and the UI (wheel, render) — every
+	// access goes through vtMu.
+	scrollOff int
 }
 
 // ptyCtrlCKillWindow is the double-press window of the pane's force-kill
@@ -39,6 +44,16 @@ type ptyPaneState struct {
 // one this soon after means the child is not responding to interrupts and
 // the user wants out of the pane.
 const ptyCtrlCKillWindow = 2 * time.Second
+
+const (
+	// ptyScrollbackMax caps captured shell history — deep enough to scroll
+	// a long command's output, bounded so memory and the exit snapshot
+	// stay sane.
+	ptyScrollbackMax = 5000
+	// ptySnapshotScrollbackMax bounds how much history the exit snapshot
+	// hands the transcript; the current screen always goes in full.
+	ptySnapshotScrollbackMax = 100
+)
 
 // launchPTYPane starts shellCmd inside a PTY and wires the output reader.
 func (m model) launchPTYPane(shellCmd string) (tea.Model, tea.Cmd) {
@@ -80,6 +95,7 @@ func (m model) launchPTYPane(shellCmd string) (tea.Model, tea.Cmd) {
 		cmd:      cmd,
 		shellCmd: shellCmd,
 	}
+	attachPTYScrollback(state)
 
 	// m.ptyPane is nil whenever launchPTYPane can be reached (PTY-active takes
 	// top dispatch priority, so a second bang can't stack), so m.busy already
@@ -121,8 +137,49 @@ func (m model) launchPTYPane(shellCmd string) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(spinnerTick(), readCmd)
 }
 
+// attachPTYScrollback wires midterm's OnScrollback hook (live since
+// v0.2.4→v0.2.5 upgrade — v0.2.4's call site was commented out) to the
+// pane's history. The hook fires inside vt.Write, which the reader runs
+// under vtMu, so no lock is taken here; renderPTYPane and ptySnapshot
+// read scrollback under the same mutex.
+func attachPTYScrollback(state *ptyPaneState) {
+	state.vt.OnScrollback(func(line midterm.Line) {
+		state.scrollback = append(state.scrollback, line.Display())
+		if len(state.scrollback) > ptyScrollbackMax {
+			state.scrollback = state.scrollback[len(state.scrollback)-ptyScrollbackMax:]
+		}
+		if state.scrollOff > 0 {
+			state.scrollOff++ // new output freezes a scrolled view in place
+		}
+	})
+}
+
+// scrollBy moves the pane's view by delta lines (positive = older output),
+// clamped to the captured history. UI goroutine; takes vtMu because the
+// reader's hook also touches scrollOff.
+func (p *ptyPaneState) scrollBy(delta int) {
+	p.vtMu.Lock()
+	defer p.vtMu.Unlock()
+	p.scrollOff += delta
+	if p.scrollOff < 0 {
+		p.scrollOff = 0
+	}
+	if p.scrollOff > len(p.scrollback) {
+		p.scrollOff = len(p.scrollback)
+	}
+}
+
+// scrolledLines reports the current scroll distance for the status bar.
+func (p *ptyPaneState) scrolledLines() int {
+	p.vtMu.Lock()
+	defer p.vtMu.Unlock()
+	return p.scrollOff
+}
+
 // renderPTYPane renders the current VT terminal screen to a fixed-size string.
 // Called from View() — must be fast and safe to call concurrently with the read goroutine.
+// When scrolled up (scrollOff > 0) it windows over scrollback + screen so
+// older output is reachable; at the bottom it renders exactly the screen.
 func (m *model) renderPTYPane(h, w int) string {
 	p := m.ptyPane
 	p.vtMu.Lock()
@@ -132,7 +189,33 @@ func (m *model) renderPTYPane(h, w int) string {
 	if err := p.vt.Render(&sb); err != nil {
 		return strings.Repeat("\n", h-1)
 	}
-	return sb.String()
+	if p.scrollOff <= 0 {
+		return sb.String()
+	}
+	screen := strings.TrimRight(sb.String(), "\n")
+	lines := strings.Split(screen, "\n")
+	total := len(p.scrollback) + len(lines)
+	end := total - p.scrollOff
+	if end < 1 {
+		end = 1 // pinned at the oldest available line
+		p.scrollOff = total - 1
+	}
+	if p.scrollOff < 0 {
+		p.scrollOff = 0
+	}
+	start := end - h
+	if start < 0 {
+		start = 0
+	}
+	window := make([]string, 0, end-start)
+	for i := start; i < end; i++ {
+		if i < len(p.scrollback) {
+			window = append(window, p.scrollback[i])
+		} else {
+			window = append(window, lines[i-len(p.scrollback)])
+		}
+	}
+	return strings.Join(window, "\n") + "\n"
 }
 
 // ptySnapshot returns the combined scrollback + current screen as cleaned text,
@@ -142,10 +225,17 @@ func (m *model) ptySnapshot() string {
 	p.vtMu.Lock()
 	var sbFinal strings.Builder
 	p.vt.Render(&sbFinal) //nolint:errcheck
+	// Read history under the same lock the reader's scrollback hook
+	// appends under, and keep only the tail: the transcript gets recent
+	// context, not thousands of lines of a long command.
+	hist := p.scrollback
+	if len(hist) > ptySnapshotScrollbackMax {
+		hist = hist[len(hist)-ptySnapshotScrollbackMax:]
+	}
 	p.vtMu.Unlock()
 
-	parts := make([]string, 0, len(p.scrollback)+1)
-	parts = append(parts, p.scrollback...)
+	parts := make([]string, 0, len(hist)+1)
+	parts = append(parts, hist...)
 	if s := sbFinal.String(); s != "" {
 		parts = append(parts, s)
 	}

@@ -2357,12 +2357,28 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.ptyPane != nil {
-		// The PTY pane's View() branch takes over the whole main area and
-		// renders no side panels (see layout.go), but mainWidth()/regionAt
-		// don't know that — a click at a panel's column while a PTY pane is
-		// up would otherwise silently arm/attach against a panel that isn't
-		// even on screen right now. Key routing already ignores everything
-		// but handlePTYKey while ptyPane is active; mirror that here.
+		// While the shell owns the screen, the wheel scrolls what sits
+		// under the pointer: a side panel over its own columns (they
+		// render beside the shell), the PTY's scrollback+screen over the
+		// shell's. Presses and drags stay dropped — focus, attach and
+		// selection would fight the interactive shell, and key routing
+		// already gives every key to handlePTYKey.
+		ev := newMouseEvent(msg)
+		if ev.Button == tea.MouseWheelUp || ev.Button == tea.MouseWheelDown {
+			region, _ := m.regionAt(ev.X)
+			if region != regionNone && m.panelOffsetPtr(region) != nil {
+				m.stampPanelActivity(region)
+				if ev.Button == tea.MouseWheelUp {
+					return m, m.smoothPanelScroll(region, -scrollWheelLines)
+				}
+				return m, m.smoothPanelScroll(region, scrollWheelLines)
+			}
+			if ev.Button == tea.MouseWheelUp {
+				m.ptyPane.scrollBy(+scrollWheelLines)
+			} else {
+				m.ptyPane.scrollBy(-scrollWheelLines)
+			}
+		}
 		return m, nil
 	}
 	ev := newMouseEvent(msg)

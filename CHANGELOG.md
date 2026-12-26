@@ -9,6 +9,16 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Added
+
+- **milk: the directbash PTY pane scrolls** — the wheel scrolls the shell's
+  history over the shell's columns (a `· scrolled ↑N` hint appears in the
+  status bar while away from the bottom) and the side panels over theirs;
+  presses stay dropped while the shell owns input. History comes from
+  midterm v0.2.5's `OnScrollback` hook — v0.2.4's call site was a
+  commented-out no-op, so the pane never kept any — capped at 5000 lines,
+  with the exit snapshot handing the transcript the last 100.
+
 ### Changed
 
 - **milk: `/task done` accepts a task title** — after the id (which still

@@ -346,7 +346,11 @@ func (m *model) statusAgent() string {
 		if len(cmd) > 40 {
 			cmd = cmd[:37] + "…"
 		}
-		return frame + " " + dim("[sh: "+cmd+"]") + "  " + dim("keys forwarded · Ctrl+C = ^C · Ctrl+C ×2 = force-kill · Ctrl+D = EOF")
+		hint := dim("keys forwarded · Ctrl+C = ^C · Ctrl+C ×2 = force-kill · Ctrl+D = EOF")
+		if n := m.ptyPane.scrolledLines(); n > 0 {
+			hint += dim(fmt.Sprintf("  · scrolled ↑%d (wheel down to follow)", n))
+		}
+		return frame + " " + dim("[sh: "+cmd+"]") + "  " + hint
 	}
 	if m.searching {
 		label := "reverse-i-search"
