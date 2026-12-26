@@ -140,7 +140,10 @@ func openLive(ctx context.Context, m *Manifest, opts *Options, res *Result) erro
 	launchCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	err := tmux.PollPaneContains(launchCtx, opts.Session, StartupWaitText, opts.Interval)
 	if err == nil {
-		err = tmux.PollPaneContains(launchCtx, opts.Session, StatusWaitText, opts.Interval)
+		// A skin theme (supermilk/space) renders the bar as "● routing ·
+		// agent" — accept either dialect of the status line.
+		err = tmux.PollPaneContainsAny(launchCtx, opts.Session,
+			[]string{StatusWaitText, StatusWaitTextSkin}, opts.Interval)
 	}
 	cancel()
 	if err != nil {
@@ -155,6 +158,17 @@ func openLive(ctx context.Context, m *Manifest, opts *Options, res *Result) erro
 	time.Sleep(300 * time.Millisecond)
 	res.LaunchElapsed = time.Since(launchStart)
 	return nil
+}
+
+// waitAlts returns the substrings a wait step accepts: the literal text plus,
+// for status-bar dialect waits, the skin-theme rendering of the same state
+// (role:PRIMARY → "● primary"). A skin record never prints the standard
+// dialect, so a literal-only wait would stall until the beat timeout.
+func waitAlts(wait string) []string {
+	if strings.HasPrefix(wait, "role:") {
+		return []string{wait, "● " + strings.ToLower(strings.TrimPrefix(wait, "role:"))}
+	}
+	return []string{wait}
 }
 
 // driveBeats runs every beat of the manifest against the live pane in order
@@ -229,7 +243,7 @@ func runStep(ctx context.Context, opts *Options, beat *Beat, step *Step, vars ma
 	wait := opts.Timeout
 	if step.Wait != "" {
 		wctx, cancel := context.WithTimeout(ctx, wait)
-		err := tmux.PollPaneContains(wctx, opts.Session, step.Wait, opts.Interval)
+		err := tmux.PollPaneContainsAny(wctx, opts.Session, waitAlts(step.Wait), opts.Interval)
 		cancel()
 		if err != nil {
 			return fmt.Errorf("wait %q never appeared within %s: %w", step.Wait, wait, err)
@@ -237,7 +251,7 @@ func runStep(ctx context.Context, opts *Options, beat *Beat, step *Step, vars ma
 	}
 	if step.WaitAbsent != "" {
 		wctx, cancel := context.WithTimeout(ctx, wait)
-		err := tmux.PollPaneNotContains(wctx, opts.Session, step.WaitAbsent, opts.Interval)
+		err := tmux.PollPaneNotContainsAny(wctx, opts.Session, waitAlts(step.WaitAbsent), opts.Interval)
 		cancel()
 		if err != nil {
 			return fmt.Errorf("%q never left the pane within %s: %w", step.WaitAbsent, wait, err)

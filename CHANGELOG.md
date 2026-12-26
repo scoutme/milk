@@ -19,6 +19,13 @@ the next release's entry.
 
 ### Fixed
 
+- **showcase: skin themes can be recorded** — the recorder's readiness poll
+  and the beat waits matched only the standard status-bar dialect
+  (`role:PRIMARY`), so any record under a skin theme (supermilk/space render
+  `● primary`) timed out at launch or stalled at every role switch. Wait steps
+  now accept either dialect (`waitAlts`, tmux `PollPaneContainsAny`/
+  `PollPaneNotContainsAny`), with the absent-wait twin so a skin's on-screen
+  state still counts as present.
 - **install.ps1: ARM64 Windows no longer downloads a nonexistent binary** —
   Windows-on-ARM now gets the amd64 build (which runs under x64 emulation)
   with a notice, instead of failing on a `milk-windows-arm64.exe` that is
