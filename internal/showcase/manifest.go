@@ -168,6 +168,10 @@ const (
 	// the screen: header painted (top) + status line rendered (bottom).
 	StartupWaitText = "ctrl+o" // header's palette hint, first paint
 	StatusWaitText  = "role:"  // status bar: input area live
+	// StatusWaitTextSkin is the status bar's skin-theme dialect: supermilk
+	// and space render "● routing · agent" instead of "role:ROUTING
+	// agent:…", so readiness accepts either.
+	StatusWaitTextSkin = "● "
 )
 
 // Load reads and validates a manifest.

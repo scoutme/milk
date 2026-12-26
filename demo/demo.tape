@@ -43,7 +43,7 @@ Enter
 # wait: role:PRIMARY
 Sleep 0.4s
 # until gone: role:PRIMARY
-Sleep 6.1s
+Sleep 2.7s
 Sleep 0.6s
 # pause between beats — room to read the result
 Sleep 1.5s
@@ -54,7 +54,7 @@ Enter
 # wait: role:PRIMARY
 Sleep 0.4s
 # until gone: role:PRIMARY
-Sleep 8.8s
+Sleep 4.2s
 # wait: showcase-tour-demo
 Type "/tasks"
 Enter
@@ -75,14 +75,14 @@ Enter
 Sleep 0.4s
 Enter
 # wait: terminals" completed
-Sleep 3.4s
+Sleep 3.0s
 Sleep 0.6s
 # pause between beats — room to read the result
 Sleep 1.5s
 
 # ── routing: /escalate pins to the escalation agent for one turn, /primary hands control back ──
 # until gone: role:PRIMARY
-Sleep 8.4s
+Sleep 2.3s
 Type "/escalate"
 Enter
 # wait: pinned to mimo-pro-local
@@ -92,7 +92,7 @@ Enter
 # wait: role:ESCALATION
 Sleep 0.4s
 # until gone: role:ESCALATION
-Sleep 15.2s
+Sleep 2.3s
 Type "/primary"
 Enter
 # wait: pinned to mimo-local
@@ -105,6 +105,7 @@ Sleep 1.5s
 Type "/panel git"
 Enter
 # wait: ⎇
+Sleep 0.4s
 Sleep 0.6s
 
 # hold the final view — the last screen stays a few seconds before the loop

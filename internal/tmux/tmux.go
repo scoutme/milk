@@ -96,12 +96,61 @@ func PollPaneContains(ctx context.Context, session, substr string, interval time
 	}
 }
 
+// PollPaneContainsAny polls the tmux pane until its content contains any of
+// substrs (one capture per tick). Skin themes render the status bar in a
+// different dialect ("● routing" vs "role:ROUTING"), so callers that accept
+// either dialect pass both here.
+func PollPaneContainsAny(ctx context.Context, session string, substrs []string, interval time.Duration) error {
+	for {
+		content, err := CapturePane(session)
+		if err == nil {
+			for _, s := range substrs {
+				if s != "" && strings.Contains(content, s) {
+					return nil
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(interval):
+		}
+	}
+}
+
 // PollPaneNotContains polls the tmux pane until it no longer contains substr.
 func PollPaneNotContains(ctx context.Context, session, substr string, interval time.Duration) error {
 	for {
 		content, err := CapturePane(session)
 		if err == nil && !strings.Contains(content, substr) {
 			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(interval):
+		}
+	}
+}
+
+// PollPaneNotContainsAny polls until the pane contains none of substrs — the
+// absent-wait dialect twin of PollPaneContainsAny: a skin's "● primary"
+// must count as the state still being present for a role:PRIMARY absent-wait,
+// or the wait would pass while the state is still on screen.
+func PollPaneNotContainsAny(ctx context.Context, session string, substrs []string, interval time.Duration) error {
+	for {
+		content, err := CapturePane(session)
+		if err == nil {
+			present := false
+			for _, s := range substrs {
+				if s != "" && strings.Contains(content, s) {
+					present = true
+					break
+				}
+			}
+			if !present {
+				return nil
+			}
 		}
 		select {
 		case <-ctx.Done():

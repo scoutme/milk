@@ -188,6 +188,45 @@ func TestSendKeysMissingSession(t *testing.T) {
 	}
 }
 
+func TestPollPaneContainsAny(t *testing.T) {
+	s := newTestSession(t)
+	if err := SendKeys(s, "skin dialect ● primary here"); err != nil {
+		t.Fatalf("SendKeys: %v", err)
+	}
+	// the standard dialect is absent; the skin dialect matches
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := PollPaneContainsAny(ctx, s, []string{"role:PRIMARY", "● primary"}, 20*time.Millisecond); err != nil {
+		t.Fatalf("PollPaneContainsAny (skin dialect): %v", err)
+	}
+	// no dialect present → deadline
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel2()
+	if err := PollPaneContainsAny(ctx2, s, []string{"role:PRIMARY", "● busy"}, 25*time.Millisecond); err == nil {
+		t.Fatal("PollPaneContainsAny: want deadline error, got nil")
+	}
+}
+
+func TestPollPaneNotContainsAny(t *testing.T) {
+	s := newTestSession(t)
+	// state present in the standard dialect → must not report absent while
+	// either dialect shows it
+	if err := SendKeys(s, "role:PRIMARY"); err != nil {
+		t.Fatalf("SendKeys: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if err := PollPaneNotContainsAny(ctx, s, []string{"role:PRIMARY", "● primary"}, 25*time.Millisecond); err == nil {
+		t.Fatal("PollPaneNotContainsAny: want deadline while state present, got nil")
+	}
+	// none of the substrs ever present → satisfied immediately
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel2()
+	if err := PollPaneNotContainsAny(ctx2, s, []string{"role:IDLE", "● idle"}, 25*time.Millisecond); err != nil {
+		t.Fatalf("PollPaneNotContainsAny (absent): %v", err)
+	}
+}
+
 func TestPollPaneNotContains(t *testing.T) {
 	name := newTestSession(t)
 	// Pane never contains the marker → PollPaneNotContains returns immediately.
