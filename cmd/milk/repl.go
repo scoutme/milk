@@ -2356,30 +2356,31 @@ func (m *model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.ptyPane != nil {
-		// While the shell owns the screen, the wheel scrolls what sits
-		// under the pointer: a side panel over its own columns (they
-		// render beside the shell), the PTY's scrollback+screen over the
-		// shell's. Presses and drags stay dropped — focus, attach and
-		// selection would fight the interactive shell, and key routing
-		// already gives every key to handlePTYKey.
+	if m.ptyPane != nil && !m.attachActive() {
+		// The shell slot owns the main columns while directbash runs: the
+		// wheel scrolls the pane's history there, and a left press hands
+		// full keyboard ownership back to the shell (any focused panel
+		// releases). Presses/drags stop here — the VT has no text
+		// selection, and right-click's copy-or-paste must not act on the
+		// hidden input. Panel columns fall through untouched: the panels
+		// are visible, so their interaction works exactly as outside the
+		// pane — click-focus cadence, double-click actions (expand a dir,
+		// open a git/working-tree preview...), drag selection and
+		// right-click copy.
 		ev := newMouseEvent(msg)
-		if ev.Button == tea.MouseWheelUp || ev.Button == tea.MouseWheelDown {
-			region, _ := m.regionAt(ev.X)
-			if region != regionNone && m.panelOffsetPtr(region) != nil {
-				m.stampPanelActivity(region)
-				if ev.Button == tea.MouseWheelUp {
-					return m, m.smoothPanelScroll(region, -scrollWheelLines)
-				}
-				return m, m.smoothPanelScroll(region, scrollWheelLines)
-			}
-			if ev.Button == tea.MouseWheelUp {
+		region, _ := m.regionAt(ev.X)
+		if region == regionNone {
+			switch {
+			case ev.Button == tea.MouseWheelUp:
 				m.ptyPane.scrollBy(+scrollWheelLines)
-			} else {
+			case ev.Button == tea.MouseWheelDown:
 				m.ptyPane.scrollBy(-scrollWheelLines)
+			case ev.Action == mousePress && ev.Button == tea.MouseLeft:
+				m.flushPanelClickPending()
+				m.panelFocus = regionNone
 			}
+			return m, nil
 		}
-		return m, nil
 	}
 	ev := newMouseEvent(msg)
 	region, regionX := m.regionAt(ev.X)
@@ -2895,13 +2896,14 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleResize(msg)
 
 	case tea.KeyPressMsg:
-		if m.ptyPane != nil {
-			return m.handlePTYKey(msg)
-		}
 		if m.palette != nil {
 			return m.handlePaletteKey(msg)
 		}
-		if key.Matches(msg, keys.palette) && m.paletteAvailable() {
+		// Ctrl+O's palette is chat-side: its overlay only renders in the
+		// transcript layout branch, so opening it while the directbash pane
+		// owns the screen would swallow keys invisibly — the shell keeps the
+		// key (bash's own operate-and-get-next) instead.
+		if key.Matches(msg, keys.palette) && m.paletteAvailable() && m.ptyPane == nil {
 			return m.openPalette()
 		}
 		// F1-F6: global panel show/hide shortcuts, available in any other
@@ -2999,6 +3001,16 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// or any other decision the user actually needs to make must
 			// still reach its own handler rather than being swallowed here.
 			return m.handleAttachKey(msg)
+		}
+		// Directbash: the shell owns typing — but only after every modal
+		// above had its say (a permission ask from a concurrent turn must
+		// stay answerable) and the attach view (a panel's preview over the
+		// shell slot) its navigation. F1-F6 panel toggles, the tip browse
+		// and Ctrl+G also stay live above: the pane replaces the chat, not
+		// the chrome. handlePTYKey keeps the panels' own keyboard (nav keys
+		// of the focused panel, focus rotation) and forwards the rest.
+		if m.ptyPane != nil {
+			return m.handlePTYKey(msg)
 		}
 		// Pending designer questions take the next Enter even mid-turn: the
 		// busy handler would only answer with its "agent is working" hint.

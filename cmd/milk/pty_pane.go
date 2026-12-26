@@ -265,6 +265,58 @@ func (m model) handlePTYKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key.Matches(msg, keys.dismissToasts) && m.dismissToasts() {
 		return m, nil
 	}
+	// Side panels keep their keyboard while the shell owns typing: land any
+	// deferred click focus first (any key means the user moved on — the same
+	// rule as handleKey), then the panel-scoped set, mirroring the inline
+	// twins in handleKey/handleBusyKey/handleAttachKey — focus rotation
+	// (global), the row cursor, paging, the row's action (Enter runs the
+	// double-click action: expand a dir, open a git preview, ...) and Esc
+	// releasing focus. Everything else falls through to the shell below.
+	// Deliberate divergences from the twins: Tab and ctrl+u/ctrl+f stay
+	// shell keys (shell completion and readline kill-line/page matter more
+	// than input completion and panel paging aliases here).
+	m.flushPanelClickPending()
+	switch msg.String() {
+	case "shift+pgup":
+		m.rotatePanelFocus(-1)
+		return m, nil
+	case "shift+pgdown", "shift+pgdn":
+		m.rotatePanelFocus(1)
+		return m, nil
+	}
+	if region := m.focusedPanel(); region != regionNone {
+		switch msg.String() {
+		case "up":
+			m.movePanelCursor(region, -1)
+			m.syncLayout()
+			return m, nil
+		case "down":
+			m.movePanelCursor(region, 1)
+			m.syncLayout()
+			return m, nil
+		case "pgup":
+			m.scrollFocusedPanel(-1)
+			return m, nil
+		case "pgdown":
+			m.scrollFocusedPanel(1)
+			return m, nil
+		case "enter":
+			cmd, _ := m.panelActivateRow(region, m.panelCursorLine, m.panelCursorCell)
+			m.syncLayout()
+			return m, cmd
+		case "esc":
+			m.panelFocus = regionNone
+			m.syncLayout()
+			return m, nil
+		}
+		// Type-to-focus's shell twin: typing and the edit keys mean the
+		// user is done with the panel — keyboard ownership returns to the
+		// shell, keystroke included (it forwards below).
+		if s := msg.String(); s == "space" || (msg.Text != "" && s == msg.Text) ||
+			s == "backspace" || s == "delete" || s == "ctrl+h" {
+			m.panelFocus = regionNone
+		}
+	}
 	raw := ptyKeyToBytes(msg)
 	// Ctrl+C is forwarded as ^C (the status bar says so) — but ^C alone can
 	// be swallowed: network-stuck FTP clients, task runners trapping SIGINT,
@@ -274,6 +326,17 @@ func (m model) handlePTYKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// second Ctrl+C inside the window escalates to forceKillPTYPane, the
 	// pane's escape hatch (advertised in the status bar).
 	if len(raw) == 1 && raw[0] == 0x03 {
+		// The visible view's selection wins (issue #207's rule, mirrored
+		// from handleCtrlC): the panels are the only selectable surface
+		// over the shell, so an active panel selection copies on Ctrl+C —
+		// the shell sees ^C only when there is nothing to copy.
+		if m.panelSelText != "" {
+			copyToClipboard(m.panelSelText)
+			m.copyFeedback = fmt.Sprintf("copied %d chars", len([]rune(m.panelSelText)))
+			m.clearPanelSelection()
+			m.syncLayout()
+			return m, copyFeedbackClearCmd()
+		}
 		now := time.Now()
 		if !m.ptyPane.lastCtrlC.IsZero() && now.Sub(m.ptyPane.lastCtrlC) <= ptyCtrlCKillWindow {
 			return m.forceKillPTYPane(), nil

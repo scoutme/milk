@@ -161,11 +161,18 @@ func TestHandleMouse_PTYWheel(t *testing.T) {
 		t.Error("wheel over the panel did not take the panel branch")
 	}
 
-	// A press over the panel is still dropped while the shell owns input.
+	// A click over the panel goes through the normal cadence now (the
+	// pane replaces the chat, not the panels): single click defers focus
+	// and never acts.
 	next, _ = nm.handleMouse(mouseEvent{X: panelX, Y: 5, Button: tea.MouseLeft, Action: mousePress}.msg())
 	nm = next.(*model)
+	next, _ = nm.handleMouse(mouseEvent{X: panelX, Y: 5, Button: tea.MouseLeft, Action: mouseRelease}.msg())
+	nm = next.(*model)
 	if nm.attached != nil {
-		t.Error("a click armed an attach during directbash — presses must stay dropped")
+		t.Error("a single click must never open an attach")
+	}
+	if !nm.panelClickPending.valid {
+		t.Error("a single click on the panel must arm the deferred focus")
 	}
 }
 

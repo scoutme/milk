@@ -469,7 +469,12 @@ func (m model) viewString() string {
 
 func (m model) viewBody() string {
 	// PTY pane: replace the transcript viewport with the VT terminal screen.
-	if m.ptyPane != nil {
+	// It yields the slot to anything that owns it harder: a pending
+	// prompt/wizard (rendered in the transcript — answering must be visible,
+	// the attach view's hasPendingPrompt rule) and the attach view itself
+	// (a panel's preview opens over the shell without touching its
+	// execution). Panels render beside it either way.
+	if m.ptyPane != nil && !m.attachActive() && !m.hasPendingPrompt() {
 		vpH := m.viewportHeight()
 		paneCols := m.mainWidth()
 		ptyContent := m.renderPTYPane(vpH, paneCols)
