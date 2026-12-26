@@ -293,8 +293,11 @@ func (m *model) panelClickAction(region panelRegion, lineIdx, cell int) tea.Cmd 
 	// click3: an @-mention, within the window after the previewing click2.
 	// The path check runs on the root-local rest (multi-root ids carry
 	// "r<idx>:"), and the mention resolves through projectMentionPath so it
-	// stays valid across roots (issue #501).
-	if region == regionProject && m.lastTreeClickPath != "" &&
+	// stays valid across roots (issue #501). Never while a directbash pane
+	// owns typing: the mention composes the hidden input, and input
+	// composition is chat-side — the gesture simply resumes once the shell
+	// exits (handlePTYKey's type-to-focus twin is the keyboard rule).
+	if m.ptyPane == nil && region == regionProject && m.lastTreeClickPath != "" &&
 		now.Sub(m.lastTreeClickTime) <= panelDoubleClickWindow {
 		if id := m.projectCellID(lineIdx, cell); id != "" && id == m.lastTreeClickPath {
 			_, rest := m.splitRootID(id)

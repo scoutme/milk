@@ -9,6 +9,26 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Added
+
+- **milk: the directbash PTY pane scrolls** — the wheel scrolls the shell's
+  history over the shell's columns (a `· scrolled ↑N` hint appears in the
+  status bar while away from the bottom) and the side panels over theirs.
+  History comes from
+  midterm v0.2.5's `OnScrollback` hook — v0.2.4's call site was a
+  commented-out no-op, so the pane never kept any — capped at 5000 lines,
+  with the exit snapshot handing the transcript the last 100.
+- **milk: directbash replaces the chat, not the rest of the TUI** — side
+  panels keep their full interaction while the shell runs: click-focus and
+  the double-click actions (expand/collapse, git/working-tree/file
+  previews) with the mouse, the row cursor/Enter/paging/focus-rotation
+  keys on the focused panel, drag selection and copy. A preview opens over
+  the shell slot without touching its execution, and a pending prompt
+  (a concurrent turn's permission ask) yields the slot so answering is
+  visible. Typing stays the shell's — it hands keyboard ownership back
+  from a focused panel — with Ctrl+C copying a live panel selection
+  before falling back to `^C`.
+
 ### Changed
 
 - **milk: `/task done` accepts a task title** — after the id (which still

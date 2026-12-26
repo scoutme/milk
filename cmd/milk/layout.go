@@ -469,12 +469,27 @@ func (m model) viewString() string {
 
 func (m model) viewBody() string {
 	// PTY pane: replace the transcript viewport with the VT terminal screen.
-	if m.ptyPane != nil {
+	// It yields the slot to anything that owns it harder: a pending
+	// prompt/wizard (rendered in the transcript — answering must be visible,
+	// the attach view's hasPendingPrompt rule) and the attach view itself
+	// (a panel's preview opens over the shell without touching its
+	// execution). Panels render beside it either way.
+	if m.ptyPane != nil && !m.attachActive() && !m.hasPendingPrompt() {
 		vpH := m.viewportHeight()
 		paneCols := m.mainWidth()
 		ptyContent := m.renderPTYPane(vpH, paneCols)
 		sep := m.renderSeparator(vpH)
 		mainArea := lipgloss.JoinHorizontal(lipgloss.Top, ptyContent, sep)
+		// Side panels keep rendering beside the shell — mainWidth() already
+		// reserved their columns for them (the PTY is sized to the reduced
+		// width at launch and on every resize), so skipping the join left
+		// the reserved strip blank while the command ran.
+		for _, region := range panelRenderOrder {
+			if m.panelVisible(region) {
+				mainArea = m.joinPanel(mainArea, region, vpH)
+			}
+		}
+		mainArea = m.overlayPanelTransitions(mainArea)
 		// Toasts float over the shell too (render-time overlay, no resize).
 		mainArea = m.overlayToasts(mainArea)
 		return m.headerBar() + "\n" + mainArea + "\n" + m.statusBar()
@@ -484,7 +499,8 @@ func (m model) viewBody() string {
 	// Attached: show the background job's/workflow's live buffer in place of
 	// the main transcript (ADR-0047) — side panels keep rendering normally so
 	// the background/workflow panel that triggered the attach stays visible,
-	// unlike the PTY-pane branch above, which is a full-screen takeover.
+	// exactly like the PTY-pane branch above: both replace only the
+	// transcript, never the panels.
 	mainArea := lipgloss.JoinHorizontal(lipgloss.Top, m.activeViewport().View(), sep)
 	for _, region := range panelRenderOrder {
 		if m.panelVisible(region) {
