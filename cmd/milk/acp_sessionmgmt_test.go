@@ -321,6 +321,46 @@ func TestACPServer_SessionClose(t *testing.T) {
 	}
 }
 
+// TestACPSessionClose_SerializesFlushWithRunningTurn pins the locking behind
+// the teardown persist: the running turn writes the session (ForceState,
+// PrimaryNonce, AddTurn, ...) under turnMu while close() marshals the whole
+// struct for its flush — so close() must join turnMu instead of persisting
+// mid-write. go test -race caught exactly that pair (close's session.Save vs
+// runPrimaryWithSession's writes) when the teardown drain closed a session
+// whose background-job follow-up turn was still running.
+func TestACPSessionClose_SerializesFlushWithRunningTurn(t *testing.T) {
+	server, _ := acpTestServer(t, "ok")
+	id := acpNewSession(t, server)
+	as := server.session(id)
+	if as == nil {
+		t.Fatal("session/new did not register an acpSession")
+	}
+
+	// Stand in for a running turn: every turn-side session write happens
+	// with turnMu held, so the close-time flush must wait for it.
+	as.turnMu.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		as.close()
+	}()
+	select {
+	case <-done:
+		t.Fatal("close() persisted the session while a turn was mid-write — the flush must serialize behind turnMu")
+	case <-time.After(50 * time.Millisecond):
+	}
+	as.turnMu.Unlock()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("close() did not finish after the turn released turnMu")
+	}
+	if !as.closed.Load() {
+		t.Error("closed flag not set — background follow-ups would still fire")
+	}
+}
+
 func TestACPServer_SessionDelete(t *testing.T) {
 	server, _ := acpTestServer(t, "ok")
 	cwd := t.TempDir()
