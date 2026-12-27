@@ -278,13 +278,20 @@ func foldHeaderSpans(s string) []foldSpan {
 			spans = append(spans, foldSpan{foldFamilyThink, c0, c1})
 		}
 	}
-	sort.Slice(spans, func(i, j int) bool {
-		if spans[i].start != spans[j].start {
-			return spans[i].start < spans[j].start
-		}
-		return spans[i].end < spans[j].end
-	})
+	sort.Slice(spans, func(i, j int) bool { return foldSpanLess(spans[i], spans[j]) })
 	return spans
+}
+
+// foldSpanLess is the total order over fold spans: start column first, end
+// column as the tie-break. Ties cannot arise from foldHeaderSpans today
+// (every header carries visible glyphs, so distinct match offsets always map
+// to distinct columns), but the comparator is total by contract and is
+// tested directly — TestFoldSpanLess.
+func foldSpanLess(a, b foldSpan) bool {
+	if a.start != b.start {
+		return a.start < b.start
+	}
+	return a.end < b.end
 }
 
 // toolHeaderCount reports how many tool fold headers one render row carries.

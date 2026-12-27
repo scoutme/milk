@@ -20,6 +20,31 @@ import (
 //     swallowed both headers into one tool match and every column —
 //     including clicks on the thinking header — claimed the tool family.
 
+// TestFoldSpanLess pins the comparator's total order directly: start column
+// decides, and the end-column tie-break (unreachable from foldHeaderSpans
+// today — headers always start at distinct columns) stays covered and
+// deterministic for any future span source.
+func TestFoldSpanLess(t *testing.T) {
+	// distinct starts: end is irrelevant
+	if !foldSpanLess(foldSpan{foldFamilyTool, 3, 20}, foldSpan{foldFamilyThink, 5, 9}) {
+		t.Error("smaller start must order first regardless of end")
+	}
+	if foldSpanLess(foldSpan{foldFamilyThink, 5, 9}, foldSpan{foldFamilyTool, 3, 20}) {
+		t.Error("larger start must not order first")
+	}
+	// equal starts: end decides
+	if !foldSpanLess(foldSpan{foldFamilyTool, 4, 7}, foldSpan{foldFamilyThink, 4, 9}) {
+		t.Error("equal starts must order by end")
+	}
+	if foldSpanLess(foldSpan{foldFamilyThink, 4, 9}, foldSpan{foldFamilyTool, 4, 7}) {
+		t.Error("larger end must not order first on equal starts")
+	}
+	// identical spans: strict weak ordering — neither side is less
+	if foldSpanLess(foldSpan{foldFamilyTool, 4, 7}, foldSpan{foldFamilyTool, 4, 7}) {
+		t.Error("equal spans must not report less")
+	}
+}
+
 // TestFoldHitAt_GluedPairGlyphClick: users click the ▸ glyph. On a glued
 // tool pair the second glyph's CELL column must map to the second entry —
 // with byte-offset spans it mapped to the first.
