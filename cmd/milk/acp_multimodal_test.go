@@ -268,6 +268,7 @@ func TestACPSession_ConfigHotReload(t *testing.T) {
 	}
 	conn := &fakeACPConn{}
 	server := newACPServer(cfg, conn)
+	acpDrainOnCleanup(t, server) // last registration = first at teardown, before the HOME restore
 
 	cwd := t.TempDir()
 	newResp := acpRequest(t, server, "session/new", acp.NewSessionRequest{CWD: cwd}).(acp.NewSessionResponse)

@@ -725,12 +725,23 @@ type Agent struct {
 	payloadCompactionThreshold int
 	// compactTriggerTokens is the prompt size (tokens) at which a running turn
 	// compacts its own history, compared against the provider-reported prompt
-	// size of the previous request (lastPromptTokens). 0 disables the
+	// size of the previous request (lastPromptTokens) and the calibrated
+	// estimate of the outgoing one (estimatePromptTokens). 0 disables the
 	// token-based trigger (the payload-size one still applies).
 	compactTriggerTokens int
 	// lastPromptTokens is the previous request's total prompt size as the
-	// provider reported it (cached tokens included).
+	// provider reported it (cached tokens included) — from a successful
+	// response's usage block, or from the rejection body of a
+	// context-overflow error (see context_overflow.go).
 	lastPromptTokens int64
+	// estTokenBytes / estTokenTokens are the running calibration totals for
+	// the bytes-per-token ratio estimatePromptTokens applies (see
+	// reduction.go): every successful response teaches the agent what its
+	// request bytes actually cost in provider-reported tokens, which the
+	// hard-coded 4-bytes-per-token assumption gets wrong on tool-heavy or
+	// binary transcripts. Sampled in streamCompletionOnce.
+	estTokenBytes  int64
+	estTokenTokens int64
 	// reductionPolicy and pressureDenominator drive the layered context
 	// reduction ladder (issue #236): which static layers — instructions,
 	// then tool schemas — shrink at what context pressure before the
@@ -2516,6 +2527,7 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 	var lastToolCallSignature string
 	var consecutiveIdenticalToolCalls int
 	var payloadTrimCountThisTurn int
+	var overflowRecoveries int // context-overflow summarize-and-resend events this turn (see context_overflow.go)
 	var totalRecoveryCount int // aggregate across all detector types, for forced escalation (see loopRecoveryAction)
 	ngram := newReasoningNgramMonitor()
 	ngramRecoveryCount := 0
@@ -2576,33 +2588,6 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 			tools = nil
 		}
 
-		// Layered context reduction (issue #236): when the request is
-		// pressing against the context window, shrink the static layers —
-		// instructions first, then tool schemas — before any history
-		// compaction below is reached. Recomputed every iteration from the
-		// pristine msgs/tools (never mutated), so a layer eases back by
-		// itself once compaction or tool output frees room.
-		reqMsgs, reqTools := msgs, tools
-		if level := a.reductionLevel(msgs, tools); level > contextreduce.LevelNone {
-			reqTools = a.reduceTools(tools, level)
-			if spb != nil {
-				reqMsgs = make([]Message, len(msgs))
-				copy(reqMsgs, msgs)
-				reqMsgs[0] = Message{Role: "system", Content: spb.render(level, a.reductionPolicy)}
-				// The optional project orientation lives in the user message
-				// under the stable layout; shed it with the other optional layers.
-				if level >= contextreduce.LevelInstructions && userMsgIdx > 0 && userMsgIdx < len(reqMsgs) && reqMsgs[userMsgIdx].Role == "user" {
-					reqMsgs[userMsgIdx] = swapUserBlock(reqMsgs[userMsgIdx], spb.userBlockFull, spb.userBlockReduced)
-				}
-			}
-			obs.Inc(ctx, inferenceScope, "milk.inference.context_reduction",
-				attribute.String("layer", levelName(level)),
-				attribute.String("model", a.model),
-				attribute.String("agent", a.logRole()),
-			)
-			a.logDebugCtx(ctx, "context reduction active", "layer", levelName(level), "model", a.model, "prompt_tokens", a.lastPromptTokens)
-		}
-
 		// Proactive payload-size compaction: streamCompletionOnce's own
 		// per-request trim only ever shrinks a throwaway copy of msgs for
 		// one outgoing HTTP call — it never shrinks msgs itself, so the same
@@ -2627,22 +2612,85 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 		// bytes only approximate it, and the byte trim hard-drops instead of
 		// summarizing. Compacting here, with headroom left for the next tool
 		// result, is what keeps a long turn from losing its early work to a
-		// blunt trim or an overflow error.
-		if a.compactTriggerTokens > 0 && a.lastPromptTokens >= int64(a.compactTriggerTokens) && i >= tokenCompactRetryAt {
-			if compacted, idx, ok := a.compactForPayloadSize(ctx, sess, msgs, userMsgIdx); ok {
-				a.logWarnCtx(ctx, "context at compaction threshold, summarized older history",
-					"model", a.model, "agent", a.logRole(),
-					"prompt_tokens", a.lastPromptTokens, "trigger_tokens", a.compactTriggerTokens)
-				msgs, userMsgIdx = compacted, idx
-				payloadTrimCountThisTurn = 0
-			} else {
-				tokenCompactRetryAt = i + tokenCompactBackoff
+		// blunt trim or an overflow error. estimatePromptTokens joins the
+		// trigger because the provider's number is always one request old:
+		// history that grew by a huge tool result since the last response
+		// used to sail past both the trigger and the window before anything
+		// measured it (see context_overflow.go).
+		if a.compactTriggerTokens > 0 && i >= tokenCompactRetryAt {
+			estTokens := a.estimatePromptTokens(msgs, tools)
+			if a.lastPromptTokens >= int64(a.compactTriggerTokens) || estTokens >= int64(a.compactTriggerTokens) {
+				if compacted, idx, ok := a.compactForPayloadSize(ctx, sess, msgs, userMsgIdx); ok {
+					a.logWarnCtx(ctx, "context at compaction threshold, summarized older history",
+						"model", a.model, "agent", a.logRole(),
+						"prompt_tokens", a.lastPromptTokens, "estimated_tokens", estTokens, "trigger_tokens", a.compactTriggerTokens)
+					msgs, userMsgIdx = compacted, idx
+					payloadTrimCountThisTurn = 0
+				} else {
+					tokenCompactRetryAt = i + tokenCompactBackoff
+				}
+				a.lastPromptTokens = 0
 			}
-			a.lastPromptTokens = 0
+		}
+
+		// Layered context reduction (issue #236): when the request is
+		// pressing against the context window, shrink the static layers —
+		// instructions first, then tool schemas — before the history
+		// compaction above becomes necessary. Recomputed every iteration from
+		// the pristine msgs/tools (never mutated) — and after the compaction
+		// blocks, so a request built in an iteration whose compaction fired
+		// carries the compacted history: the compaction used to land one
+		// request late (reqMsgs was taken before it ran), the oversize
+		// request still went out, and that is exactly how a 172K-token prompt
+		// reached a 131K window. A layer also eases back by itself once
+		// compaction or tool output frees room.
+		reqMsgs, reqTools := msgs, tools
+		if level := a.reductionLevel(msgs, tools); level > contextreduce.LevelNone {
+			reqTools = a.reduceTools(tools, level)
+			if spb != nil {
+				reqMsgs = make([]Message, len(msgs))
+				copy(reqMsgs, msgs)
+				reqMsgs[0] = Message{Role: "system", Content: spb.render(level, a.reductionPolicy)}
+				// The optional project orientation lives in the user message
+				// under the stable layout; shed it with the other optional layers.
+				if level >= contextreduce.LevelInstructions && userMsgIdx > 0 && userMsgIdx < len(reqMsgs) && reqMsgs[userMsgIdx].Role == "user" {
+					reqMsgs[userMsgIdx] = swapUserBlock(reqMsgs[userMsgIdx], spb.userBlockFull, spb.userBlockReduced)
+				}
+			}
+			obs.Inc(ctx, inferenceScope, "milk.inference.context_reduction",
+				attribute.String("layer", levelName(level)),
+				attribute.String("model", a.model),
+				attribute.String("agent", a.logRole()),
+			)
+			a.logDebugCtx(ctx, "context reduction active", "layer", levelName(level), "model", a.model, "prompt_tokens", a.lastPromptTokens)
 		}
 
 		resp, fallbackRaw, toolCalls, emptyFallback, reasoningText, err := a.streamCompletionRetrying(ctx, reqMsgs, reqTools, out, userMsgIdx)
 		if err != nil {
+			// Context-overflow recovery (context_overflow.go): the provider
+			// rejected the request as larger than its window. Summarize older
+			// history until the calibrated estimate fits again and re-send,
+			// instead of failing a turn whose every later attempt would carry
+			// the same oversize payload. Runs on the pristine msgs, so the
+			// reduction ladder (which only ever shrinks request-scoped copies)
+			// recomputes from the compacted history on the retry.
+			var overflow *contextOverflowError
+			if errors.As(err, &overflow) && overflowRecoveries < maxOverflowRecoveries {
+				if compacted, idx, ok := a.compactForOverflow(ctx, sess, msgs, userMsgIdx, tools); ok {
+					overflowRecoveries++
+					msgs, userMsgIdx = compacted, idx
+					payloadTrimCountThisTurn = 0
+					a.lastPromptTokens = 0
+					a.logWarnCtx(ctx, "context overflow reported by provider, summarized older history and re-sending",
+						"model", a.model, "agent", a.logRole(),
+						"prompt_tokens", overflow.promptTokens, "ctx_tokens", overflow.ctxTokens)
+					obs.Inc(ctx, inferenceScope, "milk.inference.context_overflow_recovered",
+						attribute.String("model", a.model),
+						attribute.String("agent", agentRoleForMetrics(a.escalationName)),
+					)
+					continue
+				}
+			}
 			return msgs, err
 		}
 		lastReasoningText = reasoningText
@@ -4724,8 +4772,16 @@ func oldestDroppableSpan(msgs []Message, protectedIdx int) (start, end int, ok b
 // payloadCompactionMinSpan is the minimum number of messages a span must
 // contain before compactForPayloadSize bothers summarizing it — a tiny span
 // isn't worth an extra inference round-trip, and the existing per-request
-// hard-drop trim already handles it adequately on its own.
+// hard-drop trim already handles it adequately on its own. The count is only
+// a proxy for "worth it": a span below it can still qualify on raw size
+// (payloadCompactionMinBytes) — one tool result can be 100KB of binary output
+// in a single message, exactly the shape that overflowed a context window
+// while the count-based rule refused to touch it.
 const payloadCompactionMinSpan = 6
+
+// payloadCompactionMinBytes is the content size at which a span below
+// payloadCompactionMinSpan is still worth summarizing (see that const).
+const payloadCompactionMinBytes = 32 * 1024
 
 // messagesContentBytes approximates a message slice's wire size by summing
 // Content lengths only (ignoring ToolCalls/ContentParts/role overhead) — the
@@ -4803,7 +4859,7 @@ func (a *Agent) compactForPayloadSize(ctx context.Context, sess *session.Session
 			end++
 		}
 	}
-	if end-start < payloadCompactionMinSpan {
+	if end-start < payloadCompactionMinSpan && messagesEstimateBytes(msgs[start:end]) < payloadCompactionMinBytes {
 		return msgs, userMsgIdx, false
 	}
 
@@ -4837,6 +4893,32 @@ func (a *Agent) compactForPayloadSize(ctx context.Context, sess *session.Session
 		userMsgIdx -= (end - start) - 1
 	}
 	return compacted, userMsgIdx, true
+}
+
+// compactForOverflow is the context-overflow recovery's history shrink (see
+// context_overflow.go): up to maxOverflowCompactionPasses
+// compactForPayloadSize passes, until the calibrated estimate drops below
+// compactTriggerTokens — the window minus its output reserve, the same
+// denominator the reduction ladder and the compaction trigger use — or no
+// further span can be summarized. Each pass collapses a different span:
+// compactForPayloadSize's precedence takes prior turns first, then the older
+// half of the current turn's tool tail, so consecutive passes walk from the
+// oldest history toward the bloat. With no trigger configured (window
+// unknown) it simply takes the passes it can. Reports whether the history
+// actually shrank — the caller re-sends only then.
+func (a *Agent) compactForOverflow(ctx context.Context, sess *session.Session, msgs []Message, userMsgIdx int, tools []map[string]any) ([]Message, int, bool) {
+	shrunk := false
+	for pass := 0; pass < maxOverflowCompactionPasses; pass++ {
+		if a.compactTriggerTokens > 0 && a.estimatePromptTokens(msgs, tools) < int64(a.compactTriggerTokens) {
+			break
+		}
+		compacted, idx, ok := a.compactForPayloadSize(ctx, sess, msgs, userMsgIdx)
+		if !ok {
+			break
+		}
+		msgs, userMsgIdx, shrunk = compacted, idx, true
+	}
+	return msgs, userMsgIdx, shrunk
 }
 
 // imageRetryAttempts caps how many times streamCompletion retries a request
@@ -5297,6 +5379,15 @@ func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools 
 			"model", a.model, "agent", a.logRole(),
 			"status", httpResp.StatusCode, "body", string(b),
 			"elapsed", time.Since(inferenceStart).String())
+		if overflow := parseContextOverflow(httpResp.StatusCode, b); overflow != nil {
+			// The rejection reports the request's true token size — learn
+			// from it even though the request failed, so the compaction
+			// trigger and the reduction ladder see reality on the next
+			// attempt (lastPromptTokens is otherwise only updated on a 200,
+			// which left an overflowed turn blind to its own size).
+			a.lastPromptTokens = overflow.promptTokens
+			return "", "", nil, false, "", 0, overflow
+		}
 		return "", "", nil, false, "", 0, fmt.Errorf("inference server error %d: %s", httpResp.StatusCode, b)
 	}
 
@@ -5314,6 +5405,11 @@ func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools 
 	}
 	if promptTokens > 0 {
 		a.lastPromptTokens = promptTokens
+		// Calibration sample for estimatePromptTokens: what this request's
+		// text bytes actually cost in provider-reported tokens. Images are
+		// excluded on both sides (their cost is modeled by the
+		// imageEstimateBytes convention).
+		a.noteTokenDensity(len(body)-imageDataBytes(req.Messages), promptTokens-max(imageTokens, 0))
 	}
 	// det.RawBlock() == "" already implies there is no usable block content
 	// regardless of whether the detector is still formally InBlock() — a

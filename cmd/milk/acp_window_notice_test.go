@@ -41,7 +41,9 @@ func newWindowNoticeServer(t *testing.T, cfgJSON string) (*acpServer, *fakeACPCo
 		t.Fatalf("LoadMerged: %v", err)
 	}
 	conn := &fakeACPConn{}
-	return newACPServer(cfg, conn), conn
+	server := newACPServer(cfg, conn)
+	acpDrainOnCleanup(t, server) // last registration = first at teardown, before the HOME restore
+	return server, conn
 }
 
 // windowNoticeWith returns the first notice chunk mentioning the unknown

@@ -332,7 +332,7 @@ func foldHeaderStyleRow(row string) bool {
 }
 
 // thinkHeaderCount reports how many fold headers one render row of the wrapped
-// transcript carries (0 or 1 in practice). Two conditions must hold:
+// transcript carries. Two conditions must hold:
 //
 //   - the row carries a *complete* header, not just the prefix — ordinary
 //     transcript text that mentions "▸ thinking · " without a line count never
@@ -348,8 +348,12 @@ func foldHeaderStyleRow(row string) bool {
 //     complete the quoted header looks. An answer that merely quotes the header format
 //     carries no surface and never does.
 //
-// Reasoning text is model output, not adversarial input, and the worst case is
-// a mis-targeted fold toggle — a quoted, surface-painted full header is the
+// Beyond the paint gate the count comes from foldHeaderSpans, so a think
+// shape quoted inside a TOOL header's summary ("▸ bash · grep '▸ thinking ·
+// 2 lines' — 3 lines") never counts either: it is body text of the tool
+// header, and it used to skew every think ordinal below it. Reasoning text
+// is model output, not adversarial input, and the worst case is a
+// mis-targeted fold toggle — a quoted, surface-painted full header is the
 // residual case accepted here.
 func thinkHeaderCount(row string) int {
 	// The surface check only exists in the painted render: paintLines is a
@@ -358,7 +362,13 @@ func thinkHeaderCount(row string) int {
 	if isTTY && !foldHeaderStyleRow(row) {
 		return 0
 	}
-	return len(thinkHeaderRe.FindAllString(ansi.Strip(row), -1))
+	n := 0
+	for _, sp := range foldHeaderSpans(ansi.Strip(row)) {
+		if sp.family == foldFamilyThink {
+			n++
+		}
+	}
+	return n
 }
 
 // thinkBlockAtLine maps a clicked transcript row to the think-block index

@@ -211,21 +211,6 @@ func (m *model) renderToolBlock(b *toolBlock) string {
 // block a few entries before the clicked one.
 var toolHeaderRe = regexp.MustCompile(`[▸▾] .+? — [0-9]+ lines?( · running| · error)?`)
 
-// toolHeaderCount reports how many tool fold headers one render row carries.
-// Same argument as thinkHeaderCount: a complete header, *and* the header's
-// own paint on the surface (foldHeaderStyleRow) — the container signature.
-// A quote without the paint never counts off-TTY; on a surface-painted body
-// row (an expanded container holding output that quotes the format), the
-// paint signature separates header from body so quoted headers can't skew
-// the ordinal below them. Off-TTY — paintLines no-op — the check is skipped,
-// mirroring the think side.
-func toolHeaderCount(row string) int {
-	if isTTY && !foldHeaderStyleRow(row) {
-		return 0
-	}
-	return len(toolHeaderRe.FindAllString(ansi.Strip(row), -1))
-}
-
 // foldFamilyNone / foldFamilyThink / foldFamilyTool label which fold family
 // a click row belongs to.
 const (
@@ -234,36 +219,125 @@ const (
 	foldFamilyTool
 )
 
+// foldSpan is one fold header's extent on a render row: its family and its
+// [start,end) in terminal CELL columns — the coordinate system a mouse
+// click reports (ev.X), NOT the byte offsets the header patterns return.
+type foldSpan struct {
+	family     int
+	start, end int
+}
+
+// foldHeaderSpans finds every fold header one ANSI-stripped render row
+// carries and returns their extents in cell columns, sorted by (start,
+// end). Three rules beyond the raw patterns:
+//
+//  1. Think spans match FIRST and are masked out (byte-preserving) before
+//     the tool pattern runs. The tool span is lazy (`.+?`) but still anchors
+//     at ANY [▸▾] glyph, so on a glued "▸ thinking · 2 lines▸ bash · x — 3
+//     lines" row it starts on the THINK glyph and swallows across to the
+//     tool's ` — N lines` tail — one tool match overlapping the think
+//     match, every column on the row claiming the tool family. Masking the
+//     think spans kills the swallow and the overlap.
+//  2. A think match contained in a tool span is dropped: a tool summary can
+//     quote the think format ("▸ bash · grep '▸ thinking · 2 lines' — 3
+//     lines"), and that quote is body text of the tool header, not a second
+//     header — counting it used to skew every think ordinal below it.
+//  3. Offsets convert to cell columns via ansi.StringWidth of the prefix.
+//     The patterns report byte offsets, but every header carries multi-byte
+//     glyphs (▸ 3 bytes, · 2, — 3): byte spans ran 2–5+ columns right of
+//     the visible text, so a click on a glued row's later entry landed
+//     inside the earlier entry's span and toggled the block before it.
+//
+// The container paint gate stays the callers' (foldHeaderStyleRow): a
+// header shape without the container signature is body text.
+func foldHeaderSpans(s string) []foldSpan {
+	masked := []byte(s)
+	type bspan struct{ start, end int }
+	var think []bspan
+	for _, m := range thinkHeaderRe.FindAllStringIndex(s, -1) {
+		think = append(think, bspan{m[0], m[1]})
+		for i := m[0]; i < m[1]; i++ {
+			masked[i] = ' '
+		}
+	}
+	col := func(off int) int { return ansi.StringWidth(s[:off]) }
+	var spans []foldSpan
+	for _, m := range toolHeaderRe.FindAllStringIndex(string(masked), -1) {
+		spans = append(spans, foldSpan{foldFamilyTool, col(m[0]), col(m[1])})
+	}
+	for _, t := range think {
+		c0, c1 := col(t.start), col(t.end)
+		quoted := false
+		for _, sp := range spans {
+			if sp.family == foldFamilyTool && c0 >= sp.start && c1 <= sp.end {
+				quoted = true
+				break
+			}
+		}
+		if !quoted {
+			spans = append(spans, foldSpan{foldFamilyThink, c0, c1})
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool { return foldSpanLess(spans[i], spans[j]) })
+	return spans
+}
+
+// foldSpanLess is the total order over fold spans: start column first, end
+// column as the tie-break. Ties cannot arise from foldHeaderSpans today
+// (every header carries visible glyphs, so distinct match offsets always map
+// to distinct columns), but the comparator is total by contract and is
+// tested directly — TestFoldSpanLess.
+func foldSpanLess(a, b foldSpan) bool {
+	if a.start != b.start {
+		return a.start < b.start
+	}
+	return a.end < b.end
+}
+
+// toolHeaderCount reports how many tool fold headers one render row carries.
+// Same argument as thinkHeaderCount: a complete header, *and* the header's
+// own paint on the surface (foldHeaderStyleRow) — the container signature.
+// A quote without the paint never counts off-TTY; on a surface-painted body
+// row (an expanded container holding output that quotes the format), the
+// paint signature separates header from body so quoted headers can't skew
+// the ordinal below them. Off-TTY — paintLines no-op — the check is skipped,
+// mirroring the think side. The spans come from foldHeaderSpans (think
+// spans masked first), so a think header glued on the same row can never be
+// swallowed into a tool match.
+func toolHeaderCount(row string) int {
+	if isTTY && !foldHeaderStyleRow(row) {
+		return 0
+	}
+	n := 0
+	for _, sp := range foldHeaderSpans(ansi.Strip(row)) {
+		if sp.family == foldFamilyTool {
+			n++
+		}
+	}
+	return n
+}
+
 // foldHitAt maps a click on one render row to the fold header the click
-// landed on: the family whose header span contains the click column
-// (ANSI-stripped coordinates) and the header's ordinal within the row. The
-// markdown reflow can glue two headers — even one of each family — onto a
-// single row, so a row can hold several clickable headers and the column
-// decides which one the user meant. A row with exactly one header claims
-// the click wherever on the row it landed (container rows paint full-width;
-// a click on the padding is still "on the header"); with several, a click
-// outside every span falls back to the nearest header at or before the
-// column, else the first. col < 0 selects the first header — the
-// column-less path the family at-line helpers use. The container paint gate
-// is the count predicates' (a quoted header shape without the container
-// signature is body text).
+// landed on: the family whose header span contains the click column (cell
+// columns — the coordinate system of ev.X, see foldHeaderSpans) and the
+// header's ordinal within the row. The markdown reflow can glue two headers
+// — even one of each family — onto a single row, so a row can hold several
+// clickable headers and the column decides which one the user meant. A row
+// with exactly one header claims the click wherever on the row it landed
+// (container rows paint full-width; a click on the padding is still "on the
+// header"); with several, a click outside every span falls back to the
+// nearest header at or before the column, else the first. col < 0 selects
+// the first header — the column-less path the family at-line helpers use.
+// The container paint gate is the count predicates' (a quoted header shape
+// without the container signature is body text).
 func foldHitAt(row string, col int) (family, ordinal int) {
 	if isTTY && !foldHeaderStyleRow(row) {
 		return foldFamilyNone, -1
 	}
-	s := ansi.Strip(row)
-	type hit struct{ family, start, end int }
-	var hits []hit
-	for _, m := range toolHeaderRe.FindAllStringIndex(s, -1) {
-		hits = append(hits, hit{foldFamilyTool, m[0], m[1]})
-	}
-	for _, m := range thinkHeaderRe.FindAllStringIndex(s, -1) {
-		hits = append(hits, hit{foldFamilyThink, m[0], m[1]})
-	}
+	hits := foldHeaderSpans(ansi.Strip(row))
 	if len(hits) == 0 {
 		return foldFamilyNone, -1
 	}
-	sort.Slice(hits, func(i, j int) bool { return hits[i].start < hits[j].start })
 	pick := 0
 	if col >= 0 {
 		pick = -1

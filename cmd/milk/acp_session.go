@@ -435,6 +435,17 @@ func (as *acpSession) close() {
 		as.removeShellListener()
 		as.removeShellListener = nil
 	}
+	// Persist under turnMu, the lock every turn-side write to the session
+	// takes (ForceState, PrimaryNonce, AddTurn, ... in runPrimaryWithSession):
+	// Save marshals the whole struct, so flushing outside the lock raced a
+	// still-running turn — go test -race caught this save against
+	// runPrimaryWithSession's writes when the teardown drain (or a client's
+	// session/close) landed mid-turn. The cancel above makes the wait short:
+	// the cancelled turn unwinds, and its own turn-end save (also under
+	// turnMu) has flushed by the time this runs — so this final save lands
+	// after the turn stopped writing instead of alongside it.
+	as.turnMu.Lock()
+	defer as.turnMu.Unlock()
 	// Best-effort persist: the file is saved at every turn end already, so
 	// this only flushes whatever changed since. Nothing useful to do with
 	// the error on a teardown path (same convention as other save sites).

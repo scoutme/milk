@@ -83,7 +83,99 @@ func acpTestServerWithAgent(t *testing.T, h http.HandlerFunc, agentExtra string)
 	}
 
 	conn := &fakeACPConn{}
-	return newACPServer(cfg, conn), conn
+	server := newACPServer(cfg, conn)
+	// Registered LAST (t.Cleanup is LIFO, so it runs FIRST at teardown):
+	// the async-work drain must run before the t.Setenv HOME restores above
+	// it, while $HOME still points at this test's sandbox — see
+	// drainACPSessions for why. Keep this call at the END of the factory,
+	// after every t.Setenv/t.Cleanup registration.
+	acpDrainOnCleanup(t, server)
+	return server, conn
+}
+
+// acpDrainOnCleanup registers drainACPSessions as the test's teardown drain.
+// Register it as the LAST cleanup of a factory (after all t.Setenv calls):
+// cleanups run LIFO, so the drain then runs before the HOME restores and
+// every session write it performs still resolves inside this test's sandbox.
+func acpDrainOnCleanup(t *testing.T, server *acpServer) {
+	t.Helper()
+	t.Cleanup(func() { drainACPSessions(t, server) })
+}
+
+// acpDrained remembers sessions an earlier drain already quiesced, so a
+// drainACPSessions call from a test body followed by the factory's cleanup
+// drain is a cheap no-op instead of a second 5s turnMu wait (the mutex is
+// deliberately still held from the first drain).
+var acpDrained sync.Map // *acpSession → struct{}{}
+
+// acpDrainTimeout bounds every wait in drainACPSessions; on expiry the drain
+// reports loudly (a stuck turn/job is a real bug) instead of hanging the
+// suite.
+const acpDrainTimeout = 5 * time.Second
+
+// drainACPSessions quiesces everything a test's sessions started, so no
+// goroutine outlives the test and writes shared state under whatever $HOME
+// the NEXT test has installed by then — the
+// TestACPServer_SessionList_SortedFilteredTitled pollution flake: the
+// background-job test's automatic follow-up turn (SetOnDone →
+// requestFollowup → runFollowup) persisted its session via session.Save,
+// which resolves ~/.milk/sessions from the env at write time, and the file
+// landed in the listing test's store (a stray "background agent job_1 …"
+// row). Steps, in order:
+//
+//  1. close() every session — the closed flag gates follow-ups that have not
+//     started yet (acp_followup.go) and cancel() aborts an in-flight turn,
+//     so its turn-end session.Save happens NOW, while HOME is still right;
+//  2. wait for each session's turn to unwind, then KEEP turnMu — a straggler
+//     requestFollowup that slipped past the closed check before step 1 finds
+//     the turn busy, defers instead of running, and the deferred path is
+//     closed-gated, so nothing can start a turn (and reach a turn-end save)
+//     after the drain returns;
+//  3. wait for background jobs to finish — their done callbacks and
+//     state-file writes belong to this test and its sandbox.
+func drainACPSessions(t *testing.T, server *acpServer) {
+	t.Helper()
+	server.mu.Lock()
+	all := make([]*acpSession, 0, len(server.sessions))
+	for _, as := range server.sessions {
+		all = append(all, as)
+	}
+	server.mu.Unlock()
+
+	live := make([]*acpSession, 0, len(all))
+	for _, as := range all {
+		if _, done := acpDrained.LoadOrStore(as, struct{}{}); !done {
+			live = append(live, as)
+		}
+	}
+
+	for _, as := range live {
+		as.close()
+	}
+
+	deadline := time.Now().Add(acpDrainTimeout)
+	for _, as := range live {
+		for !as.turnMu.TryLock() {
+			if time.Now().After(deadline) {
+				t.Errorf("drainACPSessions: session %s turn still running after %s", as.id, acpDrainTimeout)
+				return
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		// Deliberately never unlocked: holding turnMu is what stops a
+		// straggler follow-up (a requestFollowup that passed its closed check
+		// before step 1) from ever starting a turn again — it fails TryLock,
+		// takes the followupRetryLater path, and that path is closed-gated.
+	}
+	for _, as := range live {
+		for as.mgr != nil && as.mgr.ActiveCount() > 0 {
+			if time.Now().After(deadline) {
+				t.Errorf("drainACPSessions: %d background job(s) of session %s still active after %s", as.mgr.ActiveCount(), as.id, acpDrainTimeout)
+				return
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
 }
 
 func acpRequest(t *testing.T, s *acpServer, method string, params any) any {
