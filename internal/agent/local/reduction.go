@@ -2,6 +2,7 @@ package local
 
 import (
 	"encoding/json"
+	"math"
 	"sync"
 
 	"github.com/scoutme/milk/internal/config"
@@ -156,14 +157,15 @@ func (a *Agent) noteToolUsed(name string) { a.usedTools.note(name) }
 // reductionLevel picks the ladder level for the next request. It prefers
 // the provider-reported prompt size of the previous request; before the
 // provider has reported anything (first iteration, or right after a
-// compaction reset) it falls back to a chars/4 token estimate.
+// compaction reset) it falls back to the calibrated estimate
+// (estimatePromptTokens).
 func (a *Agent) reductionLevel(msgs []Message, tools []map[string]any) contextreduce.Level {
 	if !a.reductionPolicy.Enabled || a.pressureDenominator <= 0 {
 		return contextreduce.LevelNone
 	}
 	promptTokens := a.lastPromptTokens
 	if promptTokens <= 0 {
-		promptTokens = int64((messagesEstimateBytes(msgs) + toolsContentBytes(tools)) / 4)
+		promptTokens = a.estimatePromptTokens(msgs, tools)
 	}
 	if promptTokens <= 0 {
 		return contextreduce.LevelNone
@@ -203,6 +205,78 @@ func toolsContentBytes(tools []map[string]any) int {
 		}
 	}
 	return n
+}
+
+// Token-density calibration: the fallback token estimator below used to
+// hard-code 4 bytes per token, the prose assumption the char/byte budgets
+// also make. Real tool-heavy transcripts — JSON, source, numbers, binary
+// tool output — were observed at ~2.2 bytes/token, which under-estimated a
+// request by 1.75x and let it reach the provider ~40K tokens over its
+// window. Every successful response's provider-reported prompt_tokens is a
+// ground-truth sample for the bytes actually sent (and every context-overflow
+// rejection is one too, via streamCompletionOnce), so the ratio now
+// recalibrates continuously — and stays clamped where either error direction
+// remains harmless.
+const (
+	bytesPerTokenDefault = 4.0
+	bytesPerTokenMin     = 1.25
+	bytesPerTokenMax     = 8.0
+)
+
+// bytesPerToken returns the calibrated bytes-per-token ratio for this
+// agent's requests: the running sample average once any response has taught
+// us what its bytes cost in provider-reported tokens, else the 4-bytes-per-
+// token prose default. Clamped to [bytesPerTokenMin, bytesPerTokenMax].
+func (a *Agent) bytesPerToken() float64 {
+	if a.estTokenTokens <= 0 {
+		return bytesPerTokenDefault
+	}
+	r := float64(a.estTokenBytes) / float64(a.estTokenTokens)
+	return min(max(r, bytesPerTokenMin), bytesPerTokenMax)
+}
+
+// noteTokenDensity records one calibration sample. textBytes is the request
+// body's non-image bytes (what went on the wire minus base64 image data);
+// textTokens the provider-reported prompt tokens minus any it attributed to
+// images. Images are excluded on both sides — their token cost is modeled by
+// the imageEstimateBytes convention, not by text density.
+func (a *Agent) noteTokenDensity(textBytes int, textTokens int64) {
+	if textBytes <= 0 || textTokens <= 0 {
+		return
+	}
+	a.estTokenBytes += int64(textBytes)
+	a.estTokenTokens += textTokens
+}
+
+// estimatePromptTokens estimates the token size of the next request from its
+// content bytes and the calibrated bytes-per-token ratio. It is the
+// pre-send counterpart to the provider-reported lastPromptTokens: that
+// number is always one request old, and history can grow by a huge tool
+// result in between. Images keep the imageEstimateBytes/4 convention (their
+// wire size is not text density); everything else — including tool-call
+// names/arguments, which ride in Message.ToolCalls and would otherwise be
+// invisible to the byte counters — divides by the ratio.
+//
+// Estimates the UNREDUCED request (pristine msgs/tools, before the layered
+// reduction ladder shrinks the static layers), which is the conservative
+// direction: the trigger fires a little early on a reduction-shrunk request
+// and eases back by itself once compaction frees room.
+func (a *Agent) estimatePromptTokens(msgs []Message, tools []map[string]any) int64 {
+	images := 0
+	toolCallBytes := 0
+	for _, m := range msgs {
+		for _, p := range m.ContentParts {
+			if p.ImageURL != nil {
+				images++
+			}
+		}
+		for _, tc := range m.ToolCalls {
+			toolCallBytes += len(tc.Function.Name) + len(tc.Function.Arguments)
+		}
+	}
+	textBytes := messagesEstimateBytes(msgs) - images*imageEstimateBytes + toolsContentBytes(tools) + toolCallBytes
+	// Rounded up: a guard must never estimate below the true size.
+	return int64(math.Ceil(float64(max(textBytes, 0))/a.bytesPerToken())) + int64(images*imageEstimateBytes)/4
 }
 
 // reduceTools applies the tool-side layers for the given level and returns
