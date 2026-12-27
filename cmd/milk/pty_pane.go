@@ -197,11 +197,13 @@ func (m *model) renderPTYPane(h, w int) string {
 	total := len(p.scrollback) + len(lines)
 	end := total - p.scrollOff
 	if end < 1 {
-		end = 1 // pinned at the oldest available line
+		// Pinned at the oldest available line. total ≥ 1 by construction —
+		// strings.Split always yields at least one element — so total-1 ≥ 0
+		// and scrollOff cannot go negative here; the old `scrollOff < 0`
+		// clamp below this branch was unreachable defensive code (the
+		// scrollOff ≤ 0 guard at the top already returns for negatives).
+		end = 1
 		p.scrollOff = total - 1
-	}
-	if p.scrollOff < 0 {
-		p.scrollOff = 0
 	}
 	start := end - h
 	if start < 0 {

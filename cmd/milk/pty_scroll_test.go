@@ -192,3 +192,89 @@ func TestPTYStatusScrolledHint(t *testing.T) {
 		t.Errorf("scrolled status missing the hint: %q", s)
 	}
 }
+
+// TestPTYScroll_CapTrimAndPinnedOldest: the 5000-line cap must trim under
+// the hook, and a view scrolled beyond the trimmed history (the state the
+// cap-plus-scrolled combination produces) must pin at the oldest available
+// line instead of rendering an empty or negative window.
+func TestPTYScroll_CapTrimAndPinnedOldest(t *testing.T) {
+	vt := midterm.NewTerminal(4, 30)
+	state := &ptyPaneState{vt: vt}
+	attachPTYScrollback(state)
+
+	var b strings.Builder
+	for i := 1; i <= 5010; i++ {
+		b.WriteString("L")
+		b.WriteString(strconv.Itoa(i))
+		b.WriteString("\r\n")
+	}
+	writePTY(t, state, b.String())
+
+	state.vtMu.Lock()
+	n := len(state.scrollback)
+	oldest := ""
+	if n > 0 {
+		oldest = state.scrollback[0]
+	}
+	state.vtMu.Unlock()
+	if n != ptyScrollbackMax {
+		t.Fatalf("scrollback = %d lines, want the cap at %d", n, ptyScrollbackMax)
+	}
+
+	// The end<1 pin branch: scrollOff past total, exactly the state the cap
+	// leaves behind when it trims under a scrolled view (scrollBy clamps to
+	// the pre-trim length; the next hook push then removes the oldest line
+	// while scrollOff++ moves past it). Set directly — the arithmetic is
+	// what renderPTYPane must defend against, however it arises.
+	state.scrollBy(10_000)
+	state.vtMu.Lock()
+	state.scrollOff = ptyScrollbackMax + 5
+	state.vtMu.Unlock()
+
+	m := &model{ptyPane: state}
+	out := m.renderPTYPane(4, 30)
+	if !strings.Contains(out, oldest) {
+		t.Errorf("pinned render missing the oldest available line %q:\n%q", oldest, out)
+	}
+	// total = 5000 scrollback + 4 screen rows → pinned scrollOff = total-1.
+	if off := state.scrolledLines(); off != ptyScrollbackMax+3 {
+		t.Errorf("pinned render left scrollOff = %d, want %d", off, ptyScrollbackMax+3)
+	}
+}
+
+// TestPTYSnapshot_TrimsScrollbackTail: the exit snapshot keeps only the
+// last ptySnapshotScrollbackMax history lines — a long command must not
+// dump thousands of lines into the transcript.
+func TestPTYSnapshot_TrimsScrollbackTail(t *testing.T) {
+	vt := midterm.NewTerminal(4, 30)
+	state := &ptyPaneState{vt: vt}
+	attachPTYScrollback(state)
+
+	var b strings.Builder
+	for i := 1; i <= 150; i++ {
+		b.WriteString("S")
+		b.WriteString(strconv.Itoa(i))
+		b.WriteString("\r\n")
+	}
+	writePTY(t, state, b.String())
+
+	state.vtMu.Lock()
+	n := len(state.scrollback)
+	tail := []string(nil)
+	if n > ptySnapshotScrollbackMax {
+		tail = append(tail, state.scrollback[n-ptySnapshotScrollbackMax:]...)
+	}
+	state.vtMu.Unlock()
+	if len(tail) == 0 {
+		t.Fatalf("scrollback = %d lines, need > %d to exercise the tail trim", n, ptySnapshotScrollbackMax)
+	}
+
+	m := &model{ptyPane: state}
+	snap := m.ptySnapshot()
+	if !strings.HasPrefix(snap, tail[0]) {
+		t.Errorf("snapshot must start at the trimmed tail (%q), got prefix %q", tail[0], snap[:min(len(snap), 40)])
+	}
+	if !strings.Contains(snap, tail[len(tail)-1]) {
+		t.Errorf("snapshot tail lost its newest line %q", tail[len(tail)-1])
+	}
+}

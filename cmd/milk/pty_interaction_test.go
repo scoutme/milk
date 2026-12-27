@@ -212,3 +212,79 @@ func TestViewBody_PTYYieldsToPrompt(t *testing.T) {
 		t.Errorf("the shell must yield the slot to the prompt:\n%q", view)
 	}
 }
+
+// TestPTYKey_RotationPagingCursor: the panel set's remaining keys — focus
+// rotation (shift+pgup/pgdn), the cursor's up motion, and paging (pgup/
+// pgdown) — execute against the focused panel and never reach the shell.
+func TestPTYKey_RotationPagingCursor(t *testing.T) {
+	m, r := ptyTestModel(t)
+	m.panelFocus = regionProject
+	m.panelCursorLine = 1
+
+	quiet := func(key tea.KeyPressMsg, what string) {
+		t.Helper()
+		next, _ := m.handlePTYKey(key)
+		mm := next.(model)
+		if got := readPTY(t, r); got != "" {
+			t.Fatalf("%s leaked to the shell: %q", what, got)
+		}
+		m = &mm
+	}
+
+	// Rotation: both variants run the rotate body (one visible panel keeps
+	// focus where it is — the command still executes).
+	quiet(tea.KeyPressMsg{Code: tea.KeyPgUp, Mod: tea.ModShift}, "shift+pgup")
+	quiet(tea.KeyPressMsg{Code: tea.KeyPgDown, Mod: tea.ModShift}, "shift+pgdown")
+	if m.panelFocus != regionProject {
+		t.Errorf("rotation with a single visible panel lost focus: %v", m.panelFocus)
+	}
+
+	// Cursor up from row 1 → row 0.
+	quiet(tea.KeyPressMsg{Code: tea.KeyUp}, "up")
+	if m.panelCursorLine != 0 {
+		t.Errorf("up must move the cursor to 0, got %d", m.panelCursorLine)
+	}
+
+	// Paging runs scrollFocusedPanel (offsets clamp on a short panel — the
+	// branch executes regardless).
+	quiet(tea.KeyPressMsg{Code: tea.KeyPgUp}, "pgup")
+	quiet(tea.KeyPressMsg{Code: tea.KeyPgDown}, "pgdown")
+}
+
+// TestPTYKey_CtrlCCopiesPanelSelection: while the shell owns typing, the
+// visible-view rule still applies — an active panel selection copies on
+// Ctrl+C instead of forwarding ^C to the shell.
+func TestPTYKey_CtrlCCopiesPanelSelection(t *testing.T) {
+	m, r := ptyTestModel(t)
+	m.panelSelText = "selected panel text"
+
+	next, cmd := m.handlePTYKey(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	nm := next.(model)
+	if nm.panelSelText != "" {
+		t.Error("Ctrl+C must clear the copied selection")
+	}
+	if !strings.Contains(nm.copyFeedback, "copied") {
+		t.Errorf("Ctrl+C must report the copy, got %q", nm.copyFeedback)
+	}
+	if cmd == nil {
+		t.Error("want the copy-feedback clear command")
+	}
+	if got := readPTY(t, r); got != "" {
+		t.Fatalf("shell received ^C despite a selection: %q", got)
+	}
+}
+
+// TestPTYUpdateDispatch: the KeyPress leaf in updateInner must route to
+// handlePTYKey — the pane's gate sits below every modal and the attach
+// view, so only an Update-driven test proves the wiring (the sibling
+// tests call handlePTYKey directly).
+func TestPTYUpdateDispatch(t *testing.T) {
+	m, r := ptyTestModel(t)
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	if next == nil {
+		t.Fatal("Update returned nothing")
+	}
+	if got := readPTY(t, r); got != "x" {
+		t.Fatalf("Update did not dispatch to the pane, shell got %q", got)
+	}
+}
