@@ -107,6 +107,54 @@ func TestRender_NeitherSet(t *testing.T) {
 	}
 }
 
+func TestRender_PromptFileTildeExpansion(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "prompt.md"), []byte("tilde file"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	ac := config.AgentConfig{PromptFile: "~/prompt.md"}
+	got, err := Render(ac, PlaceholderVars{})
+	if err != nil {
+		t.Fatalf("unexpected error with ~/ prompt_file: %v", err)
+	}
+	if !strings.Contains(got, "tilde file") {
+		t.Errorf("tilde path not resolved; got %q", got)
+	}
+}
+
+func TestExpandHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	cases := []struct {
+		in, want string
+	}{
+		{"~/prompts/p.md", filepath.Join(home, "prompts", "p.md")},
+		{"~", home},
+		{"/abs/path.md", "/abs/path.md"},
+		{"~otheruser/p.md", "~otheruser/p.md"},
+		{"relative.md", "relative.md"},
+	}
+	for _, c := range cases {
+		if got := expandHome(c.in); got != c.want {
+			t.Errorf("expandHome(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestExpandHome_UnresolvableHome(t *testing.T) {
+	// Empty HOME (and USERPROFILE on Windows) makes os.UserHomeDir fail —
+	// expandHome must then return the input unchanged instead of mangling it.
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	for _, in := range []string{"~/p.md", "~"} {
+		if got := expandHome(in); got != in {
+			t.Errorf("expandHome(%q) = %q, want unchanged input", in, got)
+		}
+	}
+}
+
 func TestRender_ToolsSubstitution(t *testing.T) {
 	ac := config.AgentConfig{
 		Prompt: "Available tools: {{milk:tools}}",

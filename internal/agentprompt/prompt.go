@@ -7,6 +7,7 @@ package agentprompt
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/scoutme/milk/internal/config"
@@ -45,7 +46,7 @@ func Render(ac config.AgentConfig, vars PlaceholderVars) (string, error) {
 
 	switch {
 	case ac.PromptFile != "":
-		data, err := os.ReadFile(ac.PromptFile)
+		data, err := os.ReadFile(expandHome(ac.PromptFile))
 		if err != nil {
 			return "", fmt.Errorf("agentprompt: reading prompt_file %q: %w", ac.PromptFile, err)
 		}
@@ -74,4 +75,21 @@ func Render(ac config.AgentConfig, vars PlaceholderVars) (string, error) {
 // When value is empty, the placeholder is removed entirely (replaced with "").
 func substitute(src, placeholder, value string) string {
 	return strings.ReplaceAll(src, placeholder, value)
+}
+
+// expandHome resolves a leading "~/" (or a bare "~") to the user's home
+// directory so prompt_file can use the documented "~/.milk/prompts/…" form.
+// Any other path — including "~otheruser/…" — is returned unchanged.
+func expandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return p
+	}
+	if p == "~" {
+		return home
+	}
+	return filepath.Join(home, p[2:])
 }
