@@ -282,25 +282,59 @@ func TestFetchJSON_Non2xx(t *testing.T) {
 	}
 }
 
-// TestOpenURL spawns the platform opener (guarded: skipped when the opener
-// binary is absent). The launched process is never waited on, matching
-// OpenURL's contract; a no-display environment just makes it exit nonzero.
+// TestOpenURL intercepts the opener spawn through the execCommand seam, so no
+// platform — Windows, macOS or Linux — ever opens a real browser window during
+// test runs: the previous implementation spawned the genuine opener and popped
+// an about:blank tab on every desktop run. It still exercises Start() on the
+// returned cmd (a harmless no-op process stands in for the opener).
 func TestOpenURL(t *testing.T) {
-	var opener string
-	switch runtime.GOOS {
-	case "darwin":
-		opener = "open"
-	case "windows":
-		opener = "cmd"
-	default:
-		opener = "xdg-open"
+	orig := execCommand
+	t.Cleanup(func() { execCommand = orig })
+
+	var gotName string
+	var gotArgs []string
+	execCommand = func(name string, args ...string) *exec.Cmd {
+		gotName, gotArgs = name, args
+		if runtime.GOOS == "windows" {
+			return exec.Command("cmd", "/c", "exit", "0")
+		}
+		return exec.Command("true")
 	}
-	if _, err := exec.LookPath(opener); err != nil {
-		t.Skipf("opener %q not available", opener)
-	}
+
 	// Must return promptly (Start, not Run) with no error once spawned.
 	if err := OpenURL("about:blank"); err != nil {
-		t.Errorf("OpenURL: %v", err)
+		t.Fatalf("OpenURL: %v", err)
+	}
+	wantName, _ := openURLCommand(runtime.GOOS, "about:blank")
+	if gotName != wantName {
+		t.Errorf("spawned opener = %q, want %q", gotName, wantName)
+	}
+	if len(gotArgs) == 0 || gotArgs[len(gotArgs)-1] != "about:blank" {
+		t.Errorf("args = %q, want url as last argument", gotArgs)
+	}
+}
+
+// TestOpenURLCommand pins the per-platform opener command for every GOOS on
+// any host, so the darwin/windows branches stay covered without a Mac or
+// Windows runner.
+func TestOpenURLCommand(t *testing.T) {
+	cases := []struct {
+		goos     string
+		wantName string
+		wantArgs []string
+	}{
+		{"darwin", "open", []string{"about:blank"}},
+		{"windows", "cmd", []string{"/c", "start", "", "about:blank"}},
+		{"linux", "xdg-open", []string{"about:blank"}},
+	}
+	for _, c := range cases {
+		name, args := openURLCommand(c.goos, "about:blank")
+		if name != c.wantName {
+			t.Errorf("openURLCommand(%s) name = %q, want %q", c.goos, name, c.wantName)
+		}
+		if strings.Join(args, "\x00") != strings.Join(c.wantArgs, "\x00") {
+			t.Errorf("openURLCommand(%s) args = %q, want %q", c.goos, args, c.wantArgs)
+		}
 	}
 }
 
