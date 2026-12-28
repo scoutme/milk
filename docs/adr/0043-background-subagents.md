@@ -30,7 +30,7 @@ Added to `internal/agent/local`'s built-in tool schema (`schemas()` in `tools.go
   "type": "function",
   "function": {
     "name": "spawn_background_agent",
-    "description": "Fork an independent copy of yourself to research a narrow, self-contained question in the background — reading files, grepping, running commands — without using up your own context. You are notified with a summary when it completes; you do not block on it and must not fabricate a result before that notification arrives.",
+    "description": "Fork an independent copy of yourself to research a narrow, self-contained question in the background — reading files, grepping, running commands — without using up your own context. Spawn only when the scope is broad enough that you cannot name every file you would read up front, or when you will keep working on something else meanwhile; for a bounded lookup where you already know the sources, read them yourself. Never spawn a job and do the same investigation yourself — pick one lane. You are notified with a summary when it completes; you do not block on it and must not fabricate a result before that.",
     "parameters": {
       "type": "object",
       "properties": {
