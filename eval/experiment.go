@@ -246,7 +246,13 @@ func (e *Experiment) SandboxConfig() (SandboxConfig, error) {
 		MilkBinary: e.Sandbox.MilkBinary,
 		AllowTools: e.Sandbox.AllowTools,
 	}
-	if !cfg.Enabled || e.Sandbox.Seed == "none" {
+	if !cfg.Enabled {
+		return cfg, nil
+	}
+	if e.Sandbox.Seed == "none" {
+		// Recorded explicitly so the adapter does not replace the opt-out
+		// with the default current-config seed (issue #588).
+		cfg.SeedNone = true
 		return cfg, nil
 	}
 	seed := e.Sandbox.Seed

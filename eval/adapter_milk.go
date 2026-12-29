@@ -366,7 +366,13 @@ func (a *milkAdapter) SetArgs(args []string) {
 		case "--sandbox-seed":
 			if i+1 < len(args) {
 				i++
-				a.sandbox.SeedConfigPath = args[i]
+				if args[i] == "none" {
+					// Explicit opt-out, mirroring the experiment's
+					// sandbox.seed: none (issue #588).
+					a.sandbox.SeedNone = true
+				} else {
+					a.sandbox.SeedConfigPath = args[i]
+				}
 				a.sandbox.Enabled = true
 			}
 		case "--milk-bin":
@@ -395,8 +401,14 @@ func (a *milkAdapter) SetSandbox(c SandboxConfig) {
 	if c.Enabled && !a.sandbox.Enabled {
 		a.sandbox.Enabled = true
 	}
-	if a.sandbox.SeedConfigPath == "" {
+	// An explicit pseudo-flag (--sandbox-seed <path|none>) wins over the
+	// experiment, matching this function's contract; otherwise the
+	// experiment's seed decision fills the unset field.
+	if a.sandbox.SeedConfigPath == "" && !a.sandbox.SeedNone {
 		a.sandbox.SeedConfigPath = c.SeedConfigPath
+		if c.SeedNone {
+			a.sandbox.SeedNone = true
+		}
 	}
 	if a.sandbox.MilkBinary == "" {
 		a.sandbox.MilkBinary = c.MilkBinary
@@ -456,7 +468,11 @@ func (a *milkAdapter) Start(ctx context.Context, workdir string) error {
 // point is skipping the *state*: sessions, memory, history, jobs, otel and
 // mcp_oauth all live under the state root and start empty). Seeding is a
 // plain copy of config.json: deterministically "my current agent set," no
-// more and no less.
+// more and no less. The seed is the explicit --sandbox-seed path, else the
+// experiment's, else — for a bare --sandbox run with no experiment file —
+// the current config itself, which is what the docs promise for the flag
+// (issue #588); sandbox.seed: none / --sandbox-seed none seeds nothing, and
+// a missing config.json seeds nothing rather than failing the run.
 func (a *milkAdapter) setupSandbox() error {
 	// Defensive: Start without a prior Stop (never happens in the harness
 	// lifecycle) must still not leak the previous root.
@@ -468,11 +484,19 @@ func (a *milkAdapter) setupSandbox() error {
 	if err != nil {
 		return fmt.Errorf("creating sandbox state root: %w", err)
 	}
-	if a.sandbox.SeedConfigPath != "" {
-		seed, err := os.ReadFile(expandHome(a.sandbox.SeedConfigPath))
+	seedPath := a.sandbox.SeedConfigPath
+	if seedPath == "" && !a.sandbox.SeedNone {
+		if p := configPath(); p != "" {
+			if _, err := os.Stat(p); err == nil {
+				seedPath = p
+			}
+		}
+	}
+	if seedPath != "" {
+		seed, err := os.ReadFile(expandHome(seedPath))
 		if err != nil {
 			os.RemoveAll(dir)
-			return fmt.Errorf("reading sandbox seed config %s: %w", a.sandbox.SeedConfigPath, err)
+			return fmt.Errorf("reading sandbox seed config %s: %w", seedPath, err)
 		}
 		if a.sandbox.AllowTools {
 			seed, err = allowToolsInConfig(seed)

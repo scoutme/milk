@@ -106,7 +106,7 @@ Without sandboxing, every milk-tui run lives in the real `~/.milk` state root �
 - **`allow_tools: true`** additionally writes `dangerously_skip_permissions: true` onto every seeded agent: batch runs have no interactive permission ask, so mutating tools (`bash`, `edit_file`, `write_file`, …) are otherwise denied ("requires permission — run interactively or enable skip-permissions") and a code-editing request silently degrades to read-only. Only the sandbox's seeded copy is modified — your live config is never touched.
 - **`milk_binary:`** pins the binary the adapter drives (default `~/.local/bin/milk` — run `task build` after code changes, or the harness silently scores a stale binary).
 
-Per-adapter pseudo-flags do the same without an experiment file: `milk-tui[--sandbox]`, `milk-tui[--sandbox-seed,/path/config.json]`, `milk-tui[--allow-tools]`, `milk-tui[--milk-bin,/path/to/milk]`, `milk-tui[--label,<name>]`. Explicit pseudo-flags win over experiment values.
+Per-adapter pseudo-flags do the same without an experiment file: `milk-tui[--sandbox]` (fresh root seeded with your current config, exactly like `seed: config` — issue [#588](https://github.com/scoutme/milk/issues/588)), `milk-tui[--sandbox-seed,/path/config.json]`, `milk-tui[--sandbox-seed,none]` (first-run defaults, mirroring `seed: none`), `milk-tui[--allow-tools]`, `milk-tui[--milk-bin,/path/to/milk]`, `milk-tui[--label,<name>]`. Explicit pseudo-flags win over experiment values.
 
 Two caveats: `claude-code` has no sandbox support (it drives a tmux session against the real `~/.claude`; an experiment's `sandbox:` section is skipped for it with a note), and MCP servers needing OAuth are not seeded — their tokens live in the (empty) state root, so the run warns `not authorized` and continues without them.
 
@@ -436,7 +436,7 @@ The `claude-code` adapter types the prompt into the target program's interactive
 | --- | --- | --- | --- |
 | `milk-tui` | any `milk` CLI flag | `milk-tui[--agent,mimo-local]` | Forwarded verbatim onto the `milk` launch command — e.g. pin the primary or escalation agent for this eval run without touching `~/.milk/config.json`. |
 | `milk-tui` | `--sandbox` | `milk-tui[--sandbox]` | Fresh milk state root per run, seeded with the current config — see [Sandboxed runs](#sandboxed-runs). |
-| `milk-tui` | `--sandbox-seed <path>` | `milk-tui[--sandbox-seed,cfg.json]` | Sandbox seeded from an explicit config.json (implies `--sandbox`). |
+| `milk-tui` | `--sandbox-seed <path\|none>` | `milk-tui[--sandbox-seed,cfg.json]` | Sandbox seeded from an explicit config.json, or `none` for first-run defaults (implies `--sandbox`). |
 | `milk-tui` | `--allow-tools` | `milk-tui[--allow-tools]` | Seed the sandbox with `dangerously_skip_permissions` on every agent so batch runs may execute mutating tools. |
 | `milk-tui` | `--milk-bin <path>` | `milk-tui[--milk-bin,./milk]` | Pin the milk binary to drive (adapter pseudo-flag — never forwarded to milk). |
 | `claude-code` | `--cache-cooldown <duration>` | `claude-code[--cache-cooldown,5m]` | Before starting a new session, wait until at least `<duration>` has elapsed since the last `claude-code` turn completed — anywhere, including in a *previous* `milk eval run` invocation (state persists to `~/.milk/eval-claude-cache-activity`). Opt-in; omit for unchanged (possibly cache-warm) behavior. See [Prompt caching](#prompt-caching-and-cache-cooldown). |
