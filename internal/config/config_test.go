@@ -2021,8 +2021,11 @@ func TestEscalationAgentIsImplicit(t *testing.T) {
 }
 
 func TestCopyOnSelect_DefaultAndMerge(t *testing.T) {
-	if (Config{}).CopyOnSelectEnabled() {
-		t.Error("copy_on_select must default to off")
+	if !(Config{}).CopyOnSelectEnabled() {
+		t.Error("copy_on_select must default to on")
+	}
+	if (Config{CopyOnSelect: boolPtr(false)}).CopyOnSelectEnabled() {
+		t.Error("explicit false must disable copy_on_select")
 	}
 	global := Config{CopyOnSelect: boolPtr(true)}
 	merged := DeepMerge(global, Config{})
@@ -2032,6 +2035,13 @@ func TestCopyOnSelect_DefaultAndMerge(t *testing.T) {
 	merged = DeepMerge(global, Config{CopyOnSelect: boolPtr(false)})
 	if merged.CopyOnSelectEnabled() {
 		t.Error("expected local false to override global true")
+	}
+	// An explicit global false must survive a local config that never
+	// mentions the field (the local layer's unset must not resurrect the
+	// default-on).
+	merged = DeepMerge(Config{CopyOnSelect: boolPtr(false)}, Config{})
+	if merged.CopyOnSelectEnabled() {
+		t.Error("expected explicit global false preserved when local is unset")
 	}
 }
 

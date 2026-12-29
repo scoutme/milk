@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/scoutme/milk/internal/config"
 	viewport "github.com/scoutme/milk/internal/vp"
 
 	"github.com/scoutme/milk/internal/session"
@@ -17,6 +18,11 @@ import (
 func dragTestModel() *model {
 	ta := buildTextarea()
 	vp := viewport.New(viewport.WithWidth(200), viewport.WithHeight(36))
+	// copy_on_select off: these fixtures model selection mechanics, where a
+	// released selection must stay pending for the assertions (and for the
+	// right-click/ctrl+c flows some tests exercise). The promoted
+	// default-on path is pinned in copy_on_select_test.go.
+	copyOff := false
 	return &model{
 		width:               200,
 		height:              40,
@@ -29,7 +35,7 @@ func dragTestModel() *model {
 		panelSelEndLine:     -1,
 		attachSelAnchorLine: -1,
 		attachSelEndLine:    -1,
-		st:                  &interactiveState{sess: &session.Session{}},
+		st:                  &interactiveState{sess: &session.Session{}, cfg: config.Config{CopyOnSelect: &copyOff}},
 		transcript:          &strings.Builder{},
 	}
 }
@@ -305,6 +311,8 @@ func TestClearPanelSelection(t *testing.T) {
 // --- handlePanelMouse: click vs drag on the workflow panel ---
 
 func workflowSelModel() *model {
+	// Same copy-off pin as dragTestModel: panel selection mechanics.
+	copyOff := false
 	return &model{
 		workflowPanelOpen: true,
 		workflowState: &workflow.State{
@@ -317,7 +325,7 @@ func workflowSelModel() *model {
 		},
 		panelSelAnchorLine: -1,
 		panelSelEndLine:    -1,
-		st:                 &interactiveState{},
+		st:                 &interactiveState{cfg: config.Config{CopyOnSelect: &copyOff}},
 		transcript:         &strings.Builder{},
 		selAnchorLine:      -1,
 		selEndLine:         -1,

@@ -31,6 +31,10 @@ the next release's entry.
 
 ### Changed
 
+- **milk: `copy_on_select` now defaults to on** — releasing a drag
+  selection (transcript, side panels, live-attach view) copies it to the
+  clipboard immediately and shows the `copied N chars` feedback; set
+  `copy_on_select: false` to keep the right-click / Ctrl+C flow.
 - **milk: `/task done` accepts a task title** — after the id (which still
   wins), a unique exact title resolves to its task, so the command can take
   the human-readable argument a user sees in `/tasks`; an ambiguous open

@@ -372,7 +372,7 @@ Not available over ACP (the client cannot survive its server process being repla
   "show_reasoning": true,
   "think_fold_default": "folded",
   "sticky_escalation": true,
-  "copy_on_select": false,
+  "copy_on_select": true,
   "max_shown_panels": 0,
   "config_consent": "strict",
   "queue_while_busy": true,
@@ -412,7 +412,7 @@ The command used to dump the shell history that bang-mode (`!`) input navigates 
 
 ### `copy_on_select` field
 
-Default `false`. When `true`, releasing the mouse after a drag selection (transcript, side panels, or the live-attach view) copies the selected text to the clipboard immediately and shows the `copied N chars` status-bar feedback, instead of waiting for a right-click or Ctrl+C. The highlight is cleared after the copy, so a following right-click pastes. A plain click without a drag never copies. Hot-reloaded.
+Default `true`. Releasing the mouse after a drag selection (transcript, side panels, or the live-attach view) copies the selected text to the clipboard immediately and shows the `copied N chars` status-bar feedback, instead of waiting for a right-click or Ctrl+C. The highlight is cleared after the copy, so a following right-click pastes. A plain click without a drag never copies. Set `false` to opt out and keep the selection until a right-click or Ctrl+C. Hot-reloaded.
 
 Independently of `copy_on_select`, dragging a selection past the top or bottom of the transcript, a side panel or the live-attach view scrolls that view (about 20 lines/s while the pointer rests outside) and extends the selection with it. Releasing outside the view ends the drag.
 

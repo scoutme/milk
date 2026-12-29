@@ -94,7 +94,9 @@ func TestDragAutoScroll_ReleaseOutsideFinalizesAndStops(t *testing.T) {
 
 func TestDragAutoScroll_ReleaseOutsideKeepsSelectionWithoutCopyOnSelect(t *testing.T) {
 	copied := stubClipboard(t)
+	off := false
 	m := longTranscriptModel()
+	m.st.cfg = config.Config{CopyOnSelect: &off}
 	m.handleMouse(leftEv(mousePress, 0, 10))
 	m.handleMouse(leftEv(mouseMotion, 5, 0))
 	m.handleMouse(leftEv(mouseRelease, 5, 0))
