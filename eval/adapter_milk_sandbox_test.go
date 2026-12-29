@@ -372,3 +372,15 @@ func TestMilkAdapter_SetSandbox_SeedDecisions(t *testing.T) {
 		t.Errorf("flag path vs experiment none = %+v, flag must win", g.sandbox)
 	}
 }
+
+// TestMilkAdapter_SandboxSeedReadError pins the explicit-seed failure
+// path: a --sandbox-seed path that cannot be read fails Start with the
+// seed-specific error instead of silently running unseeded (issue #588).
+func TestMilkAdapter_SandboxSeedReadError(t *testing.T) {
+	a := &milkAdapter{milkBin: stubMilkBin(t)}
+	a.SetArgs([]string{"--sandbox", "--sandbox-seed", filepath.Join(t.TempDir(), "missing.json")})
+	err := a.Start(context.Background(), t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "reading sandbox seed config") {
+		t.Fatalf("Start with unreadable seed = %v, want reading-sandbox-seed-config error", err)
+	}
+}
