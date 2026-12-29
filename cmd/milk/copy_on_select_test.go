@@ -48,14 +48,35 @@ func TestCopyOnSelect_TranscriptRelease(t *testing.T) {
 	}
 }
 
-func TestCopyOnSelect_DisabledKeepsSelectionUncopied(t *testing.T) {
+// TestCopyOnSelect_DefaultOnCopies pins the promoted default: with the
+// field unset, a released drag selection copies immediately (the old
+// right-click/Ctrl+C flow is now the explicit-false opt-out, covered by
+// TestCopyOnSelect_DisabledKeepsSelectionUncopied).
+func TestCopyOnSelect_DefaultOnCopies(t *testing.T) {
 	copied := stubClipboard(t)
 	m := dragTestModel()
+	m.st.cfg = config.Config{} // undo the fixture's copy-off pin — field unset
+
+	cmd := selectTranscriptWithMouse(m)
+
+	if len(*copied) != 1 || (*copied)[0] != "hello" {
+		t.Fatalf("unset copy_on_select must copy on release, got %q", *copied)
+	}
+	if cmd == nil || m.copyFeedback != "copied 5 chars" {
+		t.Errorf("expected copy feedback + clear cmd, got %q cmd=%v", m.copyFeedback, cmd)
+	}
+}
+
+func TestCopyOnSelect_DisabledKeepsSelectionUncopied(t *testing.T) {
+	copied := stubClipboard(t)
+	off := false
+	m := dragTestModel()
+	m.st.cfg = config.Config{CopyOnSelect: &off}
 
 	selectTranscriptWithMouse(m)
 
 	if len(*copied) != 0 {
-		t.Fatalf("copy_on_select unset must not copy, got %q", *copied)
+		t.Fatalf("copy_on_select false must not copy, got %q", *copied)
 	}
 	if m.selText != "hello" {
 		t.Errorf("selection should stay pending, got %q", m.selText)

@@ -1526,7 +1526,8 @@ type Config struct {
 
 	// CopyOnSelect copies a mouse selection to the clipboard as soon as the
 	// button is released, instead of waiting for a right-click or ctrl+c.
-	// false (default) = keep the selection until the user copies it.
+	// unset (default) = copy on release; false = keep the selection until
+	// the user copies it.
 	CopyOnSelect *bool `json:"copy_on_select,omitempty"`
 
 	// RememberPanelState makes side-panel open/closed choices durable
@@ -2870,9 +2871,10 @@ func (c Config) ThinkFoldExpanded() bool {
 }
 
 // CopyOnSelectEnabled reports whether a finished mouse selection is copied
-// to the clipboard immediately (false when unset).
+// to the clipboard immediately (true when unset — the default; an explicit
+// false keeps the right-click/Ctrl+C flow).
 func (c Config) CopyOnSelectEnabled() bool {
-	return c.CopyOnSelect != nil && *c.CopyOnSelect
+	return c.CopyOnSelect == nil || *c.CopyOnSelect
 }
 
 // AnimationsEnabled reports whether the TUI's spring animations run (true
