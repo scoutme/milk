@@ -93,7 +93,9 @@ Encoded in the `prompt_file` and mirrored in the tool description:
 
 - **Exploration → worker**: before proposing changes, delegate the hunt for
   relevant files, function signatures and dependencies; ask for distilled
-  findings, not raw file dumps.
+  findings, not raw file dumps. Scope test first: delegate when the scope is
+  broad or unknown — if you can already name every file you would read, read
+  them yourself instead.
 - **Execution → worker**: once a plan is agreed, hand over atomic tasks —
   one file or module at a time — stating goal, exact input, expected output
   and the verifying test command. Never an open-ended multi-file refactor
@@ -104,7 +106,10 @@ Encoded in the `prompt_file` and mirrored in the tool description:
   review, reading the final diff before declaring done, and anything
   ambiguous (clarify with the user first).
 - **Long work → background**: for results not needed immediately, fork via
-  `spawn_background_agent` instead of blocking the turn.
+  `spawn_background_agent` instead of blocking the turn — same scope test
+  applies, and never fork *and* run the same investigation yourself: one lane
+  or the other, never both (two agents paying for the same answer is the
+  waste this split exists to avoid).
 
 Every worker request must be **self-contained** (goal, paths, constraints,
 what was already tried) — the peer has no memory of the conversation.
