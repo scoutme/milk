@@ -117,14 +117,17 @@ func TestExperimentSandboxConfig(t *testing.T) {
 	if cfg.SeedConfigPath != filepath.Join(root, "config.json") {
 		t.Errorf("SeedConfigPath = %q, want the current config", cfg.SeedConfigPath)
 	}
+	if cfg.SeedNone {
+		t.Errorf("seed config must not record SeedNone: %+v", cfg)
+	}
 
 	none := &Experiment{Sandbox: ExperimentSandbox{Mode: "fresh", Seed: "none"}}
 	cfg, err = none.SandboxConfig()
 	if err != nil {
 		t.Fatalf("SandboxConfig: %v", err)
 	}
-	if !cfg.Enabled || cfg.SeedConfigPath != "" {
-		t.Errorf("seed none should enable without seeding: %+v", cfg)
+	if !cfg.Enabled || cfg.SeedConfigPath != "" || !cfg.SeedNone {
+		t.Errorf("seed none should enable, record SeedNone and not seed: %+v", cfg)
 	}
 
 	off := &Experiment{}

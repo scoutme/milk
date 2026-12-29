@@ -272,3 +272,103 @@ func TestMilkAdapter_RunPromptKeepsPartialOnFailure(t *testing.T) {
 		})
 	}
 }
+
+// TestMilkAdapter_SandboxFlagOnlySeedsCurrentConfig pins issue #588: the
+// bare --sandbox adapter flag (no experiment file, no explicit seed) must
+// seed the fresh root with the current config, exactly like the experiment's
+// seed: config default — not start from first-run defaults.
+func TestMilkAdapter_SandboxFlagOnlySeedsCurrentConfig(t *testing.T) {
+	root := t.TempDir()
+	seedBody := `{"agents":[{"name":"mine","provider":"local"}]}`
+	if err := os.WriteFile(filepath.Join(root, "config.json"), []byte(seedBody), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MILK_CONFIG_ROOT", root)
+
+	a := &milkAdapter{milkBin: stubMilkBin(t)}
+	a.SetArgs([]string{"--sandbox", "--agent", "mine"})
+	if err := a.Start(context.Background(), t.TempDir()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer a.Stop()
+
+	got, err := os.ReadFile(filepath.Join(a.sandboxDir, "config.json"))
+	if err != nil {
+		t.Fatalf("flag-only sandbox must be seeded with the current config: %v", err)
+	}
+	if string(got) != seedBody {
+		t.Errorf("seeded config = %s, want a verbatim copy of the current config", got)
+	}
+}
+
+// TestMilkAdapter_SandboxFlagOnlyNoConfigSeedsNothing: a missing current
+// config.json (fresh machine) seeds nothing rather than failing the run —
+// the same contract the experiment path has.
+func TestMilkAdapter_SandboxFlagOnlyNoConfigSeedsNothing(t *testing.T) {
+	t.Setenv("MILK_CONFIG_ROOT", t.TempDir()) // root exists, config.json does not
+
+	a := &milkAdapter{milkBin: stubMilkBin(t)}
+	a.SetArgs([]string{"--sandbox"})
+	if err := a.Start(context.Background(), t.TempDir()); err != nil {
+		t.Fatalf("Start must not fail on a missing config: %v", err)
+	}
+	defer a.Stop()
+
+	if _, err := os.Stat(filepath.Join(a.sandboxDir, "config.json")); !os.IsNotExist(err) {
+		t.Errorf("config.json stat err = %v, want not-exist (no seed source)", err)
+	}
+}
+
+// TestMilkAdapter_SandboxSeedNoneSkipsDefault: --sandbox-seed none is the
+// flag-level opt-out mirroring sandbox.seed: none — the default current-
+// config seed must not apply.
+func TestMilkAdapter_SandboxSeedNoneSkipsDefault(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "config.json"), []byte(`{"agent":"x"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MILK_CONFIG_ROOT", root)
+
+	a := &milkAdapter{milkBin: stubMilkBin(t)}
+	a.SetArgs([]string{"--sandbox-seed", "none"})
+	if !a.sandbox.Enabled || !a.sandbox.SeedNone || a.sandbox.SeedConfigPath != "" {
+		t.Fatalf("--sandbox-seed none = %+v, want Enabled+SeedNone and no path", a.sandbox)
+	}
+	if err := a.Start(context.Background(), t.TempDir()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer a.Stop()
+
+	if _, err := os.Stat(filepath.Join(a.sandboxDir, "config.json")); !os.IsNotExist(err) {
+		t.Errorf("config.json stat err = %v, want not-exist for seed none", err)
+	}
+}
+
+// TestMilkAdapter_SetSandbox_SeedDecisions pins the precedence rules: the
+// experiment's seed: none reaches the adapter as SeedNone (so the default
+// seed does not replace it), and an explicit pseudo-flag wins over the
+// experiment's seed either way.
+func TestMilkAdapter_SetSandbox_SeedDecisions(t *testing.T) {
+	// Experiment seed: none, no flag → SeedNone propagates.
+	b := &milkAdapter{}
+	b.SetSandbox(SandboxConfig{Enabled: true, SeedNone: true})
+	if !b.sandbox.Enabled || !b.sandbox.SeedNone {
+		t.Errorf("experiment seed none = %+v, want Enabled+SeedNone", b.sandbox)
+	}
+
+	// Flag --sandbox-seed none beats an experiment seed: config.
+	f := &milkAdapter{}
+	f.SetArgs([]string{"--sandbox-seed", "none"})
+	f.SetSandbox(SandboxConfig{Enabled: true, SeedConfigPath: "/seed.json"})
+	if f.sandbox.SeedConfigPath != "" || !f.sandbox.SeedNone {
+		t.Errorf("flag none vs experiment path = %+v, flag must win", f.sandbox)
+	}
+
+	// Flag --sandbox-seed <path> beats an experiment seed: none.
+	g := &milkAdapter{}
+	g.SetArgs([]string{"--sandbox-seed", "/flag.json"})
+	g.SetSandbox(SandboxConfig{Enabled: true, SeedNone: true})
+	if g.sandbox.SeedConfigPath != "/flag.json" || g.sandbox.SeedNone {
+		t.Errorf("flag path vs experiment none = %+v, flag must win", g.sandbox)
+	}
+}

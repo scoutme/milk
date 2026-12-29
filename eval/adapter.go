@@ -53,9 +53,16 @@ type SandboxConfig struct {
 	// Enabled turns the sandbox on.
 	Enabled bool
 	// SeedConfigPath is a config.json whose contents seed the fresh root's
-	// config.json (the current agent set and settings). Empty = no seeding
-	// (the agent starts from first-run defaults).
+	// config.json (the current agent set and settings). Empty = no explicit
+	// seed: the milk adapter fills it with the current config unless
+	// SeedNone records an explicit opt-out (issue #588).
 	SeedConfigPath string
+	// SeedNone records an explicit decision not to seed (the experiment's
+	// sandbox.seed: none, or the adapter's --sandbox-seed none): the fresh
+	// root starts from first-run defaults. Distinct from an unset seed,
+	// which defaults to the current config — the documented promise for
+	// both the experiment path and the bare --sandbox adapter flag.
+	SeedNone bool
 	// MilkBinary optionally pins the binary to drive ("" = adapter default).
 	MilkBinary string
 	// AllowTools writes dangerously_skip_permissions onto every seeded agent
