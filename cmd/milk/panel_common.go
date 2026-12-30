@@ -20,7 +20,26 @@ import (
 // that knows how to build each panel's content; rendering, scroll clamping,
 // and selection-text extraction all go through it so the three can never
 // drift out of sync with each other.
+//
+// When the find bar's panel filter is up for the region (issue #595), the
+// returned lines are the filtered ones and the keep map is recorded in
+// m.find.origLine — findRawLine and filterGridIDs translate display→raw
+// through it. The filter pass is a pure function of the raw rows and the
+// query, so recomputing it on every call (the render path does) is
+// idempotent and never leaves a stale map behind.
 func (m *model) sidePanelLines(region panelRegion) (lines []string, inner int) {
+	raw, inner := m.sidePanelRawLines(region)
+	if m.findFilters(region) {
+		filtered, orig, matches := filterPanelLines(raw, foldRunes(m.find.query))
+		m.find.origLine = orig
+		m.find.matches = matches
+		m.clampFindIdx()
+		return filtered, inner
+	}
+	return raw, inner
+}
+
+func (m *model) sidePanelRawLines(region panelRegion) (lines []string, inner int) {
 	switch region {
 	case regionMemory:
 		lines, _ := memoryPanelRows(m.mem, memoryPanelInner, m.currentSessionBricks(), m.memoryExpanded)

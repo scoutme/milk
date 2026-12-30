@@ -275,8 +275,10 @@ func (m model) handlePTYKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// double-click action: expand a dir, open a git preview, ...) and Esc
 	// releasing focus. Everything else falls through to the shell below.
 	// Deliberate divergences from the twins: Tab and ctrl+u/ctrl+f stay
-	// shell keys (shell completion and readline kill-line/page matter more
-	// than input completion and panel paging aliases here).
+	// shell keys — readline completion and kill-line matter more here than
+	// input completion, and ctrl+f is the find bar's key everywhere else
+	// (issue #595): the bar stands down while the pane owns typing, so the
+	// shell keeps forward-char and kill-line.
 	m.flushPanelClickPending()
 	switch msg.String() {
 	case "shift+pgup":
