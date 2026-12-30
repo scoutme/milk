@@ -18,8 +18,15 @@ the next release's entry.
   that file — or any plain transcript file — through the real pipeline in
   its own scrollable TUI: `↑↓/jk` scroll, `m` cycles the colorize modes,
   `r` replays the as-painted section, `--mode`/`--width`/`--raw` pin the
-  render. Transcript-rendering bugs become reproducible offline: edit the
-  file, run it again, same pipeline (see docs/reference/tuitester.md).
+  render, `--refresh` follows the file while you edit it (`0` = on change,
+  `N > 0` = every `N` seconds): the view starts bottomed, a refresh keeps
+  the scroll position (a bottomed view follows the end), and the tester
+  runs on the alt screen with milk's own scrollbar so the terminal's
+  scrollback never moves, and the mouse wheel scrolls the view three
+  lines per tick (xterm tracking enabled like `runREPL`; selection stays
+  the terminal's shift+drag). Transcript-rendering bugs become reproducible
+  offline: edit the file, run it again, same pipeline
+  (see docs/reference/tuitester.md).
 - **Role-parity alternates for primary and escalation** (#596): optional
   `primary_alternative` / `escalation_alternative` config fields name agents
   that serve the **same role** while the configured agent is unreachable — a
@@ -62,6 +69,15 @@ the next release's entry.
 
 ### Fixed
 
+- **transcript: a dim-painted fence line no longer flattens the turn** —
+  persisted tool-body rows paint faint (`\x1b[2m` + fence, no background),
+  and the fold-paint fix's background-only check let that shape open a
+  transcript fence whose painted closer never matches: the "incomplete
+  block renders verbatim" rule then rendered later messages with literal
+  markdown (`**` etc. — reproduced from a real `/dump` artifact, 2026-12-30).
+  `fenceOpensAt` now rejects both container-body paint signatures —
+  background AND dim; agent tags paint foreground/reset only and keep
+  opening their fences.
 - **transcript: a fenced block in a fold container's body no longer renders
   the rest of the transcript raw** — container bodies are painted rows
   (surface code + text + reset), and their "```" lines sat right after the

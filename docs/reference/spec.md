@@ -174,7 +174,7 @@ milk                          # interactive REPL mode
 milk [flags] <prompt>         # single-prompt mode
 milk [flags] <prompt> --output-format json|stream-json  # machine-readable single-prompt mode
 milk serve --acp              # long-lived ACP v2 agent server (editor embedding)
-milk tuitester <file>         # render a transcript dump in a test TUI (see docs/reference/tuitester.md)
+milk tuitester <file> [--refresh N]   # render a transcript dump in a test TUI; --refresh 0 = reload on file change, N > 0 = every N seconds (see docs/reference/tuitester.md)
 milk update check             # check GitHub for a newer milk release
 milk update install           # download and install it (replaces the milk binary)
 milk version                  # print the build version
