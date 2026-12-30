@@ -35,6 +35,9 @@ Read in order the first time, jump straight to a page afterwards.
 
 - [Evaluation (`milk eval`)](../reference/eval.md) — run scenario prompts
   against real agent backends, score them with an LLM judge, compare reports.
+- [Transcript tester (`milk tuitester`)](../reference/tuitester.md) — dump the
+  TUI's transcript and re-render it in a real TUI to reproduce and debug
+  rendering issues, even after editing the file.
 - [ACP integration](../reference/acp-integration.md) — embedding milk in an
   editor or any client via `milk serve --acp` (what's implemented today).
 - [Specification & CLI reference](../reference/spec.md) — the architecture of
@@ -57,6 +60,7 @@ Read in order the first time, jump straight to a page afterwards.
 | Consume milk's machine-readable output (`--output-format stream-json`) | [Tooling & MCP — machine-readable output](../guides/tooling.md#machine-readable-output) |
 | Embed milk in an editor/client over ACP | [ACP integration](../reference/acp-integration.md) |
 | Benchmark agents with `milk eval` | [Evaluation](../reference/eval.md) |
+| Debug a transcript rendering issue (`/dump` + re-render) | [Transcript tester](../reference/tuitester.md) |
 | Look up a CLI flag or config field | [Specification & CLI reference](../reference/spec.md) |
 | Understand a design decision | [ADRs](../adr/README.md) |
 
