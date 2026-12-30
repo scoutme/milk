@@ -6326,11 +6326,16 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	}
 	// Background shells (ADR-0063/0064) are process-global — surfaced here
 	// the same way so a shell's start/end reaches the TUI regardless of
-	// which agent's tool loop started it.
-	local.AddShellListener(
+	// which agent's tool loop started it. Unregister on exit: the
+	// callbacks close over p, and a process that outlives this TUI (the
+	// Windows restart path, tests driving runREPL through the runProgram
+	// seam) would otherwise block the next shell start or file trace on a
+	// p.Send with no reader.
+	removeShellListener := local.AddShellListener(
 		func(info local.ShellInfo) { p.Send(backgroundShellStartedMsg{info: info}) },
 		func(info local.ShellInfo) { p.Send(backgroundShellDoneMsg{info: info}) },
 	)
+	defer removeShellListener()
 
 	// Wire task store redraw: when tasks change, send a tick to trigger View()
 	// and (unless the user has manually closed it) auto-open the tasks panel.
@@ -6345,6 +6350,10 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	session.SetFileChangeListener(func(id string) {
 		p.Send(fileTraceChangedMsg{sessID: id})
 	})
+	// One listener per process, closing over p — unset on exit for the
+	// same reason as the shell listener above: any later trace mutation
+	// would fire into a program nobody reads.
+	defer session.SetFileChangeListener(nil)
 
 	// Start a config watcher so the TUI updates automatically when config.json
 	// changes on disk (e.g. the user edits it in another terminal). The dual
