@@ -75,6 +75,9 @@ func (s State) Active() bool { return s.attrs != 0 || s.FG != "" || s.BG != "" }
 // Dim reports whether the dim (faint) attribute is active.
 func (s State) Dim() bool { return s.attrs&attrDim != 0 }
 
+// Italic reports whether the italic attribute is active.
+func (s State) Italic() bool { return s.attrs&attrItalic != 0 }
+
 // String returns one escape sequence that re-establishes the state from a
 // clean slate, or "" when nothing is set.
 func (s State) String() string {
