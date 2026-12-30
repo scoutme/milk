@@ -305,10 +305,13 @@ type interactiveState struct {
 	// (routeChangeNote): what the previous routed turn actually ran on and
 	// why — so a turn entering escalation on its own is announced once, not
 	// per turn. Transient, like the ACP twin (acpSession.lastTarget).
-	lastRouteTarget router.Target
-	lastRouteReason string
-	cwd             string
-	cfg             config.Config
+	// lastRouteAlternative adds the role-parity alternate (issue #596): the
+	// serving alternate's role, so its takeover is announced once too.
+	lastRouteTarget      router.Target
+	lastRouteReason      string
+	lastRouteAlternative string
+	cwd                  string
+	cfg                  config.Config
 	// saveScope is the explicit config-save scope for the current slash
 	// command family — "local"/"global" from a --local/--global token
 	// (takeScopeFlag), or "" for the auto-detected default. Set when

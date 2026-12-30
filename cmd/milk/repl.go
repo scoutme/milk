@@ -72,7 +72,21 @@ type dispatchAgents struct {
 	subprocessPrimary *subprocess.Agent // non-nil when primary is a subprocess provider
 	localAvail        bool
 	escalationAvail   bool
-	toolRunners       map[string]TurnRunner // lazily built tool-agent runners, keyed by agent name
+	// Role-parity alternates (issue #596): the optional agents that serve
+	// primary/escalation turns while the configured agent is unreachable —
+	// a switch within the role, never a level-shift. Both runners are nil
+	// when the config sets no *_alternative; *_Avail starts false and is
+	// lazily re-pinged by refreshTurnAvailability while the role agent
+	// reads down (the TUI), or mirrors runner existence (ACP). The typed
+	// local agents are kept so buildTUIAgents can re-wire them per turn
+	// exactly like the role agents.
+	primaryAlt         TurnRunner
+	escalationAlt      TurnRunner
+	primaryAltLocal    *local.Agent
+	escalationAltLocal *local.Agent
+	primaryAltAvail    bool
+	escalationAltAvail bool
+	toolRunners        map[string]TurnRunner // lazily built tool-agent runners, keyed by agent name
 	// agentWiring is the host callback set buildToolRunner applies to
 	// lazily-built tool-agent runners (issue #188) so they ask for
 	// permissions exactly like the session's own agents. Zero value = no
@@ -101,6 +115,8 @@ type dispatchAgents struct {
 func agentConfigChanged(a, b config.Config) bool {
 	return a.Agent != b.Agent ||
 		a.EscalationAgent != b.EscalationAgent ||
+		a.PrimaryAlternative != b.PrimaryAlternative ||
+		a.EscalationAlternative != b.EscalationAlternative ||
 		!reflect.DeepEqual(a.Agents, b.Agents) ||
 		!reflect.DeepEqual(a.AgentTools, b.AgentTools)
 }
@@ -5393,8 +5409,60 @@ func (m model) buildTUIAgents(send func(tea.Msg), ir0 *tuiInputReader) (dispatch
 		}
 		tuiAgents.escalation = newLocalRunner(tuiEscLocal, escName)
 	}
+	// Role-parity alternates (issue #596): re-wire the typed local agents
+	// exactly like the role agents so their turns ask and stream through
+	// the TUI callbacks. Subprocess and CLI alternates pass through — the
+	// subprocess runner is stateless per call, and a CLI alternate keeps
+	// the same startup-built permContext shape the TUI's own CLI primary
+	// uses (rebuilding it here would need the alternate's own claude
+	// config, not cliAgentConfig's).
+	if agents.primaryAltLocal != nil && agents.primaryAlt != nil {
+		tuiAlt := withMainToolCallView(wireLocalAgent(agents.primaryAltLocal, wiring), send)
+		tuiAgents.primaryAlt = newLocalRunner(tuiAlt, agents.primaryAlt.Name())
+	}
+	if agents.escalationAltLocal != nil && agents.escalationAlt != nil {
+		tuiAlt := withMainToolCallView(wireLocalAgent(agents.escalationAltLocal, wiring), send)
+		tuiAgents.escalationAlt = newLocalRunner(tuiAlt, agents.escalationAlt.Name())
+	}
 	tuiAgents.agentWiring = wiring
 	return tuiAgents, cliPC
+}
+
+// buildStartupAlternates builds the TUI startup's role-parity alternates
+// (issue #596) through the shared builder. warn receives the degradation
+// lines — a build error, or the "will serve" notice when the role agent
+// reads down; sendSize wires the request-size callback onto local
+// alternates, exactly like the role agents get at startup. Unset names and
+// build errors yield nil runners: today's behavior, minus a warning.
+// Availability is the caller's to start false — refreshTurnAvailability
+// re-pings an alternate lazily while the role agent reads down, so a
+// healthy primary never pays for an unprobed alternate.
+func buildStartupAlternates(ctx context.Context, cfg config.Config, cwd string, sess *session.Session, localAvail, escalationAvail bool, warn func(string), sendSize func(int64)) (TurnRunner, TurnRunner, *local.Agent, *local.Agent) {
+	var primaryAlt, escalationAlt TurnRunner
+	var primaryAltLocal, escalationAltLocal *local.Agent
+	if r, la, err := buildAlternativeRunner(ctx, cfg, cwd, sess, cfg.PrimaryAlternative, false); err != nil {
+		warn("primary_alternative: " + err.Error())
+	} else if r != nil {
+		primaryAlt, primaryAltLocal = r, la
+	}
+	if r, la, err := buildAlternativeRunner(ctx, cfg, cwd, sess, cfg.EscalationAlternative, true); err != nil {
+		warn("escalation_alternative: " + err.Error())
+	} else if r != nil {
+		escalationAlt, escalationAltLocal = r, la
+	}
+	if primaryAltLocal != nil {
+		primaryAltLocal.WithOnRequestSize(sendSize)
+	}
+	if escalationAltLocal != nil {
+		escalationAltLocal.WithOnRequestSize(sendSize)
+	}
+	if primaryAlt != nil && !localAvail {
+		warn(fmt.Sprintf("primary_alternative %q will serve primary turns while %s is unreachable", primaryAlt.Name(), cfg.ActiveAgent().Name))
+	}
+	if escalationAlt != nil && !escalationAvail {
+		warn(fmt.Sprintf("escalation_alternative %q will serve escalation turns while %s is unreachable", escalationAlt.Name(), cfg.EscalationAgentConfig().Name))
+	}
+	return primaryAlt, escalationAlt, primaryAltLocal, escalationAltLocal
 }
 
 // renderScrollbar returns a single-column string of h lines showing a dim │
@@ -5485,7 +5553,7 @@ func runTurn(ctx context.Context, st *interactiveState, rtr *router.Router, agen
 	// not the full agent input: inlined attachment content inflates the
 	// prompt past the router's token-threshold rule and used to flip turns to
 	// escalation just because a big file was attached.
-	rt, routeErr := routeTurn(ctx, st, rtr, sessionContent, localAvail, escalationAvail)
+	rt, routeErr := routeTurn(ctx, st, rtr, sessionContent, localAvail, escalationAvail, agents.primaryAltAvail, agents.escalationAltAvail)
 	if routeErr != nil {
 		return routeErr
 	}
@@ -5512,6 +5580,18 @@ func runTurn(ctx context.Context, st *interactiveState, rtr *router.Router, agen
 		agentCfg = st.cfg.EscalationAgentConfig()
 		agentName = agentCfg.Name
 	}
+	// A serving role-parity alternate (issue #596) reports its own name and
+	// limits — the watchdog and notifications must describe the agent that
+	// actually runs, not the unreachable one it stands in for.
+	if rt.Alternative != "" {
+		altName := st.cfg.PrimaryAlternative
+		if rt.Alternative == "escalation" {
+			altName = st.cfg.EscalationAlternative
+		}
+		if altCfg, ok := st.cfg.AgentByName(altName); ok {
+			agentCfg, agentName = altCfg, altCfg.Name
+		}
+	}
 
 	// Route announcement (the TUI twin of ACP's announceRoute): when the
 	// turn enters escalation on its own — classifier, rules, confirmation,
@@ -5537,6 +5617,19 @@ func runTurn(ctx context.Context, st *interactiveState, rtr *router.Router, agen
 	var runner TurnRunner = agents.primary
 	if target == router.TargetEscalation {
 		runner = agents.escalation
+	}
+	// Role-parity alternate (issue #596): the turn runs on the alternate
+	// while the configured agent is unreachable; nil-guarded to the role
+	// runner so a stale avail flag can never dispatch nowhere.
+	switch rt.Alternative {
+	case "primary":
+		if agents.primaryAlt != nil {
+			runner = agents.primaryAlt
+		}
+	case "escalation":
+		if agents.escalationAlt != nil {
+			runner = agents.escalationAlt
+		}
 	}
 	// Steerable = milk's own tool loop (local.Agent), which can be told to
 	// wrap up with a forced closing summary; CLI/subprocess runners cannot.
@@ -5609,9 +5702,9 @@ func runTurn(ctx context.Context, st *interactiveState, rtr *router.Router, agen
 	}
 	switch target {
 	case router.TargetLocal:
-		turnErr = runPrimaryWithSession(turnCtx, st.cfg, st.sess, agents.primary, agents.escalation, st.mem, input, sessionContent, out, agents, onResponse, onSegment, onWorkflowStart, pw)
+		turnErr = runPrimaryWithSession(turnCtx, st.cfg, st.sess, runner, agents.escalation, st.mem, input, sessionContent, out, agents, onResponse, onSegment, onWorkflowStart, pw)
 	case router.TargetEscalation:
-		turnErr = runEscalationWithSession(turnCtx, st.cfg, st.sess, agents.escalation, "", st.mem, input, sessionContent, out, agents, onResponse, onSegment, onWorkflowStart, pw)
+		turnErr = runEscalationWithSession(turnCtx, st.cfg, st.sess, runner, "", st.mem, input, sessionContent, out, agents, onResponse, onSegment, onWorkflowStart, pw)
 	}
 	recordTurn(turnCtx, target, sourceLabel, turnStart, turnErr)
 	st.notifier.NotifyTurnDone(turnCtx, agentName, turnErr)
@@ -5625,6 +5718,14 @@ func runTurn(ctx context.Context, st *interactiveState, rtr *router.Router, agen
 }
 
 // --- runREPL entry point ---
+
+// runProgram runs the TUI's event loop — a seam so tests can exercise
+// runREPL's full startup (including the role-parity alternate build, issue
+// #596) without entering the loop: a real p.Run() blocks until a terminal
+// quits, and headless stdin behavior is machine-dependent.
+var runProgram = func(p *tea.Program) (tea.Model, error) {
+	return p.Run()
+}
 
 func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSession string, startupWarning string) error {
 	// Capture the launch state before anything can switch directories
@@ -6020,9 +6121,27 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 		escalationRunner = cr
 	}
 
+	// Role-parity alternates (issue #596): built through the shared,
+	// unit-tested helper after st exists (the builder wires token
+	// recording into st.sess). Availability starts false — see
+	// buildStartupAlternates for the lazy re-ping and degrade rules.
+	primaryAltRunner, escalationAltRunner, primaryAltLocal, escalationAltLocal := buildStartupAlternates(ctx, cfg, cwd, sess, localAvail, escalationAvail,
+		func(msg string) { fmt.Fprintf(os.Stderr, "%s warning: %s\n", milkTag(), msg) },
+		func(bytes int64) {
+			if st.program != nil {
+				st.program.Send(requestSizeMsg{bytes: bytes})
+			}
+		})
+
 	agents := dispatchAgents{
-		primary:           primaryRunner,
-		escalation:        escalationRunner,
+		primary:            primaryRunner,
+		escalation:         escalationRunner,
+		primaryAlt:         primaryAltRunner,
+		escalationAlt:      escalationAltRunner,
+		primaryAltLocal:    primaryAltLocal,
+		escalationAltLocal: escalationAltLocal,
+		// *_altAvail start false: refreshTurnAvailability lazily re-pings
+		// them while the role agent reads down (issue #596).
 		local:             localAgent,
 		cliAgent:          cliAgent,
 		escalationLocal:   escalationLocalAgent,
@@ -6207,11 +6326,16 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	}
 	// Background shells (ADR-0063/0064) are process-global — surfaced here
 	// the same way so a shell's start/end reaches the TUI regardless of
-	// which agent's tool loop started it.
-	local.AddShellListener(
+	// which agent's tool loop started it. Unregister on exit: the
+	// callbacks close over p, and a process that outlives this TUI (the
+	// Windows restart path, tests driving runREPL through the runProgram
+	// seam) would otherwise block the next shell start or file trace on a
+	// p.Send with no reader.
+	removeShellListener := local.AddShellListener(
 		func(info local.ShellInfo) { p.Send(backgroundShellStartedMsg{info: info}) },
 		func(info local.ShellInfo) { p.Send(backgroundShellDoneMsg{info: info}) },
 	)
+	defer removeShellListener()
 
 	// Wire task store redraw: when tasks change, send a tick to trigger View()
 	// and (unless the user has manually closed it) auto-open the tasks panel.
@@ -6226,6 +6350,10 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	session.SetFileChangeListener(func(id string) {
 		p.Send(fileTraceChangedMsg{sessID: id})
 	})
+	// One listener per process, closing over p — unset on exit for the
+	// same reason as the shell listener above: any later trace mutation
+	// would fire into a program nobody reads.
+	defer session.SetFileChangeListener(nil)
 
 	// Start a config watcher so the TUI updates automatically when config.json
 	// changes on disk (e.g. the user edits it in another terminal). The dual
@@ -6269,7 +6397,7 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	// to 1002 only for the duration of an active drag, when motion events are
 	// actually needed for live selection-highlight updates.
 	enableMouseTracking()
-	finalModel, err := p.Run()
+	finalModel, err := runProgram(p)
 	os.Stdout.WriteString("\x1b[?1006l\x1b[?1002l\x1b[?1000l") //nolint:errcheck
 
 	if fm, ok := finalModel.(model); ok {

@@ -11,6 +11,16 @@ the next release's entry.
 
 ### Added
 
+- **Role-parity alternates for primary and escalation** (#596): optional
+  `primary_alternative` / `escalation_alternative` config fields name agents
+  that serve the **same role** while the configured agent is unreachable — a
+  switch within the role, not a level-shift. Precedence is role agent → role
+  alternate → the existing cross-role fallback; the takeover announces once
+  (`[milk] primary unavailable — running on <name>`), recovery is automatic
+  on the next turn's availability re-check (no stickiness), and unset fields
+  keep today's behavior exactly. Wired for the TUI, ACP and single-prompt,
+  rebuilt in place on config hot-reload, with the implicit-Claude consent
+  gates correctly skipped while an alternate serves.
 - **milk: the directbash PTY pane scrolls** — the wheel scrolls the shell's
   history over the shell's columns (a `· scrolled ↑N` hint appears in the
   status bar while away from the bottom) and the side panels over theirs.

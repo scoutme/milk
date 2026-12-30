@@ -292,7 +292,7 @@ milk watches `~/.milk/config.json` while the TUI is running; a save from another
 
 On success: `[milk] config reloaded`. On error: `[milk] config reload error: <reason>` — the existing in-memory config is kept, nothing crashes.
 
-**Hot-reloaded**: scalar fields (`direct_bash`, `show_reasoning`, `sticky_escalation`, routing rules, OTel settings, …), agent configurations — when the `agents` list, `agent`/`escalation_agent`, or the agent-as-tool list changes, the primary/escalation runners are rebuilt in place (`[milk] agents rebuilt from config`; claude-cli, subprocess/aider-cli and local providers all included) and take effect on the next turn — and MCP server connections (stale connections closed and the toolset rebuilt for affected roles, gated on an actual change — a turn already in flight keeps its original snapshot). The same rebuild runs when `/config init` or `/agent add`/`/agent switch` commit a change, so a configured agent is usable immediately — no restart.
+**Hot-reloaded**: scalar fields (`direct_bash`, `show_reasoning`, `sticky_escalation`, routing rules, OTel settings, …), agent configurations — when the `agents` list, `agent`/`escalation_agent`/`primary_alternative`/`escalation_alternative`, or the agent-as-tool list changes, the primary/escalation runners (and the role-parity alternates) are rebuilt in place (`[milk] agents rebuilt from config`; claude-cli, subprocess/aider-cli and local providers all included) and take effect on the next turn — and MCP server connections (stale connections closed and the toolset rebuilt for affected roles, gated on an actual change — a turn already in flight keeps its original snapshot). The same rebuild runs when `/config init` or `/agent add`/`/agent switch` commit a change, so a configured agent is usable immediately — no restart.
 
 **Not hot-reloaded**: a running turn's config snapshot, and MCP OAuth authorization (still requires the interactive `/mcp auth <server>` flow).
 
@@ -326,6 +326,8 @@ Two safety nets:
 |---|---|---|
 | up | available (any provider) | normal routing |
 | down | available, configured (`escalation_agent` set, or a `claude` entry) | warn once per session, route everything to escalation |
+| down, with `primary_alternative` set and reachable | available (any provider) | run the turn on the primary alternate — same role, announced once (`[milk] primary unavailable — running on <name>`); the configured primary resumes on the next turn's re-check (issue #596) |
+| up | unreachable, with `escalation_alternative` set and reachable | run the turn on the escalation alternate — role parity, not a downgrade (issue #596) |
 | down | only the built-in Claude CLI default | **ask** before running a turn on it (default No, once per session; ADR-0055) — set `escalation_agent: "claude"` to make it automatic |
 | up | only the built-in Claude CLI default | `/escalate`, router escalation and the model's `escalate()` also ask before the first use in a session |
 | up | unavailable/not installed | warn once per session, stay primary-only |

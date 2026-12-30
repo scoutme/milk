@@ -7,6 +7,9 @@ package main
 // port so the bounded pings fail fast and the turn never executes.
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,5 +157,68 @@ func TestTopupRunAvailabilityGate(t *testing.T) {
 	err = run(nil, []string{"hello again"})
 	if err == nil || !strings.Contains(err.Error(), "neither primary nor escalation") {
 		t.Fatalf("expected availability error after override, got %v", err)
+	}
+}
+
+// Role-parity alternates on the one-shot path (issue #596): startup builds
+// them, probes each only while its role reads down, and the turn dispatches
+// to the alternate that answers — primary first (forced-escalation twin
+// second), with unresolvable names degrading to warnings before the gate.
+func TestTopupRunAlternateServes(t *testing.T) {
+	runFlagsIsolate(t)
+	topupIsolate(t)
+
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"alt reply\"},\"finish_reason\":null}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2}}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer stub.Close()
+
+	dead := func(name string) config.AgentConfig {
+		return config.AgentConfig{Name: name, Provider: "openai", URL: "http://127.0.0.1:9/v1", Model: "m", APIKey: "sk"}
+	}
+	cfg := config.Config{
+		Agent:              "dead",
+		EscalationAgent:    "dead2",
+		PrimaryAlternative: "alt",
+		Agents: []config.AgentConfig{
+			dead("dead"), dead("dead2"),
+			{Name: "alt", Provider: "openai", URL: stub.URL, Model: "m", APIKey: "sk"},
+		},
+	}
+	if err := saveConfigForScope(cfg, "global"); err != nil {
+		t.Fatal(err)
+	}
+	flagTurnTimeout = 30 * time.Second
+
+	// Primary reads down (closed port), its alternate answers → the turn
+	// dispatches to it and run() completes normally.
+	if err := run(nil, []string{"hello"}); err != nil {
+		t.Fatalf("primary-alternate turn: %v", err)
+	}
+
+	// Forced escalation with escalation down, its alternate answers → the
+	// escalation alternate serves (the switch's escalation case).
+	cfg.EscalationAlternative = "alt"
+	if err := saveConfigForScope(cfg, "global"); err != nil {
+		t.Fatal(err)
+	}
+	flagEscalate = true
+	if err := run(nil, []string{"escalate please"}); err != nil {
+		t.Fatalf("escalation-alternate turn: %v", err)
+	}
+	flagEscalate = false
+
+	// Unresolvable names degrade to warnings (both build-error branches)
+	// and, with every runner gone, the availability gate fires.
+	cfg.PrimaryAlternative, cfg.EscalationAlternative = "ghost", "ghost"
+	if err := saveConfigForScope(cfg, "global"); err != nil {
+		t.Fatal(err)
+	}
+	err := run(nil, []string{"hello again"})
+	if err == nil || !strings.Contains(err.Error(), "neither primary nor escalation") {
+		t.Fatalf("expected availability error with ghost alternates, got %v", err)
 	}
 }

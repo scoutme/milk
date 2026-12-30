@@ -17,6 +17,7 @@ import (
 	"github.com/scoutme/milk/internal/agent/local"
 	"github.com/scoutme/milk/internal/config"
 	"github.com/scoutme/milk/internal/router"
+	"github.com/scoutme/milk/internal/session"
 	"github.com/scoutme/milk/internal/testutil"
 )
 
@@ -103,6 +104,17 @@ func TestAgentConfigChanged(t *testing.T) {
 	sel.EscalationAgent = "claude"
 	if !agentConfigChanged(base, sel) {
 		t.Error("escalation_agent edit must report an agent change")
+	}
+
+	alt := base
+	alt.PrimaryAlternative = "backup"
+	if !agentConfigChanged(base, alt) {
+		t.Error("primary_alternative edit must report an agent change")
+	}
+	escAlt := base
+	escAlt.EscalationAlternative = "big"
+	if !agentConfigChanged(base, escAlt) {
+		t.Error("escalation_alternative edit must report an agent change")
 	}
 
 	tools := base
@@ -304,5 +316,144 @@ func TestRebuildRunners_StartsRunCmdServer(t *testing.T) {
 	}
 	if _, ok := m.agents.primary.(*localRunner); !ok {
 		t.Fatalf("primary runner = %T, want *localRunner", m.agents.primary)
+	}
+}
+
+// TestRefreshTurnAvailability_AlternateLazyProbed pins the alternate
+// re-check (issue #596): while the role agent reads up the alternate is
+// never probed (a healthy primary pays nothing for configuring one); while
+// the role agent reads down, an alternate that answers is picked up.
+func TestRefreshTurnAvailability_AlternateLazyProbed(t *testing.T) {
+	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer healthy.Close()
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	deadURL := dead.URL
+	dead.Close() // now refuses connections
+
+	agents := &dispatchAgents{
+		primary:    newLocalRunner(local.NewFromConfig(config.AgentConfig{Name: "p", Provider: "local", URL: deadURL, Model: "m"}), "p"),
+		primaryAlt: newLocalRunner(local.NewFromConfig(config.AgentConfig{Name: "alt", Provider: "local", URL: healthy.URL, Model: "m"}), "alt"),
+		localAvail: true, // role reads up → the alternate must stay unprobed
+	}
+	rtr := router.New(config.Config{}, nil)
+
+	refreshTurnAvailability(context.Background(), rtr, agents)
+	if agents.primaryAltAvail {
+		t.Fatal("the alternate must not be probed while the role agent is up")
+	}
+
+	agents.localAvail = false // role goes down: the re-check probes the alternate
+	refreshTurnAvailability(context.Background(), rtr, agents)
+	if !agents.primaryAltAvail {
+		t.Fatal("an answering alternate must be picked up while the role agent reads down")
+	}
+
+	// Escalation mirrors primary exactly (issue #596): unprobed while
+	// escalation reads up, picked up by the lazy re-check while it reads
+	// down — the turn_routing.go:160 twin of the primary block above.
+	agents.escalation = newLocalRunner(local.NewFromConfig(config.AgentConfig{Name: "e", Provider: "local", URL: deadURL, Model: "m"}), "e")
+	agents.escalationAlt = newLocalRunner(local.NewFromConfig(config.AgentConfig{Name: "ealt", Provider: "local", URL: healthy.URL, Model: "m"}), "ealt")
+	agents.escalationAvail = true
+	refreshTurnAvailability(context.Background(), rtr, agents)
+	if agents.escalationAltAvail {
+		t.Fatal("the escalation alternate must not be probed while escalation is up")
+	}
+	agents.escalationAvail = false
+	refreshTurnAvailability(context.Background(), rtr, agents)
+	if !agents.escalationAltAvail {
+		t.Fatal("an answering escalation alternate must be picked up while escalation reads down")
+	}
+}
+
+// TestRebuildRunners_Alternates pins the hot-reload contract for the
+// role-parity alternates (issue #596): a /config commit rebuilds them
+// through the shared builder, clearing the fields drops them, and an
+// unresolvable name degrades with a transcript warning instead of failing
+// the rebuild.
+func TestRebuildRunners_Alternates(t *testing.T) {
+	cfg := config.Config{
+		Agent:                 "p",
+		PrimaryAlternative:    "alt",
+		EscalationAlternative: "alt2",
+		Agents: []config.AgentConfig{
+			// "://invalid" fails the availability ping instantly — the same
+			// trick TestRebuildRunners_LocalPrimary uses; a real unroutable
+			// URL would make each rebuild pay the retry backoff (~30s each).
+			{Name: "p", Provider: "local", URL: "://invalid", Model: "m"},
+			{Name: "alt", Provider: "local", URL: "://invalid", Model: "m"},
+			{Name: "alt2", Provider: "local", URL: "://invalid", Model: "m"},
+		},
+	}
+	m := newRebuildTestModel(t, cfg)
+	m, _ = m.rebuildRunners()
+
+	if m.agents.primaryAlt == nil || m.agents.primaryAlt.Name() != "alt" {
+		t.Fatalf("primary alternate not rebuilt: %v", m.agents.primaryAlt)
+	}
+	if m.agents.primaryAltLocal == nil {
+		t.Fatal("primary alternate must keep its typed local agent for buildTUIAgents")
+	}
+	if m.agents.escalationAlt == nil || m.agents.escalationAlt.Name() != "alt2" {
+		t.Fatalf("escalation alternate not rebuilt: %v", m.agents.escalationAlt)
+	}
+	if m.agents.primaryAltAvail || m.agents.escalationAltAvail {
+		t.Error("rebuild must start alternates unprobed (lazy refresh picks them up)")
+	}
+
+	// Cleared fields drop the alternates on the next rebuild.
+	cfg.PrimaryAlternative, cfg.EscalationAlternative = "", ""
+	m.st.cfg = cfg
+	m, _ = m.rebuildRunners()
+	if m.agents.primaryAlt != nil || m.agents.escalationAlt != nil {
+		t.Error("cleared *_alternative fields must drop the alternates")
+	}
+
+	// An unresolvable name degrades with a warning, not a failed rebuild.
+	// Both fields: the primary warning and the escalation warning are
+	// separate transcript lines (wizards.go's two branches).
+	m.st.cfg = config.Config{Agent: "p", PrimaryAlternative: "ghost", EscalationAlternative: "ghost2", Agents: cfg.Agents}
+	m, _ = m.rebuildRunners()
+	if m.agents.primaryAlt != nil || m.agents.escalationAlt != nil {
+		t.Error("unresolvable alternate names must not build runners")
+	}
+	if !strings.Contains(m.transcript.String(), "primary_alternative") {
+		t.Errorf("the primary degradation must be announced, transcript: %q", m.transcript.String())
+	}
+	if !strings.Contains(m.transcript.String(), "escalation_alternative") {
+		t.Errorf("the escalation degradation must be announced, transcript: %q", m.transcript.String())
+	}
+}
+
+// buildTUIAgents re-wires the alternates' typed local agents into TUI
+// runners, so their turns ask and stream through the TUI callbacks exactly
+// like the role agents (issue #596): with both alternates built, the
+// returned dispatchAgents carries re-wired alternates named after the
+// originals; the plain dispatchAgents (startup shape) is what gets upgraded.
+func TestBuildTUIAgents_RewiresAlternateLocals(t *testing.T) {
+	topupBuildIsolate(t)
+	cfg := config.Config{
+		Agent:                 "p",
+		PrimaryAlternative:    "alt",
+		EscalationAlternative: "alt2",
+		Agents: []config.AgentConfig{
+			{Name: "p", Provider: "local", URL: "http://127.0.0.1:9/v1", Model: "m"},
+			{Name: "alt", Provider: "local", URL: "http://127.0.0.1:9/v1", Model: "m"},
+			{Name: "alt2", Provider: "local", URL: "http://127.0.0.1:9/v1", Model: "m"},
+		},
+	}
+	m := newRebuildTestModel(t, cfg)
+	m.agents.primaryAlt, m.agents.escalationAlt, m.agents.primaryAltLocal, m.agents.escalationAltLocal =
+		buildStartupAlternates(context.Background(), cfg, m.st.cwd, &session.Session{}, false, false,
+			func(string) {}, func(int64) {})
+	if m.agents.primaryAltLocal == nil || m.agents.escalationAltLocal == nil {
+		t.Fatal("alternates must build with typed local agents")
+	}
+
+	tui, _ := m.buildTUIAgents(func(tea.Msg) {}, nil)
+	if tui.primaryAlt == nil || tui.primaryAlt.Name() != "alt" {
+		t.Fatalf("primary alternate not re-wired for the TUI: %v", tui.primaryAlt)
+	}
+	if tui.escalationAlt == nil || tui.escalationAlt.Name() != "alt2" {
+		t.Fatalf("escalation alternate not re-wired for the TUI: %v", tui.escalationAlt)
 	}
 }
