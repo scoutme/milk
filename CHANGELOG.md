@@ -11,6 +11,15 @@ the next release's entry.
 
 ### Added
 
+- **`/alternates`: the role-parity alternates from the TUI** (#596 follow-up) —
+  `/alternates` shows both fields and how to set them, `/alternates
+  primary|escalation <agent>` saves the standby to the config file `/config
+  open` targets and rebuilds the runners live (it serves the next turn, no
+  restart), `… off` clears it, and an unknown agent name is refused without
+  writing. The write is `config.PatchUserConfig` — the locked, atomic,
+  event-emitting patch core shared with the bookkeeping stamp, applied to
+  raw file JSON so defaults are never materialized across scopes — and the
+  confirmation is read back from the effective config, never assumed.
 - **`/dump` + `milk tuitester`: transcripts you can re-render after the
   fact** — `/dump [path]` writes the transcript as the TUI holds it (a
   metadata header, the replayable display-form input, and the as-painted

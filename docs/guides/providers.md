@@ -50,6 +50,8 @@ Both fields are optional and unset by default — with no alternate configured, 
 }
 ```
 
+Set them from the TUI with `/alternates`: bare shows both fields, `/alternates primary <agent>` (or `escalation`) saves the standby into the config file `/config open` targets and rebuilds the runners live — it serves the next turn without a restart — and `/alternates primary off` clears it. An unknown agent name is refused without writing. On hosts without the TUI, set the same JSON keys directly; the config hot-reload picks them up.
+
 Alternates are ordinary `agents` entries (any backend family), rebuilt in place on config hot-reload, and wired identically to their role's agent (permissions, MCP, session token recording). An unresolvable name warns and degrades to configured-agents-only rather than failing the session.
 
 ---

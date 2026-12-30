@@ -251,16 +251,60 @@ func PatchBookkeeping(dir string, kv map[string]string) error {
 			return fmt.Errorf("config: %q is not a bookkeeping key (patchable: update_last_check, update_skipped_version)", k)
 		}
 	}
+	anyKV := make(map[string]any, len(kv))
+	for k, v := range kv {
+		anyKV[k] = v
+	}
+	return patchConfigKeys(dir, anyKV)
+}
+
+// PatchUserConfig sets (or, with a null value, removes) top-level keys in the
+// config file the "open" action targets — the project-local overlay when one
+// exists in dir, else the state root's config.json. It is the surgical write
+// for an EXPLICIT user action (a slash command the user just typed): #404's
+// consent rule routes background write-backs through PatchBookkeeping's
+// whitelist, while a user-invoked change reaches the same locked, atomic,
+// event-emitting core without loading (and re-materializing) the whole
+// config. Values must be strings or null — null deletes the key, so a
+// cleared field stays absent (omitempty) instead of becoming "".
+func PatchUserConfig(dir string, kv map[string]any) error {
+	return patchConfigKeys(dir, kv)
+}
+
+// readFileForPatch is os.ReadFile behind a seam so tests can pin the
+// "vanished under us" path (the file deleted between the stat and the locked
+// read) without racing a real delete — the same pattern as mcpauth's
+// execCommand seam. Production never swaps it.
+var readFileForPatch = os.ReadFile
+
+// patchConfigKeys is the shared surgical-write core behind PatchBookkeeping
+// and PatchUserConfig: resolve the target scope (local overlay when present,
+// else the state root), re-read the file under the config lock as raw JSON,
+// apply set-if-different / nil-deletes changes, and replace it atomically —
+// writing only when something actually changed, and refusing unparsable
+// files so a patch can never become a backdoor around the persist guard.
+func patchConfigKeys(dir string, kv map[string]any) error {
 	if len(kv) == 0 {
 		return nil
+	}
+	for k, v := range kv {
+		if k == "" {
+			return fmt.Errorf("config: patch key must not be empty")
+		}
+		switch v.(type) {
+		case nil, string:
+		default:
+			return fmt.Errorf("config: patch value for %q must be a string or null", k)
+		}
 	}
 	path := ""
 	localScope := false
 	if HasLocalConfigIn(dir) {
-		p, err := LocalConfigPathIn(dir)
-		if err != nil {
-			return err
-		}
+		// LocalConfigPathIn just resolved inside HasLocalConfigIn with the
+		// same dir: filepath.Join never errors, and the empty-dir Getwd form
+		// was already swallowed as "no local config" — so the resolution
+		// cannot fail here and is not re-checked (defensively unreachable).
+		p, _ := LocalConfigPathIn(dir)
 		path = p
 		localScope = true
 	} else {
@@ -286,7 +330,7 @@ func PatchBookkeeping(dir string, kv map[string]string) error {
 		return err
 	}
 	defer release()
-	data, err := os.ReadFile(path)
+	data, err := readFileForPatch(path)
 	if os.IsNotExist(err) {
 		return nil // vanished under us: greenfield now
 	}
@@ -298,23 +342,32 @@ func PatchBookkeeping(dir string, kv map[string]string) error {
 	if json.Unmarshal(data, &m) != nil || m == nil {
 		// Never write a patch over a file we cannot parse — a patch must not
 		// become a backdoor around the persist guard.
-		err := fmt.Errorf("config: refusing bookkeeping patch over unparsable %s", path)
+		err := fmt.Errorf("config: refusing config patch over unparsable %s", path)
 		emitSaveEvent(SaveEvent{Kind: "refused", Path: path, Err: err})
 		return err
 	}
 	changed := false
 	for k, v := range kv {
-		if cur, ok := m[k].(string); !ok || cur != v {
-			m[k] = v
-			changed = true
+		switch val := v.(type) {
+		case nil:
+			if _, ok := m[k]; ok {
+				delete(m, k)
+				changed = true
+			}
+		case string:
+			if cur, ok := m[k].(string); !ok || cur != val {
+				m[k] = val
+				changed = true
+			}
 		}
 	}
 	if !changed {
 		return nil
 	}
-	out, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
+	// json.MarshalIndent cannot fail here: m holds only values json.Unmarshal
+	// produced (strings, finite floats, bools, nil, slices, maps — encoding/json
+	// refuses NaN/Inf at parse time, which is the only way a map value could
+	// be unmarshalable), so the error check would be defensively unreachable.
+	out, _ := json.MarshalIndent(m, "", "  ")
 	return writeConfigFileLocked(path, out, "patched", !localScope)
 }

@@ -131,6 +131,9 @@ func (m model) handleSlashInput(cmd, rest string) (tea.Model, tea.Cmd) {
 	if cmd == cmdSetup {
 		return m.handleSetupCmd(strings.TrimSpace(rest))
 	}
+	if cmd == cmdAlternates {
+		return m.handleAlternatesCmd(rest)
+	}
 	if cmd == cmdConfig {
 		return m.handleConfigCmd(strings.TrimSpace(rest))
 	}
@@ -1593,6 +1596,90 @@ func (m model) handleConfigCmd(sub string) (tea.Model, tea.Cmd) {
 		return m.handleConfigInitCmd(strings.TrimSpace(sub[len("init"):]))
 	default:
 		m.appendTranscript(milkTag() + " usage: /config | /config show | /config init [empty|rebuild] [local|global] | /config open\n")
+		return m, nil
+	}
+}
+
+// handleAlternatesCmd handles `/alternates [primary|escalation] [<agent>|off]`
+// — the view and setter for the role-parity alternates (issue #596). Bare
+// shows both effective values; a set patches the config file "open" targets
+// (local when it exists, else global) through config.PatchUserConfig — a
+// surgical explicit-action write that never materializes defaults across
+// scopes — then re-merges and rebuilds the runners so the standby serves
+// without a restart (agentConfigChanged covers both alternate fields).
+func (m model) handleAlternatesCmd(rest string) (model, tea.Cmd) {
+	const usage = "usage: /alternates | /alternates primary|escalation <agent>|off"
+	fields := strings.Fields(rest)
+	switch {
+	case len(fields) == 0:
+		var sb strings.Builder
+		sb.WriteString(fmt.Sprintf("%s role-parity alternates — the standby that serves a role while its configured agent is unreachable:\n", milkTag()))
+		show := func(key, val string) {
+			if val == "" {
+				val = "(unset)"
+			}
+			sb.WriteString(fmt.Sprintf("  %s: %s\n", key, val))
+		}
+		show("primary_alternative", m.st.cfg.PrimaryAlternative)
+		show("escalation_alternative", m.st.cfg.EscalationAlternative)
+		sb.WriteString("  set: /alternates primary <agent> · clear with off — or edit via /config open\n")
+		m.appendTranscript(sb.String())
+		return m, nil
+	case len(fields) == 2:
+		key := ""
+		switch strings.ToLower(fields[0]) {
+		case "primary":
+			key = "primary_alternative"
+		case "escalation":
+			key = "escalation_alternative"
+		default:
+			m.appendTranscript(milkTag() + " " + usage + "\n")
+			return m, nil
+		}
+		val := fields[1]
+		patch := map[string]any{key: nil}
+		if !strings.EqualFold(val, "off") {
+			if _, ok := m.st.cfg.AgentByName(val); !ok {
+				m.appendTranscript(fmt.Sprintf("%s agent %q not found in agents list — run /config init or edit config\n", milkTag(), val))
+				return m, nil
+			}
+			patch[key] = val
+		}
+		dir := activeConfigDir(m.st)
+		if err := config.PatchUserConfig(dir, patch); err != nil {
+			m.appendTranscript(fmt.Sprintf("%s error: %s could not be saved — %v\n", milkTag(), key, err))
+			return m, nil
+		}
+		var rebuild tea.Cmd
+		if fresh, err := config.LoadMergedIn(dir); err == nil {
+			changed := agentConfigChanged(m.st.cfg, fresh)
+			m.st.cfg = fresh
+			if changed {
+				m, rebuild = m.rebuildRunners()
+			}
+		}
+		// Confirm from the EFFECTIVE config, not the intent: a patch that did
+		// not land (unwritable or greenfield root) must never report "saved".
+		effective := m.st.cfg.PrimaryAlternative
+		if key == "escalation_alternative" {
+			effective = m.st.cfg.EscalationAlternative
+		}
+		if strings.EqualFold(val, "off") {
+			if effective != "" {
+				m.appendTranscript(fmt.Sprintf("%s error: %s could not be cleared\n", milkTag(), key))
+				return m, rebuild
+			}
+			m.appendTranscript(fmt.Sprintf("%s %s cleared (saved)\n", milkTag(), key))
+			return m, rebuild
+		}
+		if !strings.EqualFold(effective, val) {
+			m.appendTranscript(fmt.Sprintf("%s error: %s could not be persisted — check the config root\n", milkTag(), key))
+			return m, rebuild
+		}
+		m.appendTranscript(fmt.Sprintf("%s %s set to %q (saved)\n", milkTag(), key, val))
+		return m, rebuild
+	default:
+		m.appendTranscript(milkTag() + " " + usage + "\n")
 		return m, nil
 	}
 }
