@@ -239,7 +239,8 @@ func styledSpanStart(s string) int {
 // agent/prompt tag — milk's own writers emit `<tag SGR>name:<reset> ` and
 // then content that starts with a fence (a reply opening with a quoted
 // shell block), and parsers that only accept a line start split right
-// through that block.
+// through that block. False behind a painted fold surface (see the check
+// below): container body content is not transcript markdown.
 func fenceOpensAt(text string, i int) bool {
 	j := i
 	for j > 0 && j-i < 4 && (text[j-1] == ' ' || text[j-1] == '\t') {
@@ -257,7 +258,61 @@ func fenceOpensAt(text string, i int) bool {
 	for k >= 0 && text[k] >= 0x20 && text[k] <= 0x3F {
 		k--
 	}
-	return k >= 1 && text[k] == '[' && text[k-1] == 0x1B
+	if k < 1 || text[k] != '[' || text[k-1] != 0x1B {
+		return false
+	}
+	// Not behind a painted fold surface. Containers render their bodies as
+	// paint + text + reset (thinkSurfaceLines), so a body line starting with
+	// "```" — a code block quoted in a tool result or reasoning — sits right
+	// after the paint's 'm' and would pass the tag rule above. Such a line is
+	// body content, not a transcript fence: its painted closer can never
+	// satisfy closingFenceEnd (that line starts with the paint escape), so
+	// the block would stay open and the "incomplete block renders verbatim"
+	// rule flattened every later message (the 2026-12-30 report). Surface
+	// paints always set a background; agent tags and prose never do.
+	if sgrRunSetsBackground(text, j) || lineLeadSetsBackground(text, j) {
+		return false
+	}
+	return true
+}
+
+// sgrRunSetsBackground reports whether the run of complete SGR sequences
+// ending at end (text[end-1] is an 'm') sets a background. Consecutive runs
+// fold into one state: a surface paint is emitted as several escapes
+// (background plus ink) and all of them count.
+func sgrRunSetsBackground(text string, end int) bool {
+	var st sgr.State
+	for end >= 2 && text[end-1] == 'm' {
+		e := strings.LastIndexByte(text[:end-1], 0x1B)
+		if e < 0 || e+2 > end-1 || text[e+1] != '[' {
+			break
+		}
+		st.Apply(text[e+2 : end-1])
+		end = e
+	}
+	return st.BG != ""
+}
+
+// lineLeadSetsBackground reports whether the SGR run(s) opening the line
+// that end sits on paint a background. A painted fold row's paint is always
+// its line's lead, so this catches a body line whose visible text precedes
+// an embedded reset + "```" — the run right before the fence would be the
+// reset, but the row is still container body, not a reply.
+func lineLeadSetsBackground(text string, end int) bool {
+	start := strings.LastIndexByte(text[:end], '\n') + 1
+	var st sgr.State
+	for start < end && text[start] == 0x1B && start+2 < end && text[start+1] == '[' {
+		j := start + 2
+		for j < end && (text[j] < 0x40 || text[j] > 0x7E) {
+			j++
+		}
+		if j >= end || text[j] != 'm' {
+			break
+		}
+		st.Apply(text[start+2 : j])
+		start = j + 1
+	}
+	return st.BG != ""
 }
 
 // findOpenFence returns the byte index of the first fenced-block opener in
@@ -360,13 +415,17 @@ func findClosingFence(s string) int {
 }
 
 // isClosingFence reports whether the bytes immediately after a ``` are only
-// whitespace (spaces/tabs) followed by a newline or end of string.
+// whitespace (spaces/tabs) followed by a newline or end of string. A bare
+// carriage return counts as whitespace: CRLF output (Windows/WSL tool
+// results) closes its fence lines with "```\r\n", and without this the pair
+// never closed and the incomplete-block rule rendered the rest of the
+// transcript verbatim.
 func isClosingFence(after string) bool {
 	for _, ch := range after {
 		switch ch {
 		case '\n':
 			return true
-		case ' ', '\t':
+		case ' ', '\t', '\r':
 			// trailing whitespace is allowed
 		default:
 			return false

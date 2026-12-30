@@ -302,68 +302,31 @@ func isThinkHeaderLine(line string) bool {
 // lines", "▾ thinking · 1 line · streaming").
 var thinkHeaderRe = regexp.MustCompile(`[▸▾] thinking · [0-9]+ lines?( · streaming)?`)
 
-// thinkSurfaceRow reports whether a render row paints the thinking surface
-// (the render-time signature of a fold container). Matched by the surface's
-// SGR parameters, not by a literal escape substring — the row wrap
-// (sgr.SelfContain) rewrites escape sequences, so the exact ansiThinkBg bytes
-// may no longer appear verbatim.
-func thinkSurfaceRow(row string) bool {
-	return sgr.LastBackground(row, func(bg string) bool { return bg == thinkBgParams }) != ""
-}
-
-// foldHeaderStyleRow is the *header's* own paint on top of the surface: dim
-// on the classic surface, italic + the header token on a modern one. Bodies
-// share the surface but not this signature — the distinction is what keeps
-// header-shaped text quoted inside an *expanded body* (a model output that
-// documents the header format — this session's own greps printed several)
-// from counting toward the block ordinal and skewing every click below it.
-// The pattern check stays the family discriminator; this only says "a real
-// container header row, not body text". Off-TTY paintLines is a no-op, so the
-// caller skips this gate exactly like the surface one.
-func foldHeaderStyleRow(row string) bool {
-	if !thinkSurfaceRow(row) {
-		return false
-	}
-	if th.skin {
-		return strings.Contains(row, "\033[3m") &&
-			(strings.Contains(row, tkAccent.sgrFg()) || strings.Contains(row, tkMuted.sgrFg()))
-	}
-	return strings.Contains(row, ansiDim)
-}
-
 // thinkHeaderCount reports how many fold headers one render row of the wrapped
 // transcript carries. Two conditions must hold:
 //
 //   - the row carries a *complete* header, not just the prefix — ordinary
 //     transcript text that mentions "▸ thinking · " without a line count never
 //     counts, so it cannot skew the ordinal below; and
-//   - the row paints the thinking surface *in the header's own signature*
-//     (foldHeaderStyleRow: dim-classic / accent-or-muted italic-modern) —
-//     not merely the surface. The markdown reflow (colorizeFull) can glue a
-//     container's header onto a neighbouring line ("intro text▸ thinking · 2
-//     lines"), and that row still carries the surface background, so glued
-//     headers keep counting; and body rows — which also carry the surface —
-//     holding quoted header-shaped text (an expanded container quoting the
-//     format, model output documenting it) do NOT count, no matter how
-//     complete the quoted header looks. An answer that merely quotes the header format
-//     carries no surface and never does.
+//   - the match carries the header's own paint *at its glyph*
+//     (headerSpansRow/headerPaintActive: dim-classic / accent-or-muted
+//     italic-modern on the surface) — not merely somewhere on the row. The
+//     markdown reflow (colorizeFull) can glue a container's header onto a
+//     neighbouring line ("intro text▸ thinking · 2 lines"), and the header's
+//     paint still runs at its glyph, so glued headers keep counting; and
+//     quoted header-shaped text — a summary, an expanded body documenting the
+//     format (this session's own greps printed several), model output — does
+//     NOT count no matter how complete the quote looks or what styling the
+//     row picked up elsewhere (inline-code spans add dim to body rows, which
+//     defeated the old row-level gate).
 //
-// Beyond the paint gate the count comes from foldHeaderSpans, so a think
+// Beyond the paint check the count comes from foldHeaderSpans, so a think
 // shape quoted inside a TOOL header's summary ("▸ bash · grep '▸ thinking ·
 // 2 lines' — 3 lines") never counts either: it is body text of the tool
-// header, and it used to skew every think ordinal below it. Reasoning text
-// is model output, not adversarial input, and the worst case is a
-// mis-targeted fold toggle — a quoted, surface-painted full header is the
-// residual case accepted here.
+// header, and it used to skew every think ordinal below it.
 func thinkHeaderCount(row string) int {
-	// The surface check only exists in the painted render: paintLines is a
-	// no-op off-TTY, where every row is plain and the pattern is all there is
-	// (and nothing is clickable anyway).
-	if isTTY && !foldHeaderStyleRow(row) {
-		return 0
-	}
 	n := 0
-	for _, sp := range foldHeaderSpans(ansi.Strip(row)) {
+	for _, sp := range headerSpansRow(row) {
 		if sp.family == foldFamilyThink {
 			n++
 		}

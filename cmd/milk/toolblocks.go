@@ -13,6 +13,7 @@ import (
 
 	"github.com/scoutme/milk/internal/agent/local"
 	"github.com/scoutme/milk/internal/livebuf"
+	"github.com/scoutme/milk/internal/sgr"
 	"github.com/scoutme/milk/internal/tags"
 )
 
@@ -248,9 +249,17 @@ type foldSpan struct {
 //     the visible text, so a click on a glued row's later entry landed
 //     inside the earlier entry's span and toggled the block before it.
 //
-// The container paint gate stays the callers' (foldHeaderStyleRow): a
-// header shape without the container signature is body text.
+// The container paint gate stays the callers' (headerSpansRow on a TTY): a
+// header shape without the container signature is body text. This plain
+// form is the predicate for tests and tools.
 func foldHeaderSpans(s string) []foldSpan {
+	return foldHeaderSpansFiltered(s, nil)
+}
+
+// foldHeaderSpansFiltered is foldHeaderSpans keeping only the matches whose
+// glyph passes accept (given the match's byte offset in s). headerSpansRow
+// passes the paint check there; nil accepts everything.
+func foldHeaderSpansFiltered(s string, accept func(start int) bool) []foldSpan {
 	masked := []byte(s)
 	type bspan struct{ start, end int }
 	var think []bspan
@@ -263,9 +272,15 @@ func foldHeaderSpans(s string) []foldSpan {
 	col := func(off int) int { return ansi.StringWidth(s[:off]) }
 	var spans []foldSpan
 	for _, m := range toolHeaderRe.FindAllStringIndex(string(masked), -1) {
+		if accept != nil && !accept(m[0]) {
+			continue
+		}
 		spans = append(spans, foldSpan{foldFamilyTool, col(m[0]), col(m[1])})
 	}
 	for _, t := range think {
+		if accept != nil && !accept(t.start) {
+			continue
+		}
 		c0, c1 := col(t.start), col(t.end)
 		quoted := false
 		for _, sp := range spans {
@@ -282,6 +297,97 @@ func foldHeaderSpans(s string) []foldSpan {
 	return spans
 }
 
+// headerSpansRow is foldHeaderSpans over one (still wrapped) render row: on
+// a TTY a pattern match only counts when its glyph carries the fold header's
+// own paint — the paint active at the glyph (headerPaintActive) *and*
+// arriving there directly (the glyph opens the painted span). Content can
+// quote the header format anywhere — a tool summary (under the header's own
+// paint, which defeated paint-only checks), an expanded body with inline
+// code (the backtick spans add dim to the row, which defeated the old
+// row-level Contains(ansiDim) gate) — and every such phantom used to inflate
+// the header count and skew every click below it (the 2026-12-30 report).
+// Off-TTY paintLines is a no-op and rows are plain: the plain predicate is
+// used, mirroring the old gate's skip.
+func headerSpansRow(row string) []foldSpan {
+	plain, at, escBefore := rowPlainStates(row)
+	if !isTTY {
+		return foldHeaderSpans(plain)
+	}
+	return foldHeaderSpansFiltered(plain, func(start int) bool {
+		if start >= len(at) || !headerPaintActive(at[start]) {
+			return false
+		}
+		// The real header's glyph starts its painted span: paint, glyph.
+		// A quoted shape sits mid-span behind visible text (a summary), so
+		// requiring the escape run right before the glyph separates the two.
+		return start == 0 || escBefore[start]
+	})
+}
+
+// rowPlainStates strips row's ANSI and records the rendition active before
+// every plain byte (indexed by the plain byte offset) plus whether that byte
+// directly follows an SGR run — what headerSpansRow needs to tell a real
+// header's glyph from a quote inside its summary.
+func rowPlainStates(row string) (string, []sgr.State, []bool) {
+	var (
+		plain     strings.Builder
+		at        []sgr.State
+		escBefore []bool
+		st        sgr.State
+		run       bool
+	)
+	for i := 0; i < len(row); {
+		if row[i] == 0x1B && i+1 < len(row) && row[i+1] == '[' {
+			j := i + 2
+			for j < len(row) && (row[j] < 0x40 || row[j] > 0x7E) {
+				j++
+			}
+			if j < len(row) {
+				if row[j] == 'm' {
+					st.Apply(row[i+2 : j])
+				}
+				i = j + 1
+				run = true
+				continue
+			}
+		}
+		at = append(at, st)
+		escBefore = append(escBefore, run)
+		run = false
+		plain.WriteByte(row[i])
+		i++
+	}
+	return plain.String(), at, escBefore
+}
+
+// headerPaintActive reports whether st is the fold header's own paint: the
+// thinking surface plus the header ink — dim on the classic surface, italic
+// with the header token (accent for tools, muted for thinking) on a skin.
+// Bodies share the surface but not this signature, and inline markdown on a
+// body row can add dim spans anywhere (backtick runs) — so the distinction
+// is checked at the header's glyph, where only the real header's paint is
+// ever active. headerSpansRow pairs this with the glyph opening its painted
+// span, which also excludes header shapes quoted inside a header's own
+// summary (those sit under the same paint, behind visible text).
+func headerPaintActive(st sgr.State) bool {
+	if st.BG != thinkBgParams {
+		return false
+	}
+	if !th.skin {
+		return st.Dim()
+	}
+	fg := st.FG
+	return st.Italic() && fg != "" && (fg == fgOf(tkAccent.sgrFg()) || fg == fgOf(tkMuted.sgrFg()))
+}
+
+// fgOf extracts the foreground parameters from one SGR escape (a theme
+// token's sgrFg), for comparison against sgr.State.FG.
+func fgOf(esc string) string {
+	var st sgr.State
+	st.Scan(esc)
+	return st.FG
+}
+
 // foldSpanLess is the total order over fold spans: start column first, end
 // column as the tie-break. Ties cannot arise from foldHeaderSpans today
 // (every header carries visible glyphs, so distinct match offsets always map
@@ -296,20 +402,15 @@ func foldSpanLess(a, b foldSpan) bool {
 
 // toolHeaderCount reports how many tool fold headers one render row carries.
 // Same argument as thinkHeaderCount: a complete header, *and* the header's
-// own paint on the surface (foldHeaderStyleRow) — the container signature.
-// A quote without the paint never counts off-TTY; on a surface-painted body
-// row (an expanded container holding output that quotes the format), the
-// paint signature separates header from body so quoted headers can't skew
-// the ordinal below them. Off-TTY — paintLines no-op — the check is skipped,
-// mirroring the think side. The spans come from foldHeaderSpans (think
-// spans masked first), so a think header glued on the same row can never be
-// swallowed into a tool match.
+// own paint at its glyph (headerSpansRow/headerPaintActive) — the container
+// signature. A quote without the paint never counts on a TTY; off-TTY
+// paintLines is a no-op and the plain predicate runs, mirroring the think
+// side. The spans come from headerSpansRow (think spans masked first), so a
+// think header glued on the same row can never be swallowed into a tool
+// match.
 func toolHeaderCount(row string) int {
-	if isTTY && !foldHeaderStyleRow(row) {
-		return 0
-	}
 	n := 0
-	for _, sp := range foldHeaderSpans(ansi.Strip(row)) {
+	for _, sp := range headerSpansRow(row) {
 		if sp.family == foldFamilyTool {
 			n++
 		}
@@ -328,13 +429,10 @@ func toolHeaderCount(row string) int {
 // header"); with several, a click outside every span falls back to the
 // nearest header at or before the column, else the first. col < 0 selects
 // the first header — the column-less path the family at-line helpers use.
-// The container paint gate is the count predicates' (a quoted header shape
-// without the container signature is body text).
+// The container paint gate is the span finder's (headerSpansRow: a quoted
+// header shape without the header's own paint is body text).
 func foldHitAt(row string, col int) (family, ordinal int) {
-	if isTTY && !foldHeaderStyleRow(row) {
-		return foldFamilyNone, -1
-	}
-	hits := foldHeaderSpans(ansi.Strip(row))
+	hits := headerSpansRow(row)
 	if len(hits) == 0 {
 		return foldFamilyNone, -1
 	}
