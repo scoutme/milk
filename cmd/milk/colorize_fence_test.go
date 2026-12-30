@@ -41,6 +41,15 @@ func TestFenceOpensAtPredicate(t *testing.T) {
 		// Run-walk edges: a stray 'm' before the runs, a non-CSI escape
 		// before them — the walk stops and the paint above still decides.
 		{"stray m before painted runs", "mm\x1b[48;5;235m```", 13, false},
+		// Dim-only container bodies (persisted tool bodies — the 2026-12-30
+		// dim follow-up): faint paint before the fence is body content too.
+		{"dim body fence", "\x1b[2m```", 4, false},
+		{"dim body fence after space", "\x1b[2m ```", 5, false},
+		{"dim+fg body fence", "\x1b[2;38;5;12m```", 12, false},
+		{"dim lead behind embedded reset", "\x1b[2mx:\x1b[0m```", 10, false},
+		// Agent tags paint foreground/reset only — their fences still open.
+		{"tag fg before fence", "\x1b[38;5;12m```", 10, true},
+		{"tag reset before fence", "\x1b[0m```", 4, true},
 		{"non-CSI escape before painted runs", "\x1b4m\x1b[48;5;235m```", 14, false},
 		{"broken lead escape still tags", "\x1b[2x\x1b[0m```", 8, true},
 	}
@@ -98,6 +107,29 @@ func TestColorizeContainerBodyFenceDoesNotPoisonLaterMessages(t *testing.T) {
 		if !strings.Contains(got, "\x1b[1mbold\x1b[0m") {
 			t.Errorf("withBody=%v: bold not styled in render", withBody)
 		}
+	}
+}
+
+// TestColorizePersistedDimFenceDoesNotPoison pins the dim follow-up to the
+// 2026-12-30 report: a persisted tool-body row ("\x1b[2m ```" — faint paint,
+// no background) sat right after the SGR tag rule's 'm' and opened a
+// transcript fence whose painted closer never matched, so every later
+// message in that turn rendered with literal markdown. fg/reset paints
+// (agent tags) must keep opening fences — see the predicate table.
+func TestColorizePersistedDimFenceDoesNotPoison(t *testing.T) {
+	ttyOn(t)
+	m := layoutTestModel(t, 100, 40)
+	m.colorizeMode = ColorizeBalanced
+	m.appendTranscriptStreamed(bold(green("mimo-local:")) + " first reply with **bold** here\n")
+	m.appendTranscript("\x1b[2m ```\n\x1b[0m\n") // persisted tool-body row
+	m.appendTranscriptStreamed(bold(green("mimo-local:")) + " second reply with **bold** here\n")
+	m.colorizeForce = true
+	plain := ansi.Strip(m.wrappedTranscript())
+	if strings.Contains(plain, "**bold**") {
+		t.Errorf("dim body fence poisoned later messages: %q", plain)
+	}
+	if !strings.Contains(m.wrappedTranscript(), "\x1b[1mbold\x1b[0m") {
+		t.Error("bold must stay styled after a persisted dim fence row")
 	}
 }
 

@@ -62,6 +62,15 @@ the next release's entry.
 
 ### Fixed
 
+- **transcript: a dim-painted fence line no longer flattens the turn** —
+  persisted tool-body rows paint faint (`\x1b[2m` + fence, no background),
+  and the fold-paint fix's background-only check let that shape open a
+  transcript fence whose painted closer never matches: the "incomplete
+  block renders verbatim" rule then rendered later messages with literal
+  markdown (`**` etc. — reproduced from a real `/dump` artifact, 2026-12-30).
+  `fenceOpensAt` now rejects both container-body paint signatures —
+  background AND dim; agent tags paint foreground/reset only and keep
+  opening their fences.
 - **transcript: a fenced block in a fold container's body no longer renders
   the rest of the transcript raw** — container bodies are painted rows
   (surface code + text + reset), and their "```" lines sat right after the
