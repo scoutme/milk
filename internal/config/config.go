@@ -165,6 +165,12 @@ func DeepMerge(dst, src Config) Config {
 	if src.EscalationAgent != "" {
 		dst.EscalationAgent = src.EscalationAgent
 	}
+	if src.PrimaryAlternative != "" {
+		dst.PrimaryAlternative = src.PrimaryAlternative
+	}
+	if src.EscalationAlternative != "" {
+		dst.EscalationAlternative = src.EscalationAlternative
+	}
 	if src.Colorization != "" {
 		dst.Colorization = src.Colorization
 	}
@@ -1436,6 +1442,18 @@ type Config struct {
 	// Defaults to "claude" (the built-in claude-cli entry).
 	// Set to the name of any agents entry to route escalated turns there.
 	EscalationAgent string `json:"escalation_agent,omitempty"`
+
+	// PrimaryAlternative and EscalationAlternative name optional role-parity
+	// alternates (issue #596): agents that serve the SAME role while the
+	// configured agent is unreachable — a real switch within the role, not a
+	// level-shift. Both are optional; unset (the default) keeps today's
+	// behavior exactly: an unavailable primary escalates, an unavailable
+	// escalation drops to primary. When set and reachable, the alternate
+	// serves the turn with the role, target and session pins unchanged, and
+	// the configured agent resumes automatically on the next turn's
+	// availability re-ping (no stickiness — recovery is per-turn).
+	PrimaryAlternative    string `json:"primary_alternative,omitempty"`
+	EscalationAlternative string `json:"escalation_alternative,omitempty"`
 
 	// AgentTools is the global list of peer agents available as tools to all agents.
 	// Per-agent entries in AgentConfig.Tools shadow or extend this list.
@@ -3784,6 +3802,28 @@ func Validate(cfg Config) []ValidationWarning {
 		}
 		if !found {
 			warn("", fmt.Sprintf("escalation_agent %q not found in agents list — run /config init or edit config", cfg.EscalationAgent))
+		}
+	}
+
+	// Validate the role-parity alternates resolve (when explicitly set).
+	for _, alt := range []struct {
+		key, name string
+	}{
+		{"primary_alternative", cfg.PrimaryAlternative},
+		{"escalation_alternative", cfg.EscalationAlternative},
+	} {
+		if alt.name == "" {
+			continue
+		}
+		found := false
+		for _, a := range effective {
+			if strings.EqualFold(a.Name, alt.name) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			warn("", fmt.Sprintf("%s %q not found in agents list — run /config init or edit config", alt.key, alt.name))
 		}
 	}
 

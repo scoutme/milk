@@ -245,16 +245,33 @@ func TestTopupResolveTargetAndLabels(t *testing.T) {
 	cases := []struct {
 		in         router.Target
 		local, esc bool
+		pAlt, eAlt bool
 		want       router.Target
+		wantAlt    string
 	}{
-		{router.TargetLocal, true, true, router.TargetLocal},
-		{router.TargetLocal, false, true, router.TargetEscalation},
-		{router.TargetEscalation, true, true, router.TargetEscalation},
-		{router.TargetEscalation, true, false, router.TargetLocal},
+		// Configured agents healthy: no change, no alternate (issue #596).
+		{router.TargetLocal, true, true, false, false, router.TargetLocal, ""},
+		{router.TargetEscalation, true, true, false, false, router.TargetEscalation, ""},
+		// Role down, no alternate: cross-role level-shift (pre-#596 behavior).
+		{router.TargetLocal, false, true, false, false, router.TargetEscalation, ""},
+		{router.TargetEscalation, true, false, false, false, router.TargetLocal, ""},
+		// Role down, alternate answers: role parity — same target, the
+		// alternate serves (the whole point of #596).
+		{router.TargetLocal, false, true, true, false, router.TargetLocal, "primary"},
+		{router.TargetEscalation, true, false, false, true, router.TargetEscalation, "escalation"},
+		// Both role agents down, one alternate up: the level-shift lands on
+		// a role whose alternate can run.
+		{router.TargetLocal, false, false, false, true, router.TargetEscalation, "escalation"},
+		{router.TargetEscalation, false, false, true, false, router.TargetLocal, "primary"},
+		// Everything down: resolveTarget still flips once — routeTurn's
+		// both-reading-down rule restores the router's own choice after.
+		{router.TargetLocal, false, false, false, false, router.TargetEscalation, ""},
 	}
 	for _, tc := range cases {
-		if got := resolveTarget(tc.in, tc.local, tc.esc); got != tc.want {
-			t.Errorf("resolveTarget(%v,%v,%v) = %v, want %v", tc.in, tc.local, tc.esc, got, tc.want)
+		got, alt := resolveTarget(tc.in, tc.local, tc.esc, tc.pAlt, tc.eAlt)
+		if got != tc.want || alt != tc.wantAlt {
+			t.Errorf("resolveTarget(%v,%v,%v,%v,%v) = (%v,%q), want (%v,%q)",
+				tc.in, tc.local, tc.esc, tc.pAlt, tc.eAlt, got, alt, tc.want, tc.wantAlt)
 		}
 	}
 

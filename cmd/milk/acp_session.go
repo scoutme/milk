@@ -82,8 +82,12 @@ type acpSession struct {
 	host      *acpHost
 
 	loop       *loop.Detector // TUI-level loop/consumption signals; see acp_signals.go
-	loopMu     sync.Mutex     // guards loop, lastTarget and reads of st routing pins
+	loopMu     sync.Mutex     // guards loop, lastTarget, lastAlternative and reads of st routing pins
 	lastTarget router.Target  // target of the previous model turn
+	// lastAlternative is the TUI's st.lastRouteAlternative twin (issue #596):
+	// the role whose alternate served the previous turn, so a takeover is
+	// announced once — never per turn, never for staying put.
+	lastAlternative string
 
 	// turnMu serializes turns: client prompts and automatic background
 	// follow-ups (see acp_followup.go).
@@ -323,6 +327,17 @@ func (as *acpSession) buildRunners(cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("building escalation agent: %w", err)
 	}
+	// Role-parity alternates (issue #596): built alongside, wired in the
+	// host-wiring section below. A build error fails the rebuild — the
+	// documented contract here is "keep the previous working config".
+	primaryAltRunner, primaryAltLocal, err := buildAlternativeRunner(ctx, cfg, cwd, as.sess, cfg.PrimaryAlternative, false)
+	if err != nil {
+		return fmt.Errorf("building primary_alternative: %w", err)
+	}
+	escalationAltRunner, escalationAltLocal, err := buildAlternativeRunner(ctx, cfg, cwd, as.sess, cfg.EscalationAlternative, true)
+	if err != nil {
+		return fmt.Errorf("building escalation_alternative: %w", err)
+	}
 
 	// Publish the new config before the steps below (setupBackground reads it).
 	as.cfg = cfg
@@ -376,6 +391,14 @@ func (as *acpSession) buildRunners(cfg config.Config) error {
 	} else {
 		as.localAgent = nil
 	}
+	if primaryAltLocal != nil {
+		primaryAltLocal = wireLocal(primaryAltLocal)
+		primaryAltRunner = newLocalRunner(primaryAltLocal, primaryAltRunner.Name())
+	}
+	if escalationAltLocal != nil {
+		escalationAltLocal = wireLocal(escalationAltLocal)
+		escalationAltRunner = newLocalRunner(escalationAltLocal, escalationAltRunner.Name())
+	}
 
 	as.escLocalAgent = nil
 	switch er := escalationRunner.(type) {
@@ -397,6 +420,20 @@ func (as *acpSession) buildRunners(cfg config.Config) error {
 		as.escLocalAgent = wireLocal(er.agent)
 		escalationRunner = newLocalRunner(as.escLocalAgent, er.name)
 	}
+	// A CLI alternate needs the same stdin-race guard as a CLI escalation
+	// (see the cliRunner case above): an empty toolFutures map keeps
+	// makePermissionHandler's direct os.Stdin read from racing the
+	// JSON-RPC reader, and the ACP tool hooks land on its agent.
+	for _, ar := range []TurnRunner{primaryAltRunner, escalationAltRunner} {
+		if cr, ok := ar.(*cliRunner); ok {
+			cr.pc.toolFutures = map[string]chan string{}
+			cr.agent = cr.agent.
+				WithOnToolUse(as.onClaudeToolUse).
+				WithOnToolUseReady(as.onClaudeToolUseReady).
+				WithOnToolResult(as.onClaudeToolResult).
+				WithOnThinking(as.onThinking)
+		}
+	}
 
 	as.primaryRunner = primaryRunner
 	as.escalationRunner = escalationRunner
@@ -407,6 +444,12 @@ func (as *acpSession) buildRunners(cfg config.Config) error {
 	// (toolRunners, MCP toolsets) survive a config reload.
 	as.da.primary = primaryRunner
 	as.da.escalation = escalationRunner
+	// Availability mirrors runner existence — the ACP model has no
+	// per-turn ping (issue #596 mirrors how the role runners count).
+	as.da.primaryAlt = primaryAltRunner
+	as.da.escalationAlt = escalationAltRunner
+	as.da.primaryAltAvail = primaryAltRunner != nil
+	as.da.escalationAltAvail = escalationAltRunner != nil
 	as.da.local = as.localAgent
 	as.da.escalationLocal = as.escLocalAgent
 	as.da.localAvail = primaryRunner != nil
@@ -900,7 +943,7 @@ func (as *acpSession) runTurn(ctx context.Context, prompt string, media *acpProm
 	as.loopMu.Unlock()
 	promptBefore, completionBefore := as.sumTokens()
 
-	rt, err := routeTurn(turnCtx, as.st, router.New(as.cfg, nil), prompt, as.primaryRunner != nil, as.escalationRunner != nil)
+	rt, err := routeTurn(turnCtx, as.st, router.New(as.cfg, nil), prompt, as.primaryRunner != nil, as.escalationRunner != nil, as.da.primaryAltAvail, as.da.escalationAltAvail)
 	if err != nil {
 		as.notify(acp.IdleState(acp.StopReasonError))
 		return acp.PromptResponse{}, err
@@ -921,9 +964,31 @@ func (as *acpSession) runTurn(ctx context.Context, prompt string, media *acpProm
 	if r := map[router.Target]TurnRunner{router.TargetLocal: as.primaryRunner, router.TargetEscalation: as.escalationRunner}[target]; r != nil {
 		runner = r
 	}
+	// Role-parity alternate (issue #596): the turn runs on the alternate
+	// while the configured agent is unreachable; nil-guarded to the role
+	// runner so a stale avail flag can never dispatch nowhere.
+	switch rt.Alternative {
+	case "primary":
+		if as.da.primaryAlt != nil {
+			runner = as.da.primaryAlt
+		}
+	case "escalation":
+		if as.da.escalationAlt != nil {
+			runner = as.da.escalationAlt
+		}
+	}
 	var routeMeta map[string]any
 	if runner != nil {
 		routeMeta = as.announceRoute(decision, target, runner.Name())
+	}
+	// Role-parity alternate (issue #596): the TUI's routeChangeNote twin —
+	// one line when a role's agent is unreachable and its alternate takes
+	// over, on change only; recovery back to the configured agent is silent.
+	if rt.Alternative != as.lastAlternative {
+		as.lastAlternative = rt.Alternative
+		if rt.Alternative != "" && runner != nil {
+			as.notify(acp.AgentMessageChunk(as.liveID("route"), ansi.Strip(rt.Alternative+" unavailable — running on "+runner.Name())))
+		}
 	}
 
 	// Remote-oversight turn hooks — the TUI's runTurn notifications mirrored
@@ -937,6 +1002,18 @@ func (as *acpSession) runTurn(ctx context.Context, prompt string, media *acpProm
 		targetName = "escalation"
 		agentCfg = as.cfg.EscalationAgentConfig()
 		agentName = agentCfg.Name
+	}
+	// A serving role-parity alternate (issue #596) reports its own name and
+	// limits — the watchdog and notifications must describe the agent that
+	// actually runs, not the unreachable one it stands in for.
+	if rt.Alternative != "" {
+		altName := as.cfg.PrimaryAlternative
+		if rt.Alternative == "escalation" {
+			altName = as.cfg.EscalationAlternative
+		}
+		if altCfg, ok := as.cfg.AgentByName(altName); ok {
+			agentCfg, agentName = altCfg, altCfg.Name
+		}
 	}
 	notify.NotifyTurnStart(turnCtx, agentName, targetName, prompt)
 
@@ -1004,9 +1081,9 @@ func (as *acpSession) runTurn(ctx context.Context, prompt string, media *acpProm
 	var turnErr error
 	switch target {
 	case router.TargetLocal:
-		turnErr = runPrimaryWithSession(turnCtx, as.cfg, as.sess, as.primaryRunner, as.escalationRunner, as.mem, prompt, prompt, io.Discard, as.da, onResponse, onSegment, onWorkflowStart)
+		turnErr = runPrimaryWithSession(turnCtx, as.cfg, as.sess, runner, as.escalationRunner, as.mem, prompt, prompt, io.Discard, as.da, onResponse, onSegment, onWorkflowStart)
 	case router.TargetEscalation:
-		turnErr = runEscalationWithSession(turnCtx, as.cfg, as.sess, as.escalationRunner, "", as.mem, prompt, prompt, io.Discard, as.da, onResponse, onSegment, onWorkflowStart)
+		turnErr = runEscalationWithSession(turnCtx, as.cfg, as.sess, runner, "", as.mem, prompt, prompt, io.Discard, as.da, onResponse, onSegment, onWorkflowStart)
 	default:
 		turnErr = fmt.Errorf("unknown routing target: %s", target)
 	}

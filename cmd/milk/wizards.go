@@ -1168,6 +1168,31 @@ func (m model) rebuildRunners() (model, tea.Cmd) {
 		m.agents.escalation = newLocalRunner(newEsc, escName)
 	}
 
+	// --- role-parity alternates (issue #596) ---
+	// Rebuilt through the shared builder so a /config commit or /agent
+	// switch picks up *_alternative changes without a restart (the
+	// hot-reload contract); availability re-lazies on the next turn's
+	// refreshTurnAvailability. A build error or a cleared field drops the
+	// alternate — degrade to the configured agents only, like startup.
+	m.agents.primaryAlt, m.agents.primaryAltLocal, m.agents.primaryAltAvail = nil, nil, false
+	m.agents.escalationAlt, m.agents.escalationAltLocal, m.agents.escalationAltAvail = nil, nil, false
+	if r, la, altErr := buildAlternativeRunner(m.ctx, cfg, m.st.cwd, m.st.sess, cfg.PrimaryAlternative, false); altErr != nil {
+		m.appendTranscript(fmt.Sprintf("%s warning: primary_alternative: %v\n", milkTag(), altErr))
+	} else if r != nil {
+		if la != nil {
+			la = wireLocal(la)
+		}
+		m.agents.primaryAlt, m.agents.primaryAltLocal = r, la
+	}
+	if r, la, altErr := buildAlternativeRunner(m.ctx, cfg, m.st.cwd, m.st.sess, cfg.EscalationAlternative, true); altErr != nil {
+		m.appendTranscript(fmt.Sprintf("%s warning: escalation_alternative: %v\n", milkTag(), altErr))
+	} else if r != nil {
+		if la != nil {
+			la = wireLocal(la)
+		}
+		m.agents.escalationAlt, m.agents.escalationAltLocal = r, la
+	}
+
 	// The router's classifier tracks the primary's local agent.
 	var routeLocalAgent *local.Agent
 	if m.agents.localAvail && m.agents.local != nil {

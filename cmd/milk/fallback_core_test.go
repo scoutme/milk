@@ -34,7 +34,7 @@ func (h *askHost) RequestPermission(_ context.Context, r events.PermissionReques
 func primaryDownRoute(t *testing.T, st *interactiveState) routedTurn {
 	t.Helper()
 	st.forcePrimary = true // the router must pick the primary for this to be a fallback
-	rt, err := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", false, true)
+	rt, err := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", false, true, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,21 +50,21 @@ func TestRouteTurn_ImplicitClaudeNeedsConsent(t *testing.T) {
 
 	// An explicit /escalate does not make the implicit default acceptable.
 	st.forceEscalate = true
-	rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true)
+	rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true, false, false)
 	if rt.Target != router.TargetEscalation || !rt.NeedsClaudeConsent {
 		t.Errorf("/escalate must ask while no escalation agent is configured: %+v", rt)
 	}
 
 	// Pinned and auto-sticky escalation reach it the same way.
 	st.stickyEscalate = true
-	if rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true); !rt.NeedsClaudeConsent {
+	if rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true, false, false); !rt.NeedsClaudeConsent {
 		t.Errorf("a pin must ask too: %+v", rt)
 	}
 	st.stickyEscalate = false
 
 	// A primary-bound turn on a healthy primary needs nothing.
 	st.forcePrimary = true
-	if rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true); rt.NeedsClaudeConsent {
+	if rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true, false, false); rt.NeedsClaudeConsent {
 		t.Errorf("a primary turn must not ask: %+v", rt)
 	}
 
@@ -74,7 +74,7 @@ func TestRouteTurn_ImplicitClaudeNeedsConsent(t *testing.T) {
 	} {
 		st.cfg = cfg
 		st.forceEscalate = true
-		if rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true); rt.NeedsClaudeConsent {
+		if rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true, false, false); rt.NeedsClaudeConsent {
 			t.Errorf("%s is a configured escalation agent: %+v", name, rt)
 		}
 	}
@@ -91,7 +91,7 @@ func TestRouteTurn_BothReadingDownStillAttemptsTheRoutedTarget(t *testing.T) {
 		st := routingState(t)
 		st.cfg = cfg
 		st.forcePrimary = true
-		rt, _ := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", false, false)
+		rt, _ := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", false, false, false, false)
 		if rt.Target != router.TargetLocal || rt.Fallback != "" || rt.NoAgent || rt.NeedsClaudeConsent {
 			t.Errorf("both unavailable, primary-bound turn must still try the primary: %+v", rt)
 		}
@@ -100,7 +100,7 @@ func TestRouteTurn_BothReadingDownStillAttemptsTheRoutedTarget(t *testing.T) {
 		}
 
 		st.forceEscalate = true
-		rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", false, false)
+		rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", false, false, false, false)
 		if rt.Target != router.TargetEscalation || rt.NoAgent && !cfg.EscalationAgentIsImplicit() {
 			t.Errorf("an escalation-bound turn keeps its target: %+v", rt)
 		}
@@ -112,7 +112,7 @@ func TestRouteTurn_BothReadingDownStillAttemptsTheRoutedTarget(t *testing.T) {
 func TestGateClaude_ImplicitClaudeNotInstalled(t *testing.T) {
 	st := routingState(t)
 	st.forceEscalate = true
-	rt, _ := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", false, false)
+	rt, _ := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", false, false, false, false)
 	if !rt.NoAgent {
 		t.Fatalf("escalating to a missing implicit Claude must be NoAgent: %+v", rt)
 	}
@@ -140,7 +140,7 @@ func TestGateClaude_AsksOncePerSession(t *testing.T) {
 		t.Error("an approved session must not ask again on a fallback")
 	}
 	st.forceEscalate = true
-	if rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true); rt.NeedsClaudeConsent {
+	if rt, _ = routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true, false, false); rt.NeedsClaudeConsent {
 		t.Error("an approved session must not ask again on /escalate")
 	}
 }
@@ -148,7 +148,7 @@ func TestGateClaude_AsksOncePerSession(t *testing.T) {
 func TestGateClaude_ExplicitEscalateQuestionIsNotAboutAnOutage(t *testing.T) {
 	st := routingState(t)
 	st.forceEscalate = true
-	rt, _ := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true)
+	rt, _ := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true, false, false)
 	host := &askHost{allow: false}
 	_ = gateClaude(context.Background(), st, rt, host, oversight.Noop{})
 	if len(host.reqs) != 1 || strings.Contains(host.reqs[0].Prompt, "unavailable") {
@@ -321,5 +321,21 @@ func TestClaudeConsentQuestion_PointsFirstRunAtSetup(t *testing.T) {
 	cfg := config.Config{Agent: "a", Agents: []config.AgentConfig{{Name: "a", URL: "http://localhost:1", Model: "m", Provider: "local"}}}
 	if q := claudeConsentQuestion(cfg, false, ""); strings.Contains(q, "/config init") {
 		t.Errorf("configured primary: %q, want no setup pointer", q)
+	}
+}
+
+// TestRouteTurn_AlternateServesInsteadOfNoAgent pins the implicit-Claude
+// guards (issue #596): with an explicit alternate serving the escalation
+// role, the turn has somewhere to run — no NoAgent refusal and no consent
+// question, even though the implicit Claude default itself is unreachable.
+func TestRouteTurn_AlternateServesInsteadOfNoAgent(t *testing.T) {
+	st := routingState(t) // empty cfg: escalation is the implicit Claude default
+	st.forceEscalate = true
+	rt, _ := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, false, false, true)
+	if rt.Target != router.TargetEscalation || rt.Alternative != "escalation" {
+		t.Fatalf("escalation alternate must serve: %+v", rt)
+	}
+	if rt.NoAgent || rt.NeedsClaudeConsent {
+		t.Errorf("a serving alternate must not trigger the implicit-Claude gates: %+v", rt)
 	}
 }

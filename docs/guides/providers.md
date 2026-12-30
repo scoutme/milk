@@ -35,6 +35,23 @@ A common, valid pattern: one provider, two agent entries at different model weig
 }
 ```
 
+## Role-parity alternates (optional)
+
+`primary_alternative` and `escalation_alternative` name agents that stand in **within the same role** while the configured agent is unreachable — a switch, not a level-shift: primary stays primary, escalation stays escalation, and the target, session pins and auto-sticky rules all see an ordinary turn. This is the answer to "my provider is down but I don't want to jump a level": a cheap fast alternate for the primary, a powerful alternate for escalation, each on a different backend.
+
+Both fields are optional and unset by default — with no alternate configured, behavior is exactly what it always was (unavailable primary → escalate, unavailable escalation → drop to primary). When set and reachable, precedence per turn is: **role agent → role alternate → the existing cross-role fallback**. The takeover is announced once (`[milk] primary unavailable — running on <name>`), never per turn; recovery is automatic on the next turn's availability re-check — no stickiness and nothing to undo when the configured agent comes back.
+
+```json
+{
+  "agent": "hosted-flash",
+  "escalation_agent": "hosted-pro",
+  "primary_alternative": "lan-coder",
+  "escalation_alternative": "claude"
+}
+```
+
+Alternates are ordinary `agents` entries (any backend family), rebuilt in place on config hot-reload, and wired identically to their role's agent (permissions, MCP, session token recording). An unresolvable name warns and degrades to configured-agents-only rather than failing the session.
+
 ---
 
 ## Backends

@@ -19,7 +19,7 @@ func TestRouteTurn_ConsumesSingleTurnFlagsButKeepsPins(t *testing.T) {
 	rtr := router.New(st.cfg, nil)
 
 	st.forceEscalate = true
-	rt, err := routeTurn(context.Background(), st, rtr, "x", true, true)
+	rt, err := routeTurn(context.Background(), st, rtr, "x", true, true, false, false)
 	if err != nil || rt.Target != router.TargetEscalation {
 		t.Fatalf("forceEscalate: target=%v err=%v", rt.Target, err)
 	}
@@ -29,7 +29,7 @@ func TestRouteTurn_ConsumesSingleTurnFlagsButKeepsPins(t *testing.T) {
 
 	st.stickyEscalate = true
 	for i := 0; i < 2; i++ {
-		if rt, _ = routeTurn(context.Background(), st, rtr, "x", true, true); rt.Target != router.TargetEscalation {
+		if rt, _ = routeTurn(context.Background(), st, rtr, "x", true, true, false, false); rt.Target != router.TargetEscalation {
 			t.Fatalf("pinned turn %d routed to %v", i, rt.Target)
 		}
 	}
@@ -43,19 +43,19 @@ func TestRouteTurn_FallsBackWhenTargetUnavailable(t *testing.T) {
 	rtr := router.New(st.cfg, nil)
 
 	st.forceEscalate = true
-	rt, _ := routeTurn(context.Background(), st, rtr, "x", true, false)
+	rt, _ := routeTurn(context.Background(), st, rtr, "x", true, false, false, false)
 	if rt.Target != router.TargetLocal || rt.Fallback != "primary" {
 		t.Errorf("escalation unavailable: target=%v fallback=%q", rt.Target, rt.Fallback)
 	}
 
 	st.forcePrimary = true
-	rt, _ = routeTurn(context.Background(), st, rtr, "x", false, true)
+	rt, _ = routeTurn(context.Background(), st, rtr, "x", false, true, false, false)
 	if rt.Target != router.TargetEscalation || rt.Fallback != "escalation" {
 		t.Errorf("primary unavailable: target=%v fallback=%q", rt.Target, rt.Fallback)
 	}
 
 	st.forceEscalate = true
-	if rt, _ = routeTurn(context.Background(), st, rtr, "x", true, true); rt.Fallback != "" {
+	if rt, _ = routeTurn(context.Background(), st, rtr, "x", true, true, false, false); rt.Fallback != "" {
 		t.Errorf("no fallback expected, got %q", rt.Fallback)
 	}
 }
@@ -69,13 +69,13 @@ func TestAutoSticky_KeepsLaterTurnsOnEscalationUntilPrimaryOverride(t *testing.T
 	if !st.autoStickyEscalate {
 		t.Fatal("auto-sticky not set after a successful escalation turn")
 	}
-	if rt, _ := routeTurn(context.Background(), st, rtr, "next", true, true); rt.Target != router.TargetEscalation {
+	if rt, _ := routeTurn(context.Background(), st, rtr, "next", true, true, false, false); rt.Target != router.TargetEscalation {
 		t.Errorf("sticky session routed to %v, want escalation", rt.Target)
 	}
 
 	// A single-turn /primary override breaks it.
 	st.forcePrimary = true
-	routeTurn(context.Background(), st, rtr, "back", true, true) //nolint:errcheck
+	routeTurn(context.Background(), st, rtr, "back", true, true, false, false) //nolint:errcheck
 	if st.autoStickyEscalate {
 		t.Error("a forcePrimary turn should clear auto-sticky")
 	}
@@ -137,5 +137,70 @@ func TestTurnSource(t *testing.T) {
 	st.stickyPrimary = true
 	if got := turnSource(st); got != "user" {
 		t.Errorf("pinned = %q", got)
+	}
+}
+
+// TestRouteTurn_AlternateRoleParity pins the precedence order (issue #596):
+// a role whose alternate answers keeps its target — no level-shift, no
+// Fallback label for the same-role case, Alternative naming the serving
+// alternate — and only a dead alternate falls through to today's cross-role
+// move.
+func TestRouteTurn_AlternateRoleParity(t *testing.T) {
+	st := routingState(t)
+	rtr := router.New(st.cfg, nil)
+
+	// Primary down, primary alternate up: the turn stays local.
+	st.forcePrimary = true
+	rt, _ := routeTurn(context.Background(), st, rtr, "x", false, true, true, false)
+	if rt.Target != router.TargetLocal || rt.Alternative != "primary" || rt.Fallback != "" {
+		t.Errorf("primary alternate must serve locally: target=%v alt=%q fallback=%q", rt.Target, rt.Alternative, rt.Fallback)
+	}
+
+	// Escalation down, escalation alternate up: the turn stays on
+	// escalation — role parity, not a drop to primary.
+	st.forceEscalate = true
+	rt, _ = routeTurn(context.Background(), st, rtr, "x", true, false, false, true)
+	if rt.Target != router.TargetEscalation || rt.Alternative != "escalation" || rt.Fallback != "" {
+		t.Errorf("escalation alternate must serve escalation: target=%v alt=%q fallback=%q", rt.Target, rt.Alternative, rt.Fallback)
+	}
+
+	// Alternate also down: the pre-#596 cross-role move, unlabelled.
+	st.forcePrimary = true
+	rt, _ = routeTurn(context.Background(), st, rtr, "x", false, true, false, false)
+	if rt.Target != router.TargetEscalation || rt.Alternative != "" || rt.Fallback != "escalation" {
+		t.Errorf("a dead alternate must fall through to the level-shift: target=%v alt=%q fallback=%q", rt.Target, rt.Alternative, rt.Fallback)
+	}
+
+	// Both role agents down, primary alternate up: the forced-escalation
+	// turn's level-shift lands on the role whose alternate can run.
+	st.forceEscalate = true
+	rt, _ = routeTurn(context.Background(), st, rtr, "x", false, false, true, false)
+	if rt.Target != router.TargetLocal || rt.Alternative != "primary" {
+		t.Errorf("the level-shift must land on the runnable role: target=%v alt=%q", rt.Target, rt.Alternative)
+	}
+}
+
+// TestServingAgentConfig pins the alternate-aware config resolution
+// (issue #596): a serving alternate resolves to its own config — its model
+// labels the tokens and its window sizes the budget — while the role config
+// stays for the normal case and for lookup misses.
+func TestServingAgentConfig(t *testing.T) {
+	cfg := config.Config{Agents: []config.AgentConfig{
+		{Name: "main", Provider: "local", URL: "http://x", Model: "big-model"},
+		{Name: "backup", Provider: "local", URL: "http://y", Model: "small-model"},
+	}}
+	role := config.AgentConfig{Name: "main", Model: "big-model"}
+
+	if got := servingAgentConfig(cfg, role, "main"); got.Name != "main" || got.Model != "big-model" {
+		t.Errorf("same-name runner must keep the role config, got %+v", got)
+	}
+	if got := servingAgentConfig(cfg, role, "backup"); got.Model != "small-model" {
+		t.Errorf("a serving alternate must resolve to its own config, got %+v", got)
+	}
+	if got := servingAgentConfig(cfg, role, "ghost"); got.Name != "main" {
+		t.Errorf("an unknown runner name must keep the role config, got %+v", got)
+	}
+	if got := servingAgentConfig(cfg, role, ""); got.Name != "main" {
+		t.Errorf("an empty runner name must keep the role config, got %+v", got)
 	}
 }

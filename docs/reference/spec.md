@@ -368,6 +368,8 @@ Not available over ACP (the client cannot survive its server process being repla
   "agent": "local",
   "agents": [ { "name": "local", "url": "http://localhost:8080", "model": "qwen2.5-coder", "provider": "local" } ],
   "escalation_agent": "claude", // built-in convenience fallback: a claude-cli entry named "claude" is always available, so it needn't be listed in `agents` above
+  "primary_alternative": "lan-coder",     // optional (issue #596): agent name serving primary turns while `agent` is unreachable — same role, not a level-shift; unset = off
+  "escalation_alternative": "claude",     // optional: the same for `escalation_agent`; recovery is automatic on the next turn's availability re-check
   "colorization": "balanced",
   "show_reasoning": true,
   "think_fold_default": "folded",
@@ -384,7 +386,7 @@ Not available over ACP (the client cannot survive its server process being repla
 }
 ```
 
-`agent` names the active primary backend; empty falls back to the first entry that isn't an external-process backend — the fallback scan skips `claude-cli`, `aider-cli`, `subprocess` and plugin entries (the first inference-server entry wins). `escalation_agent` selects which entry handles escalated turns (default `"claude"` — a default of convenience, not a recommendation) — a built-in `claude-cli` entry named `"claude"` is always available even if unlisted.
+`agent` names the active primary backend; empty falls back to the first entry that isn't an external-process backend — the fallback scan skips `claude-cli`, `aider-cli`, `subprocess` and plugin entries (the first inference-server entry wins). `escalation_agent` selects which entry handles escalated turns (default `"claude"` — a default of convenience, not a recommendation) — a built-in `claude-cli` entry named `"claude"` is always available even if unlisted. `primary_alternative` and `escalation_alternative` are optional role-parity alternates (issue #596): while the configured agent is unreachable, the alternate serves the same role's turns and the configured agent resumes automatically on the next turn's availability re-check — see [docs/guides/providers.md](../guides/providers.md#role-parity-alternates-optional).
 
 ### `colorization` field
 

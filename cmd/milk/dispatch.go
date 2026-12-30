@@ -208,6 +208,22 @@ func consolidateAfterTurn(mem *memory.Store, cfg config.Config) {
 // self-escalation dispatch when runner signals an EscalationReason.
 // da is optional (may be nil); when non-nil, tool-agent dispatching is wired
 // into local runners so they can call peer agents as tools.
+// servingAgentConfig resolves the config of the agent a turn actually runs
+// on. The role config describes the *slot* (percept attribution, role
+// labels); a role-parity alternate (issue #596) serving the turn brings its
+// own model and context window, so token labels, response logs and context
+// budgets must resolve to it. Name-based — the runner's name is the agent
+// name by construction; a lookup miss (the default unnamed primary, a
+// renamed agent mid-session) keeps the role config.
+func servingAgentConfig(cfg config.Config, role config.AgentConfig, runnerName string) config.AgentConfig {
+	if runnerName != "" && !strings.EqualFold(runnerName, role.Name) {
+		if rac, ok := cfg.AgentByName(runnerName); ok {
+			return rac
+		}
+	}
+	return role
+}
+
 func runPrimary(
 	ctx context.Context,
 	cfg config.Config,
@@ -268,6 +284,10 @@ func runPrimaryWithSession(
 
 	ac := cfg.ActiveAgent()
 	agentName := runner.Name()
+	// Token labels and the context budget describe the agent that actually
+	// ran: a role-parity alternate (issue #596) brings its own model and
+	// window — never the unreachable configured agent it stands in for.
+	serveAC := servingAgentConfig(cfg, ac, agentName)
 
 	pw := out
 	if len(prefixOut) > 0 && prefixOut[0] != nil {
@@ -341,9 +361,9 @@ func runPrimaryWithSession(
 		sess.PrimarySessionID = res.NewSessionID
 	}
 
-	model := ac.Model
+	model := serveAC.Model
 	if model == "" {
-		model = ac.Name
+		model = serveAC.Name
 	}
 	obs.RecordTokens(ctx, model, "primary", res.InputTokens, res.OutputTokens)
 	obs.AccumulateCacheTokens(model, "primary", res.CacheRead, res.CacheCreate)
@@ -369,13 +389,13 @@ func runPrimaryWithSession(
 	// a blank assistant turn to be written to session history.
 	if res.Text != "" {
 		sess.AddTurn(session.Turn{Role: session.RoleAssistant, Agent: session.AgentLocal, AgentName: agentName, Content: res.Text, Trail: res.Trail, SentReasoning: res.FinalReasoning})
-		sess.RebuildSummaryBricks(cfg.AgentContextBudget(ac))
+		sess.RebuildSummaryBricks(cfg.AgentContextBudget(serveAC))
 	}
 	if res.Text != "" && cbs.OnResponse != nil {
 		cbs.OnResponse(res.Text)
 	}
 	if recordSilentTurn(sess, session.AgentLocal, agentName, res, onWorkflowStart != nil) {
-		sess.RebuildSummaryBricks(cfg.AgentContextBudget(ac))
+		sess.RebuildSummaryBricks(cfg.AgentContextBudget(serveAC))
 	}
 
 	// Cache-warm shape fix (issue #471): the turn is now persisted in
@@ -493,6 +513,8 @@ func runEscalationWithSession(
 	dispatchPrompt := events + drainPendingBangOutput(sess) + prompt
 	escAC := cfg.EscalationAgentConfig()
 	agentName := runner.Name()
+	// Same alternate-aware resolution as runPrimaryWithSession (issue #596).
+	serveAC := servingAgentConfig(cfg, escAC, agentName)
 
 	pw := out
 	if len(prefixOut) > 0 && prefixOut[0] != nil {
@@ -624,9 +646,9 @@ func runEscalationWithSession(
 		sess.EscalationSessionID = res.NewSessionID
 	}
 
-	model := escAC.Model
+	model := serveAC.Model
 	if model == "" {
-		model = escAC.Name
+		model = serveAC.Name
 	}
 	obs.RecordTokens(ctx, model, "escalation", res.InputTokens, res.OutputTokens)
 	obs.AccumulateCacheTokens(model, "escalation", res.CacheRead, res.CacheCreate)
@@ -667,13 +689,13 @@ func runEscalationWithSession(
 	// is more harmful than a missing one.
 	if res.Text != "" {
 		sess.AddTurn(session.Turn{Role: session.RoleAssistant, Agent: session.AgentEscalation, AgentName: agentName, Content: res.Text, Trail: res.Trail, SentReasoning: res.FinalReasoning})
-		sess.RebuildSummaryBricks(cfg.AgentContextBudget(escAC))
+		sess.RebuildSummaryBricks(cfg.AgentContextBudget(serveAC))
 		if cbs.OnResponse != nil {
 			cbs.OnResponse(res.Text)
 		}
 	}
 	if recordSilentTurn(sess, session.AgentEscalation, agentName, res, onWorkflowStart != nil) {
-		sess.RebuildSummaryBricks(cfg.AgentContextBudget(escAC))
+		sess.RebuildSummaryBricks(cfg.AgentContextBudget(serveAC))
 	}
 
 	// Cache-warm shape fix (issue #471): mirror of the primary path's reshape,

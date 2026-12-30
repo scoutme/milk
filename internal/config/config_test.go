@@ -999,6 +999,38 @@ func TestValidate_BothPromptAndPromptFile(t *testing.T) {
 	}
 }
 
+// TestValidate_AlternativeSelectors pins the role-parity alternate checks
+// (issue #596): unset warns nothing, a resolving name warns nothing, and a
+// dangling name warns once per key so the user sees which field is wrong.
+func TestValidate_AlternativeSelectors(t *testing.T) {
+	mk := func(primary, escalation string) Config {
+		return Config{
+			Agents:                []AgentConfig{{Name: "other", Provider: "local", URL: "http://localhost:8080", Model: "qwen"}},
+			PrimaryAlternative:    primary,
+			EscalationAlternative: escalation,
+		}
+	}
+	altWarnings := func(cfg Config) []string {
+		var out []string
+		for _, w := range Validate(cfg) {
+			if containsSubstr(w.Message, "alternative") {
+				out = append(out, w.Message)
+			}
+		}
+		return out
+	}
+	if got := altWarnings(mk("", "")); len(got) != 0 {
+		t.Errorf("unset alternatives should not warn, got %v", got)
+	}
+	if got := altWarnings(mk("other", "other")); len(got) != 0 {
+		t.Errorf("resolving alternatives should not warn, got %v", got)
+	}
+	got := altWarnings(mk("ghost", "phantom"))
+	if len(got) != 2 || !containsSubstr(got[0], `primary_alternative "ghost"`) || !containsSubstr(got[1], `escalation_alternative "phantom"`) {
+		t.Errorf("dangling alternatives warnings = %v, want one per key", got)
+	}
+}
+
 // TestValidate_ToolDescriptionTier pins the payload-diet tier check
 // (issue #462): valid values warn nothing (case/space-insensitive), a typo
 // warns instead of silently falling back to full.
@@ -1333,6 +1365,23 @@ func TestDeepMerge_ScalarsOverride(t *testing.T) {
 	// Unset local field should keep global.
 	if merged.Colorization != "balanced" {
 		t.Errorf("expected global Colorization preserved, got %q", merged.Colorization)
+	}
+}
+
+// TestDeepMerge_AlternativesOverride pins the role-parity alternate scalars
+// (issue #596): a set local value overrides, an unset one keeps the global.
+func TestDeepMerge_AlternativesOverride(t *testing.T) {
+	global := Config{PrimaryAlternative: "g-primary", EscalationAlternative: "g-escalation"}
+	merged := DeepMerge(global, Config{PrimaryAlternative: "l-primary"})
+	if merged.PrimaryAlternative != "l-primary" {
+		t.Errorf("expected local primary_alternative to override, got %q", merged.PrimaryAlternative)
+	}
+	if merged.EscalationAlternative != "g-escalation" {
+		t.Errorf("expected global escalation_alternative preserved, got %q", merged.EscalationAlternative)
+	}
+	merged = DeepMerge(global, Config{EscalationAlternative: "l-escalation"})
+	if merged.EscalationAlternative != "l-escalation" {
+		t.Errorf("expected local escalation_alternative to override, got %q", merged.EscalationAlternative)
 	}
 }
 

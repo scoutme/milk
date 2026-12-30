@@ -29,6 +29,13 @@ type routedTurn struct {
 	// Fallback is "escalation" or "primary" when the router's choice was
 	// unavailable and Target differs from it, else "".
 	Fallback string
+	// Alternative names the role whose configured agent was unreachable and
+	// whose role-parity alternate is serving the turn instead ("primary" or
+	// "escalation", issue #596). Target and role are unchanged — this is a
+	// switch within the role, not a level-shift — so Fallback stays "" and
+	// the pins/auto-sticky rules see an ordinary turn. "" when the
+	// configured agent serves (or no alternate is configured).
+	Alternative string
 	// SingleTurnEscalate records that this turn went to escalation only
 	// because of a one-shot /escalate <prompt> override (the flag routeTurn
 	// just consumed). noteTurnSucceeded uses it to keep the one-shot form
@@ -142,6 +149,16 @@ func refreshTurnAvailability(ctx context.Context, rtr *router.Router, agents *di
 		escalationAvail = true
 		agents.escalationAvail = true
 	}
+	// Role-parity alternates (issue #596) get the same lazy re-check, but
+	// only while the role they stand in for reads down — an alternate that
+	// answers takes the turn; one that never answers costs one bounded ping
+	// per turn while the outage lasts, exactly like the role agents.
+	if !localAvail && agents.primaryAlt != nil && !agents.primaryAltAvail && pingTurnTarget(ctx, agents.primaryAlt) {
+		agents.primaryAltAvail = true
+	}
+	if !escalationAvail && agents.escalationAlt != nil && !agents.escalationAltAvail && pingTurnTarget(ctx, agents.escalationAlt) {
+		agents.escalationAltAvail = true
+	}
 	return localAvail, escalationAvail
 }
 
@@ -165,7 +182,7 @@ func pingTurnTarget(ctx context.Context, r TurnRunner) bool {
 // whether each agent can run; a decision for an unavailable one falls back to
 // the other. It consumes the single-turn flags (forceEscalate, forcePrimary);
 // pins (stickyEscalate, stickyPrimary, autoStickyEscalate) persist.
-func routeTurn(ctx context.Context, st *interactiveState, rtr *router.Router, input string, localAvail, escalationAvail bool) (routedTurn, error) {
+func routeTurn(ctx context.Context, st *interactiveState, rtr *router.Router, input string, localAvail, escalationAvail, primaryAltAvail, escalationAltAvail bool) (routedTurn, error) {
 	forceEscalate := st.forceEscalate || st.stickyEscalate || st.autoStickyEscalate
 	forcePrimary := st.forcePrimary || st.stickyPrimary
 	// The one-shot /escalate <prompt> form, captured before the flag is
@@ -203,7 +220,8 @@ func routeTurn(ctx context.Context, st *interactiveState, rtr *router.Router, in
 	}
 	st.forcePrimary = false
 
-	rt := routedTurn{Decision: decision, Target: resolveTarget(decision.Target, localAvail, escalationAvail), SingleTurnEscalate: singleTurnEscalate}
+	target, alternative := resolveTarget(decision.Target, localAvail, escalationAvail, primaryAltAvail, escalationAltAvail)
+	rt := routedTurn{Decision: decision, Target: target, Alternative: alternative, SingleTurnEscalate: singleTurnEscalate}
 	if decision.Target == router.TargetEscalation && forceSource != "" {
 		rt.ForceSource = forceSource
 	}
@@ -214,15 +232,20 @@ func routeTurn(ctx context.Context, st *interactiveState, rtr *router.Router, in
 	default:
 		rt.Fallback = "primary"
 	}
-	// Both agents reading unavailable is not proof that nothing can run: the
+	// Both roles reading unavailable is not proof that nothing can run: the
 	// health ping is a short GET that a proxy hiccup fails for every agent on
 	// the same host. Keep the router's own choice and let the real request
 	// (with its retries and its real error) decide, rather than redirecting
 	// to an escalation agent that read down too or refusing the turn.
-	if !localAvail && !escalationAvail {
+	// Effective availability includes a role's alternate (issue #596): a
+	// role whose alternate answers is a role that can run.
+	if !(localAvail || primaryAltAvail) && !(escalationAvail || escalationAltAvail) {
 		rt.Target, rt.Fallback = decision.Target, ""
 	}
-	rt.NoAgent = rt.Target == router.TargetEscalation && !escalationAvail && st.cfg.EscalationAgentIsImplicit()
+	// The implicit-Claude guards apply only when no alternate is serving:
+	// an alternate is explicit config, so a turn running on it needs no
+	// consent and has somewhere to run.
+	rt.NoAgent = rt.Target == router.TargetEscalation && !escalationAvail && rt.Alternative == "" && st.cfg.EscalationAgentIsImplicit()
 	rt.NeedsClaudeConsent = rt.Target == router.TargetEscalation && escalationAvail &&
 		st.cfg.EscalationAgentIsImplicit() && !st.claudeApproved
 	return rt, nil
@@ -256,7 +279,26 @@ func routeReason(rt routedTurn) string {
 func routeChangeNote(st *interactiveState, rt routedTurn, agent string) string {
 	reason := routeReason(rt)
 	prevTarget, prevReason := st.lastRouteTarget, st.lastRouteReason
-	st.lastRouteTarget, st.lastRouteReason = rt.Target, reason
+	prevAlt := st.lastRouteAlternative
+	st.lastRouteTarget, st.lastRouteReason, st.lastRouteAlternative = rt.Target, reason, rt.Alternative
+	// Role-parity alternate (issue #596): one line when a role's configured
+	// agent is unreachable and its alternate takes over — the escalation
+	// note's transition discipline (on change only, never per turn, never
+	// for staying put). Recovery back to the configured agent is silent.
+	if rt.Alternative != "" {
+		if prevAlt == rt.Alternative {
+			return ""
+		}
+		name := rt.Alternative
+		cfgName := st.cfg.PrimaryAlternative
+		if rt.Alternative == "escalation" {
+			cfgName = st.cfg.EscalationAlternative
+		}
+		if ac, ok := st.cfg.AgentByName(cfgName); ok {
+			name = ac.Name
+		}
+		return "[milk] " + rt.Alternative + " unavailable — running on " + name
+	}
 	if rt.Target != router.TargetEscalation || rt.SingleTurnEscalate {
 		return ""
 	}

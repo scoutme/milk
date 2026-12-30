@@ -319,6 +319,20 @@ func run(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	// Role-parity alternates (issue #596): same shared builder; a build
+	// error degrades to today's behavior (no alternate) with a warning.
+	var primaryAltRunner, escalationAltRunner TurnRunner
+	if r, _, altErr := buildAlternativeRunner(ctx, cfg, cwd, sess, cfg.PrimaryAlternative, false); altErr != nil {
+		fmt.Fprintf(os.Stderr, "%s warning: primary_alternative: %v\n", milkTag(), altErr)
+	} else {
+		primaryAltRunner = r
+	}
+	if r, _, altErr := buildAlternativeRunner(ctx, cfg, cwd, sess, cfg.EscalationAlternative, true); altErr != nil {
+		fmt.Fprintf(os.Stderr, "%s warning: escalation_alternative: %v\n", milkTag(), altErr)
+	} else {
+		escalationAltRunner = r
+	}
+
 	// Both probes run concurrently, each capped at availPingTimeout
 	// (issue #388): a blocked dependency costs one bounded wait at launch
 	// instead of an unbounded dial timeout. Both-down still fails fast —
@@ -334,13 +348,24 @@ func run(cmd *cobra.Command, args []string) error {
 		escalationAvail = boundedPings(escalationRunner.Ping)[0]
 	}
 
+	// Role-parity alternates (issue #596): probed only while the role they
+	// stand in for reads down — a healthy primary never pays for the extra
+	// probe, and a single-prompt run has no later turn to lazy-check on.
+	primaryAltAvail, escalationAltAvail := false, false
+	if primaryAltRunner != nil && !localAvail {
+		primaryAltAvail = boundedPings(primaryAltRunner.Ping)[0]
+	}
+	if escalationAltRunner != nil && !escalationAvail {
+		escalationAltAvail = boundedPings(escalationAltRunner.Ping)[0]
+	}
+
 	if !localAvail {
 		fmt.Fprintf(os.Stderr, "%s warning: %s primary agent unreachable\n", milkTag(), cfg.ActiveAgent().Name)
 	}
 	if !escalationAvail {
 		fmt.Fprintf(os.Stderr, "%s warning: escalation agent unavailable\n", milkTag())
 	}
-	if !localAvail && !escalationAvail {
+	if !(localAvail || primaryAltAvail) && !(escalationAvail || escalationAltAvail) {
 		return fmt.Errorf("neither primary nor escalation agent is available")
 	}
 
@@ -356,13 +381,26 @@ func run(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("routing: %w", oneShotBudgetErr(err, flagTurnTimeout))
 	}
 
-	target := resolveTarget(decision.Target, localAvail, escalationAvail)
+	target, alternative := resolveTarget(decision.Target, localAvail, escalationAvail, primaryAltAvail, escalationAltAvail)
+	// Role-parity alternate (issue #596): the turn runs on the alternate
+	// while the configured agent is unreachable — target and role are
+	// unchanged, so the consent gate below sees the same decision.
+	switch alternative {
+	case "primary":
+		if primaryAltRunner != nil {
+			primaryRunner = primaryAltRunner
+		}
+	case "escalation":
+		if escalationAltRunner != nil {
+			escalationRunner = escalationAltRunner
+		}
+	}
 	consent := &singlePromptConsent{cfg: cfg, interactive: fmtVal == formatText && term.IsTerminal(int(os.Stdin.Fd())), in: os.Stdin, errOut: os.Stderr}
 	if err := consent.gate(decision.Target, target); err != nil {
 		return err
 	}
 	ctx = withClaudeConsent(ctx, consent.escalate)
-	if cfg.EscalationAgentIsImplicit() && (!consent.interactive || !escalationAvail) {
+	if cfg.EscalationAgentIsImplicit() && (!consent.interactive || !(escalationAvail || escalationAltAvail)) {
 		ctx = withEscalationUnavailable(ctx)
 	}
 
@@ -489,28 +527,31 @@ func turnPayloadInfo(target router.Target, primary, escalation TurnRunner) *stre
 	}
 }
 
-// buildPrimaryRunner constructs the TurnRunner for the primary agent role.
-// Also returns the underlying *local.Agent when it exists (needed for the router classifier).
-func buildPrimaryRunner(_ context.Context, cfg config.Config, cwd string, sess *session.Session) (TurnRunner, *local.Agent, error) {
-	primaryAC := cfg.ActiveAgent()
-
+// buildRoleRunner constructs the TurnRunner for one agent config in a role
+// slot — the provider switch shared by the primary role and, since issue
+// #596, the role-parity alternates (they need the identical construction
+// for an arbitrary named agent, so the primary path no longer owns it).
+// asEscalation applies the escalation-slot framing (AsEscalationTarget).
+// Also returns the underlying *local.Agent when it exists (needed for the
+// router classifier).
+func buildRoleRunner(_ context.Context, cfg config.Config, cwd string, sess *session.Session, roleAC config.AgentConfig, asEscalation bool) (TurnRunner, *local.Agent, error) {
 	// --replay: the agent talks to the loopback server serving the recorded
 	// session — patched here (the single choke point every local runner is
 	// built through) so the availability ping and any cfg re-merge downstream
 	// still target the replay server, never the real provider.
 	if rs := replayRunning; rs != nil {
-		primaryAC.URL = rs.srv.URL()
+		roleAC.URL = rs.srv.URL()
 		// Auth (APIKey/APIKeyEnv/TokenCmd/headers) is left as configured —
 		// the loopback replay server ignores it, and clearing the fields
 		// would fight the config's own resolution rules for nothing.
 	}
 
-	if primaryAC.IsCLI() {
+	if roleAC.IsCLI() {
 		// No cheap classifier is available for a claude-cli primary — the
 		// router already treats a nil *local.Agent as "skip step 4, attempt
 		// primary directly" (see internal/router.Decide), same as it does
 		// for subprocess primaries.
-		cliAgt := newCLIAgent(primaryAC)
+		cliAgt := newCLIAgent(roleAC)
 		cliAgt = applyAWSCreds(cfg, cliAgt)
 		cliAgt = cliAgt.WithLogContext(cfg.Otel.LogContext)
 		if dbg, err := openCLIDebugLog(cfg); err != nil {
@@ -522,34 +563,34 @@ func buildPrimaryRunner(_ context.Context, cfg config.Config, cwd string, sess *
 		if store, err := claudesettings.Open(cwd); err == nil {
 			cs = store
 		}
-		name := primaryAC.Name
+		name := roleAC.Name
 		if name == "" {
 			name = "primary"
 		}
 		r := newCLIRunner(cliAgt, name, permContext{cs: cs, cwd: cwd}, func() inputReader { return newStdinInputReader() })
-		if servers := cfg.EffectiveMCPServers(primaryAC.Name); len(servers) > 0 {
+		if servers := cfg.EffectiveMCPServers(roleAC.Name); len(servers) > 0 {
 			r = r.withMCPServers(servers)
 		}
 		return r, nil, nil
 	}
 
-	if primaryAC.IsExternalProcess() && !primaryAC.IsCLI() {
+	if roleAC.IsExternalProcess() && !roleAC.IsCLI() {
 		var sp *subprocess.Agent
 		switch {
-		case primaryAC.IsSubprocess():
-			if primaryAC.Bin == "" {
+		case roleAC.IsSubprocess():
+			if roleAC.Bin == "" {
 				if scriptPath, scriptErr := ensureSmolagentScript(); scriptErr != nil {
 					fmt.Fprintf(os.Stderr, "%s warning: could not deploy milk-smolagent: %v\n", milkTag(), scriptErr)
 				} else {
-					primaryAC.Bin = scriptPath
+					roleAC.Bin = scriptPath
 				}
 			}
-			sp = smolagent.New(primaryAC)
-		case primaryAC.IsAiderCLI():
-			sp = aider.New(primaryAC)
+			sp = smolagent.New(roleAC)
+		case roleAC.IsAiderCLI():
+			sp = aider.New(roleAC)
 		}
 		if sp == nil {
-			return nil, nil, fmt.Errorf("unsupported subprocess provider: %s", primaryAC.Provider)
+			return nil, nil, fmt.Errorf("unsupported subprocess provider: %s", roleAC.Provider)
 		}
 		sp = sp.WithLogContext(cfg.Otel.LogContext)
 		if dbg, err := openSubprocessDebugLog(cfg); err != nil {
@@ -557,16 +598,16 @@ func buildPrimaryRunner(_ context.Context, cfg config.Config, cwd string, sess *
 		} else if dbg != nil {
 			sp = sp.WithDebugLog(dbg)
 		}
-		r := newSubprocessRunner(sp, primaryAC.Name)
+		r := newSubprocessRunner(sp, roleAC.Name)
 		if sp.SupportsNativeMCP() {
 			// Native MCP (smolagent, issue #122): the script connects to the
 			// assigned servers itself each turn — hand over the resolved list
 			// only; no milk-side ToolSet (no competing connection, no
 			// context-injection block).
-			if servers := cfg.EffectiveMCPServers(primaryAC.Name); len(servers) > 0 {
+			if servers := cfg.EffectiveMCPServers(roleAC.Name); len(servers) > 0 {
 				r = r.withMCPServers(servers)
 			}
-		} else if servers, ts, _ := buildMCPToolSet(context.Background(), cfg, primaryAC.Name); ts != nil {
+		} else if servers, ts, _ := buildMCPToolSet(context.Background(), cfg, roleAC.Name); ts != nil {
 			r = r.withMCPToolSet(servers, ts)
 		}
 		return r, nil, nil
@@ -577,14 +618,21 @@ func buildPrimaryRunner(_ context.Context, cfg config.Config, cwd string, sess *
 	// Ping — so callers that build runners mid-session (ACP's buildRunners on
 	// /config init, single-prompt) don't come up with an unreachable primary
 	// just because the server wasn't started.
-	if startAC := activeLocalAgentConfig(cfg); startAC.RunCmd != "" && !isReachable(startAC.URL) && replayRunning == nil {
+	startAC := roleAC
+	if cfg.AWSAuthRefresh && strings.ToLower(strings.TrimSpace(roleAC.Provider)) == "bedrock" {
+		startAC.AWSRefreshCmd = claudesettings.AWSAuthRefreshCommand()
+	}
+	if startAC.RunCmd != "" && !isReachable(startAC.URL) && replayRunning == nil {
 		if err := ensureServerRunning(context.Background(), startAC.URL, startAC.RunCmd, startAC.Name); err != nil {
 			fmt.Fprintf(os.Stderr, "%s warning: run_cmd failed: %v\n", milkTag(), err)
 		}
 	}
 
-	ac := applyFreshAWSCreds(cfg, primaryAC)
+	ac := applyFreshAWSCreds(cfg, roleAC)
 	la := local.NewFromConfig(ac)
+	if asEscalation {
+		la = la.AsEscalationTarget(roleAC.Name)
+	}
 	if rs := replayRunning; rs != nil {
 		la = la.WithReplayIterator(rs.it)
 	}
@@ -599,21 +647,43 @@ func buildPrimaryRunner(_ context.Context, cfg config.Config, cwd string, sess *
 	if lp, err := local.OpenPermStore(cwd); err == nil {
 		la.WithPermissions(lp, nil)
 	}
-	la = la.WithSkipPermissions(skipPermissionsFor(cfg, primaryAC))
+	la = la.WithSkipPermissions(skipPermissionsFor(cfg, roleAC))
 	if dbg, err := openLocalDebugLog(cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "%s warning: cannot open local debug log: %v\n", milkTag(), err)
 	} else if dbg != nil {
 		la = la.WithDebugLog(dbg)
 	}
-	name := primaryAC.Name
+	name := roleAC.Name
 	if name == "" {
 		name = "primary"
 	}
-	la, mcpErr := attachMCPToolSet(context.Background(), cfg, primaryAC.Name, la)
+	la, mcpErr := attachMCPToolSet(context.Background(), cfg, roleAC.Name, la)
 	if mcpErr != nil {
 		fmt.Fprintf(os.Stderr, "%s warning: %v\n", milkTag(), mcpErr)
 	}
 	return newLocalRunner(la, name), la, nil
+}
+
+// buildPrimaryRunner constructs the TurnRunner for the primary agent role.
+// Also returns the underlying *local.Agent when it exists (needed for the router classifier).
+func buildPrimaryRunner(ctx context.Context, cfg config.Config, cwd string, sess *session.Session) (TurnRunner, *local.Agent, error) {
+	return buildRoleRunner(ctx, cfg, cwd, sess, cfg.ActiveAgent(), false)
+}
+
+// buildAlternativeRunner constructs the role-parity alternate (issue #596):
+// the named agent that stands in for an unreachable role agent. An empty
+// name returns (nil, nil, nil) so callers can wire it optionally; a name
+// that resolves to no agent is a configuration error.
+func buildAlternativeRunner(ctx context.Context, cfg config.Config, cwd string, sess *session.Session, name string, asEscalation bool) (TurnRunner, *local.Agent, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, nil, nil
+	}
+	ac, ok := cfg.AgentByName(name)
+	if !ok {
+		return nil, nil, fmt.Errorf("agent %q not found in agents list", name)
+	}
+	return buildRoleRunner(ctx, cfg, cwd, sess, ac, asEscalation)
 }
 
 // buildEscalationRunner constructs the TurnRunner for the escalation agent role.
@@ -1130,14 +1200,27 @@ func checkAgentAvailability(ctx context.Context, cfg config.Config, localAgent *
 	return localAvail, escalationAvail, nil
 }
 
-func resolveTarget(target router.Target, localAvail, escalationAvail bool) router.Target {
-	if target == router.TargetLocal && !localAvail {
-		return router.TargetEscalation
+// resolveTarget maps a routing decision onto a target that can actually run,
+// applying the availability fallback in precedence order: role parity first
+// (issue #596) — a role whose agent reads down but whose alternate answers
+// stays on the same target and reports the serving alternate — then the
+// cross-role level-shift (primary↔escalation). The second return is the
+// serving alternate's role ("primary" or "escalation") or "" when the
+// configured agent runs (or no alternate is configured).
+func resolveTarget(target router.Target, localAvail, escalationAvail, primaryAltAvail, escalationAltAvail bool) (router.Target, string) {
+	// Effective availability: a role whose alternate answers can run.
+	if target == router.TargetLocal && !(localAvail || primaryAltAvail) {
+		target = router.TargetEscalation
+	} else if target == router.TargetEscalation && !(escalationAvail || escalationAltAvail) {
+		target = router.TargetLocal
 	}
-	if target == router.TargetEscalation && !escalationAvail {
-		return router.TargetLocal
+	switch {
+	case target == router.TargetLocal && !localAvail && primaryAltAvail:
+		return target, "primary"
+	case target == router.TargetEscalation && !escalationAvail && escalationAltAvail:
+		return target, "escalation"
 	}
-	return target
+	return target, ""
 }
 
 // turnSourceLabel returns the "source" label for milk.turns.total based on

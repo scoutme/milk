@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/scoutme/milk/internal/config"
@@ -209,5 +210,89 @@ func TestTopupSkipPermissionsFor(t *testing.T) {
 	}
 	if skipPermissionsFor(config.Config{}, config.AgentConfig{Name: "a", Provider: "openai"}) {
 		t.Fatal("no skip configured")
+	}
+}
+
+// TestTopupBuildAlternativeRunner pins the role-parity alternate builder
+// (issue #596): an unset name is an optional no-op, an unknown name is a
+// configuration error (never a silent default), and a resolving name builds
+// the same runner the role path would — including the escalation-slot
+// framing branch.
+func TestTopupBuildAlternativeRunner(t *testing.T) {
+	topupBuildIsolate(t)
+	sess := &session.Session{}
+
+	r, la, err := buildAlternativeRunner(context.Background(), config.Config{}, "/work", sess, "", false)
+	if r != nil || la != nil || err != nil {
+		t.Fatalf("unset name: runner=%v la=%v err=%v", r, la, err)
+	}
+
+	cfg := config.Config{Agents: []config.AgentConfig{
+		{Name: "alt", Provider: "openai", URL: "http://127.0.0.1:9/v1", Model: "m", APIKey: "sk-test"},
+	}}
+	if _, _, err := buildAlternativeRunner(context.Background(), cfg, "/work", sess, "ghost", false); err == nil {
+		t.Fatal("an unresolvable alternate name must error")
+	}
+
+	r, la, err = buildAlternativeRunner(context.Background(), cfg, "/work", sess, "alt", false)
+	if err != nil {
+		t.Fatalf("local alternate: %v", err)
+	}
+	if _, ok := r.(*localRunner); !ok {
+		t.Fatalf("want *localRunner, got %T", r)
+	}
+	if r.Name() != "alt" {
+		t.Errorf("runner name = %q, want alt", r.Name())
+	}
+	if la == nil {
+		t.Fatal("local alternate must yield the local agent")
+	}
+
+	// Escalation-slot framing (asEscalation=true) must build as well.
+	if r, _, err := buildAlternativeRunner(context.Background(), cfg, "/work", sess, "alt", true); err != nil {
+		t.Fatalf("escalation-slot alternate: %v", err)
+	} else if r == nil {
+		t.Fatal("escalation-slot alternate built nil")
+	}
+}
+
+// TestBuildStartupAlternates pins the TUI startup helper (issue #596):
+// unset names yield nils without warnings, an unknown name degrades to a
+// warning, and resolving local agents build with the "will serve" notice
+// only while the role agent reads down.
+func TestBuildStartupAlternates(t *testing.T) {
+	topupBuildIsolate(t)
+	sess := &session.Session{}
+	var warnings []string
+	warn := func(m string) { warnings = append(warnings, m) }
+	sendSize := func(int64) {}
+
+	p, e, pl, el := buildStartupAlternates(context.Background(), config.Config{}, "/work", sess, true, true, warn, sendSize)
+	if p != nil || e != nil || pl != nil || el != nil || len(warnings) != 0 {
+		t.Fatalf("unset names: p=%v e=%v pl=%v el=%v warnings=%v", p, e, pl, el, warnings)
+	}
+
+	agents := []config.AgentConfig{
+		{Name: "alt", Provider: "openai", URL: "http://127.0.0.1:9/v1", Model: "m", APIKey: "sk-test"},
+		{Name: "alt2", Provider: "openai", URL: "http://127.0.0.1:9/v1", Model: "m", APIKey: "sk-test"},
+	}
+	cfg := config.Config{PrimaryAlternative: "ghost", Agents: agents}
+	p, _, _, _ = buildStartupAlternates(context.Background(), cfg, "/work", sess, true, true, warn, sendSize)
+	if p != nil {
+		t.Fatal("an unresolvable name must not build a runner")
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "primary_alternative") {
+		t.Fatalf("the build error must warn once, got %v", warnings)
+	}
+
+	warnings = nil
+	cfg = config.Config{PrimaryAlternative: "alt", EscalationAlternative: "alt2", Agents: agents}
+	p, e, pl, el = buildStartupAlternates(context.Background(), cfg, "/work", sess, false, false, warn, sendSize)
+	if p == nil || e == nil || pl == nil || el == nil {
+		t.Fatalf("resolving names must build: p=%v e=%v pl=%v el=%v", p, e, pl, el)
+	}
+	// Both role agents read down → both "will serve" notices, primary first.
+	if len(warnings) != 2 || !strings.Contains(warnings[0], "will serve primary") || !strings.Contains(warnings[1], "will serve escalation") {
+		t.Fatalf("down roles must announce their alternates, got %v", warnings)
 	}
 }

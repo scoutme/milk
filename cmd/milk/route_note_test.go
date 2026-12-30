@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/scoutme/milk/internal/config"
 	"github.com/scoutme/milk/internal/router"
 )
 
@@ -84,7 +85,7 @@ func TestRouteChangeNote_ForceLabelsComeFromRouteTurn(t *testing.T) {
 	} {
 		st := routingState(t)
 		tc.arm(st)
-		rt, err := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true)
+		rt, err := routeTurn(context.Background(), st, router.New(st.cfg, nil), "x", true, true, false, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,5 +95,46 @@ func TestRouteChangeNote_ForceLabelsComeFromRouteTurn(t *testing.T) {
 		if got := routeReason(rt); got != tc.want {
 			t.Errorf("routeReason: got %q, want %q", got, tc.want)
 		}
+	}
+}
+
+// TestRouteChangeNote_AlternateTakeover pins the role-parity alternate
+// announcement (issue #596): one line naming the serving alternate when a
+// role's agent goes unreachable, silent while it keeps serving, silent on
+// recovery, a fresh line if the outage repeats — and the escalation variant
+// reports the escalation alternate, not "escalated to".
+func TestRouteChangeNote_AlternateTakeover(t *testing.T) {
+	st := &interactiveState{cfg: config.Config{
+		PrimaryAlternative:    "backup",
+		EscalationAlternative: "big",
+		Agents: []config.AgentConfig{
+			{Name: "backup", Provider: "local", URL: "http://x", Model: "m"},
+			{Name: "big", Provider: "local", URL: "http://x", Model: "m"},
+		},
+	}}
+	alt := routedTurn{Target: router.TargetLocal, Alternative: "primary", Decision: router.Decision{Target: router.TargetLocal, Reason: "default"}}
+
+	note := routeChangeNote(st, alt, "main")
+	if !strings.Contains(note, "primary unavailable") || !strings.Contains(note, "backup") {
+		t.Fatalf("takeover must announce role and alternate name, got %q", note)
+	}
+	if note := routeChangeNote(st, alt, "main"); note != "" {
+		t.Fatalf("a steady alternate must not be re-announced, got %q", note)
+	}
+	rec := routedTurn{Target: router.TargetLocal, Decision: router.Decision{Target: router.TargetLocal, Reason: "default"}}
+	if note := routeChangeNote(st, rec, "main"); note != "" {
+		t.Fatalf("recovery to the configured agent must be silent, got %q", note)
+	}
+	if note := routeChangeNote(st, alt, "main"); !strings.Contains(note, "backup") {
+		t.Fatalf("a repeated takeover must announce again, got %q", note)
+	}
+
+	// Escalation variant: the alternate is named, not "escalated to".
+	escAlt := routedTurn{Target: router.TargetEscalation, Alternative: "escalation", Decision: router.Decision{Target: router.TargetEscalation, Reason: "rules: keywords"}}
+	if note := routeChangeNote(st, escAlt, "main"); !strings.Contains(note, "escalation unavailable — running on big") {
+		t.Fatalf("escalation takeover must name the alternate, got %q", note)
+	}
+	if note := routeChangeNote(st, escAlt, "main"); note != "" {
+		t.Fatalf("a steady escalation alternate must not be re-announced, got %q", note)
 	}
 }
