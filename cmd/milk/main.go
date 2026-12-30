@@ -589,9 +589,13 @@ func buildRoleRunner(_ context.Context, cfg config.Config, cwd string, sess *ses
 		case roleAC.IsAiderCLI():
 			sp = aider.New(roleAC)
 		}
-		if sp == nil {
-			return nil, nil, fmt.Errorf("unsupported subprocess provider: %s", roleAC.Provider)
-		}
+		// No nil check: the guard above (IsExternalProcess && !IsCLI) is
+		// exactly IsSubprocess || IsAiderCLI, so one case always fires, and
+		// both constructors return a non-nil *subprocess.Agent unconditionally
+		// (NewAgent wraps a zero struct). An "unsupported provider" branch
+		// here would be unreachable code — removed per the coverage rule
+		// rather than left untested (issue #596's rename made it a patch
+		// line codecov flagged).
 		sp = sp.WithLogContext(cfg.Otel.LogContext)
 		if dbg, err := openSubprocessDebugLog(cfg); err != nil {
 			fmt.Fprintf(os.Stderr, "%s warning: cannot open subprocess debug log: %v\n", milkTag(), err)

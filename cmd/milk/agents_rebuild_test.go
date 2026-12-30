@@ -17,6 +17,7 @@ import (
 	"github.com/scoutme/milk/internal/agent/local"
 	"github.com/scoutme/milk/internal/config"
 	"github.com/scoutme/milk/internal/router"
+	"github.com/scoutme/milk/internal/session"
 	"github.com/scoutme/milk/internal/testutil"
 )
 
@@ -346,6 +347,22 @@ func TestRefreshTurnAvailability_AlternateLazyProbed(t *testing.T) {
 	if !agents.primaryAltAvail {
 		t.Fatal("an answering alternate must be picked up while the role agent reads down")
 	}
+
+	// Escalation mirrors primary exactly (issue #596): unprobed while
+	// escalation reads up, picked up by the lazy re-check while it reads
+	// down — the turn_routing.go:160 twin of the primary block above.
+	agents.escalation = newLocalRunner(local.NewFromConfig(config.AgentConfig{Name: "e", Provider: "local", URL: deadURL, Model: "m"}), "e")
+	agents.escalationAlt = newLocalRunner(local.NewFromConfig(config.AgentConfig{Name: "ealt", Provider: "local", URL: healthy.URL, Model: "m"}), "ealt")
+	agents.escalationAvail = true
+	refreshTurnAvailability(context.Background(), rtr, agents)
+	if agents.escalationAltAvail {
+		t.Fatal("the escalation alternate must not be probed while escalation is up")
+	}
+	agents.escalationAvail = false
+	refreshTurnAvailability(context.Background(), rtr, agents)
+	if !agents.escalationAltAvail {
+		t.Fatal("an answering escalation alternate must be picked up while escalation reads down")
+	}
 }
 
 // TestRebuildRunners_Alternates pins the hot-reload contract for the
@@ -392,12 +409,51 @@ func TestRebuildRunners_Alternates(t *testing.T) {
 	}
 
 	// An unresolvable name degrades with a warning, not a failed rebuild.
-	m.st.cfg = config.Config{Agent: "p", PrimaryAlternative: "ghost", Agents: cfg.Agents}
+	// Both fields: the primary warning and the escalation warning are
+	// separate transcript lines (wizards.go's two branches).
+	m.st.cfg = config.Config{Agent: "p", PrimaryAlternative: "ghost", EscalationAlternative: "ghost2", Agents: cfg.Agents}
 	m, _ = m.rebuildRunners()
-	if m.agents.primaryAlt != nil {
-		t.Error("an unresolvable alternate name must not build a runner")
+	if m.agents.primaryAlt != nil || m.agents.escalationAlt != nil {
+		t.Error("unresolvable alternate names must not build runners")
 	}
 	if !strings.Contains(m.transcript.String(), "primary_alternative") {
-		t.Errorf("the degradation must be announced, transcript: %q", m.transcript.String())
+		t.Errorf("the primary degradation must be announced, transcript: %q", m.transcript.String())
+	}
+	if !strings.Contains(m.transcript.String(), "escalation_alternative") {
+		t.Errorf("the escalation degradation must be announced, transcript: %q", m.transcript.String())
+	}
+}
+
+// buildTUIAgents re-wires the alternates' typed local agents into TUI
+// runners, so their turns ask and stream through the TUI callbacks exactly
+// like the role agents (issue #596): with both alternates built, the
+// returned dispatchAgents carries re-wired alternates named after the
+// originals; the plain dispatchAgents (startup shape) is what gets upgraded.
+func TestBuildTUIAgents_RewiresAlternateLocals(t *testing.T) {
+	topupBuildIsolate(t)
+	cfg := config.Config{
+		Agent:                 "p",
+		PrimaryAlternative:    "alt",
+		EscalationAlternative: "alt2",
+		Agents: []config.AgentConfig{
+			{Name: "p", Provider: "local", URL: "http://127.0.0.1:9/v1", Model: "m"},
+			{Name: "alt", Provider: "local", URL: "http://127.0.0.1:9/v1", Model: "m"},
+			{Name: "alt2", Provider: "local", URL: "http://127.0.0.1:9/v1", Model: "m"},
+		},
+	}
+	m := newRebuildTestModel(t, cfg)
+	m.agents.primaryAlt, m.agents.escalationAlt, m.agents.primaryAltLocal, m.agents.escalationAltLocal =
+		buildStartupAlternates(context.Background(), cfg, m.st.cwd, &session.Session{}, false, false,
+			func(string) {}, func(int64) {})
+	if m.agents.primaryAltLocal == nil || m.agents.escalationAltLocal == nil {
+		t.Fatal("alternates must build with typed local agents")
+	}
+
+	tui, _ := m.buildTUIAgents(func(tea.Msg) {}, nil)
+	if tui.primaryAlt == nil || tui.primaryAlt.Name() != "alt" {
+		t.Fatalf("primary alternate not re-wired for the TUI: %v", tui.primaryAlt)
+	}
+	if tui.escalationAlt == nil || tui.escalationAlt.Name() != "alt2" {
+		t.Fatalf("escalation alternate not re-wired for the TUI: %v", tui.escalationAlt)
 	}
 }

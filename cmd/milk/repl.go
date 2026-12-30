@@ -5719,6 +5719,14 @@ func runTurn(ctx context.Context, st *interactiveState, rtr *router.Router, agen
 
 // --- runREPL entry point ---
 
+// runProgram runs the TUI's event loop — a seam so tests can exercise
+// runREPL's full startup (including the role-parity alternate build, issue
+// #596) without entering the loop: a real p.Run() blocks until a terminal
+// quits, and headless stdin behavior is machine-dependent.
+var runProgram = func(p *tea.Program) (tea.Model, error) {
+	return p.Run()
+}
+
 func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSession string, startupWarning string) error {
 	// Capture the launch state before anything can switch directories
 	// (/resume into another project) — /restart replays exactly this
@@ -6380,7 +6388,7 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	// to 1002 only for the duration of an active drag, when motion events are
 	// actually needed for live selection-highlight updates.
 	enableMouseTracking()
-	finalModel, err := p.Run()
+	finalModel, err := runProgram(p)
 	os.Stdout.WriteString("\x1b[?1006l\x1b[?1002l\x1b[?1000l") //nolint:errcheck
 
 	if fm, ok := finalModel.(model); ok {

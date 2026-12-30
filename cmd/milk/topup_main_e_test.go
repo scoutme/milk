@@ -295,4 +295,36 @@ func TestBuildStartupAlternates(t *testing.T) {
 	if len(warnings) != 2 || !strings.Contains(warnings[0], "will serve primary") || !strings.Contains(warnings[1], "will serve escalation") {
 		t.Fatalf("down roles must announce their alternates, got %v", warnings)
 	}
+
+	// The escalation build-error branch warns on its own line (repl.go's
+	// escalation_alternative warn — the twin of the primary ghost case
+	// above).
+	warnings = nil
+	cfg = config.Config{EscalationAlternative: "ghost", Agents: agents}
+	if _, _, _, _ = buildStartupAlternates(context.Background(), cfg, "/work", sess, true, true, warn, sendSize); len(warnings) != 1 || !strings.Contains(warnings[0], "escalation_alternative") {
+		t.Fatalf("the escalation build error must warn once, got %v", warnings)
+	}
+}
+
+// The bedrock + AWSAuthRefresh startup path (issue #596's refactor folded
+// activeLocalAgentConfig's AWS refresh into buildRoleRunner): the refresh
+// command attaches for a bedrock agent, and an explicit AWSKeyID keeps
+// applyFreshAWSCreds from running it — config takes precedence, so no
+// subprocess is spawned here.
+func TestTopupBuildRoleRunnerBedrockAWSRefresh(t *testing.T) {
+	topupBuildIsolate(t)
+	cfg := config.Config{
+		AWSAuthRefresh: true,
+		Agent:          "b",
+		Agents: []config.AgentConfig{
+			{Name: "b", Provider: "bedrock", Model: "m", AWSKeyID: "AKIATEST", AWSSecret: "secret"},
+		},
+	}
+	r, la, err := buildRoleRunner(context.Background(), cfg, "/work", &session.Session{}, cfg.ActiveAgent(), false)
+	if err != nil {
+		t.Fatalf("bedrock build with AWSAuthRefresh: %v", err)
+	}
+	if r == nil || la == nil {
+		t.Fatalf("bedrock must yield a runner and local agent: r=%v la=%v", r, la)
+	}
 }

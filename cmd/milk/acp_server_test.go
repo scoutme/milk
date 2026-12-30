@@ -56,6 +56,17 @@ func acpTestServerWithHandler(t *testing.T, h http.HandlerFunc) (*acpServer, *fa
 // merged into the stub agent's config entry (e.g. `"vision": true`).
 func acpTestServerWithAgent(t *testing.T, h http.HandlerFunc, agentExtra string) (*acpServer, *fakeACPConn) {
 	t.Helper()
+	return acpTestServerWithConfig(t, h, func(srvURL string) string {
+		return fmt.Sprintf(`{"agent":"test-local","agents":[{"name":"test-local","url":%q,"model":"test-model","provider":"local"%s}]}`, srvURL, agentExtra)
+	})
+}
+
+// acpTestServerWithConfig is acpTestServerWithAgent with the whole config
+// JSON built by the caller from the stub server's URL — for tests that need
+// several agents or *_alternative fields (issue #596's role-parity
+// alternates). The factory's cleanup ordering (drain LAST, LIFO) is shared.
+func acpTestServerWithConfig(t *testing.T, h http.HandlerFunc, mkJSON func(srvURL string) string) (*acpServer, *fakeACPConn) {
+	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	// The wizard's post-setup smoke check is covered by its own tests; the
@@ -70,7 +81,7 @@ func acpTestServerWithAgent(t *testing.T, h http.HandlerFunc, agentExtra string)
 	if err := os.MkdirAll(milkDir, 0o700); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
 	}
-	cfgJSON := fmt.Sprintf(`{"agent":"test-local","agents":[{"name":"test-local","url":%q,"model":"test-model","provider":"local"%s}]}`, srv.URL, agentExtra)
+	cfgJSON := mkJSON(srv.URL)
 	if err := os.WriteFile(filepath.Join(milkDir, "config.json"), []byte(cfgJSON), 0o600); err != nil {
 		t.Fatalf("WriteFile config: %v", err)
 	}
