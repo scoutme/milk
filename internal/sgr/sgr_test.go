@@ -48,6 +48,23 @@ func TestApplyAndString(t *testing.T) {
 	}
 }
 
+// TestItalicAccessor pins the accessor the fold-header paint check uses
+// (headerPaintActive): 3 sets it, 23 clears it, and the zero state has none.
+func TestItalicAccessor(t *testing.T) {
+	var st State
+	if st.Italic() {
+		t.Error("zero state must not report italic")
+	}
+	st.Apply("3")
+	if !st.Italic() {
+		t.Error("3 must set italic")
+	}
+	st.Apply("23")
+	if st.Italic() {
+		t.Error("23 must clear italic")
+	}
+}
+
 func TestWalkSkipsNonSGR(t *testing.T) {
 	var got []string
 	Walk("a\x1b[2mb\x1b[2Jc\x1b[38;5;1md\x1b[", func(p string) { got = append(got, p) })

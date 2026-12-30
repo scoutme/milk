@@ -43,6 +43,25 @@ the next release's entry.
 
 ### Fixed
 
+- **transcript: a fenced block in a fold container's body no longer renders
+  the rest of the transcript raw** — container bodies are painted rows
+  (surface code + text + reset), and their "```" lines sat right after the
+  paint's SGR `m`, which `fenceOpensAt`'s agent-tag rule accepted as a fence
+  opener. The painted closer can never satisfy the CommonMark closer
+  matcher, so the block stayed open and the "incomplete block renders
+  verbatim" rule flattened every later message (literal `**` markers — the
+  2026-12-30 report). Fence detection now rejects openers behind a painted
+  background (tag and prose fences unchanged), and closers accept the
+  trailing CR of CRLF tool output ("```\r\n") instead of never closing.
+- **TUI: clicking a fold header toggles the block under the click even when
+  content quotes the header format** — the hit-test counted any
+  header-shaped text on a painted row, so a quote in a tool summary (under
+  the header's own paint) or in an expanded body's inline code (backtick
+  spans add dim to the row, satisfying the old row-level gate) inflated the
+  header ordinal and every click below it landed on the wrong block or
+  nothing. A match now counts only where the fold header's own paint is
+  active at its glyph and arriving there directly (real headers, including
+  glued ones, unchanged).
 - **showcase: skin themes can be recorded** — the recorder's readiness poll
   and the beat waits matched only the standard status-bar dialect
   (`role:PRIMARY`), so any record under a skin theme (supermilk/space render

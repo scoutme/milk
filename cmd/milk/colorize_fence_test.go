@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/scoutme/milk/internal/session"
 )
 
@@ -28,10 +30,73 @@ func TestFenceOpensAtPredicate(t *testing.T) {
 		{"mid-line plain", "say ``` now", 4, false},
 		{"after a space", "word ```", 5, false},
 		{"after a letter", "word```", 4, false},
+		{"after a literal m", "am```", 2, false},
+		{"literal m past the short-j guard", "abcm```", 4, false},
+		// Painted fold-container rows: body content, never transcript fences
+		// (the 2026-12-30 report — see fenceOpensAt's paint check).
+		{"painted body fence", "\x1b[48;5;235m```go", 11, false},
+		{"painted skin body fence", "\x1b[48;2;1;2;3m\x1b[3m\x1b[38;2;4;5;6m```", 30, false},
+		{"painted row behind embedded reset", "\x1b[48;5;235mx:\x1b[0m```", 18, false},
+		{"painted body indented fence", "\x1b[48;5;235m  ```sh", 13, false},
+		// Run-walk edges: a stray 'm' before the runs, a non-CSI escape
+		// before them — the walk stops and the paint above still decides.
+		{"stray m before painted runs", "mm\x1b[48;5;235m```", 13, false},
+		{"non-CSI escape before painted runs", "\x1b4m\x1b[48;5;235m```", 14, false},
+		{"broken lead escape still tags", "\x1b[2x\x1b[0m```", 8, true},
 	}
 	for _, c := range cases {
 		if got := fenceOpensAt(c.text, c.i); got != c.want {
 			t.Errorf("%s: fenceOpensAt(%q, %d) = %v, want %v", c.name, c.text, c.i, got, c.want)
+		}
+	}
+}
+
+// TestIsClosingFence_CRLF: CRLF tool output (Windows/WSL) closes its fence
+// lines with "```\r\n" — the bare CR must count as trailing whitespace or
+// the pair never closes and the incomplete-block rule renders the rest of
+// the transcript verbatim.
+func TestIsClosingFence_CRLF(t *testing.T) {
+	if !isClosingFence("\r\nrest") {
+		t.Error("```\r\n must close a fenced block")
+	}
+	if idx := findClosingFence("code\n```\r\n"); idx < 0 {
+		t.Error("findClosingFence must accept a CRLF closer")
+	}
+}
+
+// TestColorizeContainerBodyFenceDoesNotPoisonLaterMessages pins the report:
+// an expanded fold container whose body holds a fenced code block (a tool
+// result quoting one) must not take the transcript's fence machinery
+// hostage — the message after the container still styles its bold, and the
+// body's fence rows stay as painted. Before the fix the painted opener
+// passed the tag rule, no painted closer could close it, and every later
+// message rendered with literal markdown markers.
+func TestColorizeContainerBodyFenceDoesNotPoisonLaterMessages(t *testing.T) {
+	ttyOn(t)
+	for _, withBody := range []bool{true, false} {
+		m := layoutTestModel(t, 100, 40)
+		m.colorizeMode = ColorizeBalanced
+		m.appendTranscriptStreamed(bold(green("mimo-local:")) + " first reply with **bold** here\n")
+		anchor := m.transcript.Len()
+		var args, result string
+		if withBody {
+			args = "path: foo.md"
+			result = "```go\nfunc main() {}\n```"
+		}
+		m.toolBlocks = append(m.toolBlocks, toolBlock{
+			anchor: anchor, seq: 1, closed: true, expanded: withBody,
+			id: "t1", name: "read_file", summary: "foo.md",
+			argsText: args, result: result, hasResult: withBody,
+		})
+		m.appendTranscriptStreamed(bold(green("mimo-local:")) + " second reply with **bold** here\n")
+		m.colorizeForce = true
+		got := m.wrappedTranscript()
+		plain := ansi.Strip(got)
+		if strings.Contains(plain, "**bold**") {
+			t.Errorf("withBody=%v: literal ** markers leaked (fence poison):\n%q", withBody, plain)
+		}
+		if !strings.Contains(got, "\x1b[1mbold\x1b[0m") {
+			t.Errorf("withBody=%v: bold not styled in render", withBody)
 		}
 	}
 }
