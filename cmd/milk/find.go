@@ -1,6 +1,6 @@
 package main
 
-// The find bar (issue #595): ctrl+f opens it, ctrl+shift+f back-searches.
+// The find bar (issue #595): ctrl+f opens it, ctrl+shift+g back-searches.
 // One search surface for the three places text lives in the TUI:
 //
 //   - the transcript — every match underlined in place, the current one
@@ -17,7 +17,8 @@ package main
 // pending prompts and above the attach/PTY/busy branches, so search works
 // mid-turn and over an attached view. One exception — the embedded shell
 // keeps ctrl+f/ctrl+u as readline keys (pty_pane.go), so the bar stands
-// down there.
+// down there. ↑/↓ walk the search history (accepted queries), not the
+// matches — stepping is ctrl+f / ctrl+shift+g only.
 //
 // Matching is rune-wise and case-insensitive via per-rune unicode.ToLower —
 // NOT strings.ToLower, whose special casing (İ → "i̇") is not length-
@@ -90,6 +91,13 @@ type findState struct {
 	query   string
 	matches []findMatch
 	idx     int // the current match
+
+	// History walk (↑/↓ while the bar is open): histIdx is the position in
+	// m.findHistory being shown — len(history) is the live position (what
+	// the user typed), histLive holds the live query while a walk is in
+	// progress so Down past the newest entry restores it. -1 = not walking.
+	histIdx  int
+	histLive string
 
 	// origLine is the panel filter's keep map: origLine[display row] = raw
 	// row. Maintained by sidePanelLines' filter pass, read by findRawLine
@@ -225,22 +233,23 @@ func (m *model) filterGridIDs(ids []string) []string {
 // --- open / close / reset ---
 
 // findOpen opens the bar. back distinguishes the two entry keys: ctrl+f
-// (forward — the selection continues from the last search) and
-// ctrl+shift+f (back mode — the selection starts at the last match
-// overall, and the prompt reads "?"). The query survives from a previous
-// search (Esc is the only full clear).
+// (forward) and ctrl+shift+g (back mode — the prompt reads "?"). A fresh
+// open always starts with an empty query (issue #595 round 2): the
+// previous queries live in the search history (↑/↓ walks it), not in the
+// bar — reopening never resurrects stale highlights either.
 func (m *model) findOpen(back bool) {
 	m.find.active = true
 	m.find.kept = false
 	m.find.back = back
+	m.find.query = ""
+	m.find.matches = nil
+	m.find.origLine = nil
+	m.find.histIdx = -1
+	m.find.histLive = ""
 	m.findResolveScope()
 	m.findRecompute()
-	if back && len(m.find.matches) > 0 {
-		m.find.idx = len(m.find.matches) - 1
-	} else {
-		m.clampFindIdx()
-	}
-	obs.Debug("find.open", "back", back, "scope", int(m.find.scope), "query", m.find.query)
+	m.clampFindIdx()
+	obs.Debug("find.open", "back", back, "scope", int(m.find.scope))
 }
 
 // findResolveScope picks the search target: the focused panel wins (the bar
@@ -278,9 +287,11 @@ func (m *model) findReset() {
 }
 
 // findSubmit is Enter: jump to the current match, close the bar, keep the
-// highlights (the search stays resumable — ctrl+f reopens it with the query
-// and the selection intact).
+// highlights (they drop the moment the bar reopens with its fresh query).
+// The query is recorded in the search history first — Enter is the accept
+// key, the same line a shell saves on.
 func (m *model) findSubmit() {
+	m.findPushHistory(m.find.query)
 	m.findJumpCurrent()
 	if m.find.scope == findScopePanel {
 		// The filter lifts on close: carry the cursor to the raw row it
@@ -526,9 +537,9 @@ func (m *model) handleFindKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case msg.Code == tea.KeyBackspace:
 		m.findBackspace()
 	case msg.Code == tea.KeyUp:
-		m.findStep(-1)
+		m.findHistoryWalk(-1)
 	case msg.Code == tea.KeyDown:
-		m.findStep(+1)
+		m.findHistoryWalk(+1)
 	case msg.Text != "":
 		m.findInsert(msg.Text) // sanitised inside; control chars drop out
 	}
@@ -536,6 +547,54 @@ func (m *model) handleFindKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// half-typed query must not leak into the input, complete, or toggle a
 	// panel. Esc/ctrl+c are the ways out.
 	return m, nil
+}
+
+// --- search history (↑/↓) ---
+
+// findHistoryMax caps the per-session search history; the oldest entries
+// fall off first.
+const findHistoryMax = 50
+
+// findPushHistory records an accepted query (Enter). Empty queries and a
+// repeat of the newest entry are not recorded — the same dedup a shell's
+// history does.
+func (m *model) findPushHistory(q string) {
+	if q == "" {
+		return
+	}
+	if n := len(m.findHistory); n > 0 && m.findHistory[n-1] == q {
+		return
+	}
+	m.findHistory = append(m.findHistory, q)
+	if len(m.findHistory) > findHistoryMax {
+		m.findHistory = m.findHistory[len(m.findHistory)-findHistoryMax:]
+	}
+}
+
+// findHistoryWalk moves through the previous queries while the bar is
+// open: Up steps to older entries (newest first, like a shell), Down walks
+// back toward the live query and restores it past the newest entry. History
+// is append-ordered (oldest first); the live position is len(history).
+// Typing resets the walk (findInsert/findBackspace), and a walk with an
+// empty history is a no-op.
+func (m *model) findHistoryWalk(dir int) {
+	n := len(m.findHistory)
+	if n == 0 {
+		return
+	}
+	if m.find.histIdx < 0 || m.find.histIdx > n {
+		m.find.histIdx = n // live position
+	}
+	if m.find.histIdx == n && dir < 0 {
+		m.find.histLive = m.find.query // what Down restores
+	}
+	m.find.histIdx = min(max(m.find.histIdx+dir, 0), n)
+	if m.find.histIdx == n {
+		m.find.query = m.find.histLive
+	} else {
+		m.find.query = m.findHistory[m.find.histIdx]
+	}
+	m.findQueryChanged()
 }
 
 // findInsert appends pasted-or-typed text to the query, sanitised: control
@@ -551,6 +610,7 @@ func (m *model) findInsert(s string) {
 	if clean == "" {
 		return
 	}
+	m.find.histIdx = -1 // typing resumes the live query
 	m.find.query += clean
 	m.findQueryChanged()
 }
@@ -559,6 +619,7 @@ func (m *model) findBackspace() {
 	if m.find.query == "" {
 		return
 	}
+	m.find.histIdx = -1
 	rs := []rune(m.find.query)
 	m.find.query = string(rs[:len(rs)-1])
 	m.findQueryChanged()

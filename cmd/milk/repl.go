@@ -961,10 +961,12 @@ type model struct {
 	tabHintsBase    []string // same lines without any highlight; source of truth for highlightHint
 	hintIdx         int      // selected inline hint (-1 = none)
 
-	// find is the find-bar state (issue #595): ctrl+f / ctrl+shift+f search
+	// find is the find-bar state (issue #595): ctrl+f / ctrl+shift+g search
 	// the transcript, the focused side panel (row filter) or an attached
-	// view. See find.go.
-	find findState
+	// view. See find.go. findHistory holds the accepted queries (↑/↓ walks
+	// them while the bar is open) and survives the bar itself.
+	find        findState
+	findHistory []string
 
 	// pending permission request (non-nil while waiting for user y/n) and queue
 	// for tool-use permission prompts that arrive while a prior one is active.
@@ -3016,7 +3018,7 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.pendingGenericWorkflowExtend != nil {
 			return m.handleGenericWorkflowExtendKey(msg)
 		}
-		// Find bar (issue #595): ctrl+f opens the search, ctrl+shift+f
+		// Find bar (issue #595): ctrl+f opens the search, ctrl+shift+g
 		// back-searches; while it is open it owns every key
 		// (handleFindKey). It sits below every pending prompt/wizard and
 		// above the attach, PTY and busy branches, so search works

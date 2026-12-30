@@ -15,7 +15,7 @@ import (
 	"github.com/scoutme/milk/internal/tasks"
 )
 
-// The find bar (issue #595): ctrl+f / ctrl+shift+f search the transcript,
+// The find bar (issue #595): ctrl+f / ctrl+shift+g search the transcript,
 // the focused side panel (row filter with a display→raw keep map) and
 // attached views. Tests cover the pure matchers, the bar's rendering and
 // keyboard, the scope resolution, the keep-map translation at every
@@ -242,34 +242,49 @@ func TestFindOpen_ScopeResolution(t *testing.T) {
 	}
 }
 
-func TestFindOpen_BackStartsAtLastMatch(t *testing.T) {
+func TestFindOpen_ClearsQuery(t *testing.T) {
 	m := findTestModel(t) // "alpha" twice
-	m.find.query = "alpha"
+	m.findOpen(false)
+	m.findInsert("alpha")
+	m.findSubmit()
+	if !m.findHighlightOn(findScopeTranscript) {
+		t.Fatal("Enter must keep the highlights")
+	}
+	// Reopening clears the query — and with it the kept highlights. The
+	// accepted query is not lost: it lives in the search history.
+	m.findOpen(false)
+	if m.find.query != "" || len(m.find.matches) != 0 {
+		t.Errorf("reopen must clear the query: %+v", m.find)
+	}
+	if m.findHighlightOn(findScopeTranscript) {
+		t.Error("reopening must drop the kept highlights")
+	}
+	if len(m.findHistory) != 1 || m.findHistory[0] != "alpha" {
+		t.Errorf("accepted query must reach the history: %v", m.findHistory)
+	}
+}
+
+func TestFindOpen_BackModeSelectsLast(t *testing.T) {
+	m := findTestModel(t)
 	m.findOpen(true)
 	if !m.find.back {
 		t.Error("back mode must be recorded")
 	}
+	m.findInsert("alpha") // two matches
 	if m.find.idx != len(m.find.matches)-1 {
-		t.Errorf("back mode idx = %d, want last of %d", m.find.idx, len(m.find.matches))
+		t.Errorf("back-mode entry idx = %d, want last of %d", m.find.idx, len(m.find.matches))
 	}
-	// Forward reopens continue from the last search's selection (clamped),
-	// and a fresh search starts at the first match.
 	m.findOpen(false)
-	if m.find.idx != 1 {
-		t.Errorf("forward reopen idx = %d, want the kept selection (1)", m.find.idx)
-	}
-	m.findReset()
-	m.find.query = "alpha"
-	m.findOpen(false)
+	m.findInsert("alpha")
 	if m.find.idx != 0 {
-		t.Errorf("fresh forward idx = %d, want 0", m.find.idx)
+		t.Errorf("forward entry idx = %d, want 0", m.find.idx)
 	}
 }
 
 func TestFindStepWraps(t *testing.T) {
 	m := findTestModel(t)
-	m.find.query = "alpha"
 	m.findOpen(false)
+	m.findInsert("alpha")
 	n := len(m.find.matches)
 	if n != 2 {
 		t.Fatalf("fixture: want 2 matches, got %d", n)
@@ -293,29 +308,26 @@ func TestFindStepWraps(t *testing.T) {
 
 func TestFindSubmitKeepsHighlights(t *testing.T) {
 	m := findTestModel(t)
-	m.find.query = "alpha"
 	m.findOpen(false)
+	m.findInsert("alpha")
 	m.findSubmit()
 	if m.find.active {
 		t.Error("Enter must close the bar")
 	}
 	if !m.find.kept {
-		t.Error("Enter must keep the highlights (search stays resumable)")
+		t.Error("Enter must keep the highlights")
 	}
 	if !m.findHighlightOn(findScopeTranscript) {
 		t.Error("kept search must still paint highlights")
 	}
-	// Reopening resumes with the same query.
-	m.findOpen(false)
-	if m.find.query != "alpha" {
-		t.Errorf("query lost on reopen: %q", m.find.query)
-	}
+	// (Reopening clears the query and drops them again — pinned in
+	// TestFindOpen_ClearsQuery.)
 }
 
 func TestFindResetClearsEverything(t *testing.T) {
 	m := findTestModel(t)
-	m.find.query = "alpha"
 	m.findOpen(false)
+	m.findInsert("alpha")
 	m.find.kept = true
 	m.findReset()
 	if m.find.active || m.find.query != "" || m.find.matches != nil || m.find.kept {
@@ -354,14 +366,14 @@ func TestHandleFindKey(t *testing.T) {
 		t.Errorf("after backspace query = %q, want 'a'", m.find.query)
 	}
 
-	// ctrl+shift+f steps backwards while open.
+	// ctrl+shift+g steps backwards while open.
 	m.find.query = "alpha"
 	m.findQueryChanged()
 	m.find.idx = 1
-	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl | tea.ModShift})
+	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl | tea.ModShift})
 	m = asModel(t, nm)
 	if m.find.idx != 0 {
-		t.Errorf("ctrl+shift+f must step back, idx = %d", m.find.idx)
+		t.Errorf("ctrl+shift+g must step back, idx = %d", m.find.idx)
 	}
 	// ctrl+f steps forwards while open.
 	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
@@ -370,11 +382,13 @@ func TestHandleFindKey(t *testing.T) {
 		t.Errorf("ctrl+f must step forward, idx = %d", m.find.idx)
 	}
 
-	// Up/Down step too.
+	// Up/Down walk the search history — with none recorded yet that is a
+	// no-op, never a match step (the walk is pinned in
+	// TestFindHistory_UpdownWalks).
 	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: tea.KeyUp})
 	m = asModel(t, nm)
-	if m.find.idx != 0 {
-		t.Errorf("up must step back, idx = %d", m.find.idx)
+	if m.find.idx != 1 {
+		t.Errorf("up with empty history must be a no-op, idx = %d", m.find.idx)
 	}
 
 	// Enter closes keeping the highlights.
@@ -412,6 +426,227 @@ func TestHandleFindKey(t *testing.T) {
 	}
 	if !strings.Contains(m.find.query, "a") || strings.ContainsAny(m.find.query, "\n\t\x01") {
 		t.Errorf("sanitised query = %q", m.find.query)
+	}
+}
+
+// --- search history (↑/↓) ---
+
+func TestFindHistory_UpdownWalks(t *testing.T) {
+	m := findTestModel(t)
+	// Two accepted queries: "alpha" first, then "beta" (newest last).
+	m.findOpen(false)
+	m.findInsert("alpha")
+	m.findSubmit()
+	m.findOpen(false)
+	m.findInsert("beta")
+	m.findSubmit()
+	if len(m.findHistory) != 2 {
+		t.Fatalf("history = %v, want [alpha beta]", m.findHistory)
+	}
+
+	// Reopen, type a live query, then walk: Up shows the newest first.
+	m.findOpen(false)
+	m.findInsert("alp") // the live query Down must restore
+	nm, _ := m.handleFindKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	m = asModel(t, nm)
+	if m.find.query != "beta" {
+		t.Errorf("first up = %q, want beta", m.find.query)
+	}
+	// A recalled query re-matches immediately.
+	if len(m.find.matches) == 0 {
+		t.Error("walking must recompute matches")
+	}
+	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	m = asModel(t, nm)
+	if m.find.query != "alpha" {
+		t.Errorf("second up = %q, want alpha", m.find.query)
+	}
+	// Up at the oldest entry clamps.
+	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	m = asModel(t, nm)
+	if m.find.query != "alpha" {
+		t.Errorf("up past oldest = %q, want clamp at alpha", m.find.query)
+	}
+	// Down walks back toward the live query and restores it at the end.
+	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: tea.KeyDown})
+	m = asModel(t, nm)
+	if m.find.query != "beta" {
+		t.Errorf("first down = %q, want beta", m.find.query)
+	}
+	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: tea.KeyDown})
+	m = asModel(t, nm)
+	if m.find.query != "alp" {
+		t.Errorf("down past newest = %q, want the live query 'alp'", m.find.query)
+	}
+
+	// Typing resets the walk: recalled entry + typed rune, no jump to live.
+	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	m = asModel(t, nm)
+	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	m = asModel(t, nm)
+	if m.find.query != "betax" {
+		t.Errorf("typing on a recalled entry = %q, want 'betax'", m.find.query)
+	}
+	if m.find.histIdx != -1 {
+		t.Errorf("typing must reset the walk, histIdx = %d", m.find.histIdx)
+	}
+}
+
+func TestFindHistory_DedupAndCap(t *testing.T) {
+	m := findTestModel(t)
+	m.findOpen(false)
+	m.findInsert("same")
+	m.findSubmit()
+	m.findOpen(false)
+	m.findInsert("same")
+	m.findSubmit()
+	if len(m.findHistory) != 1 {
+		t.Errorf("repeat of the newest entry must not double: %v", m.findHistory)
+	}
+	for i := range 60 {
+		m.findPushHistory(string(rune('a'+i%26)) + string(rune('a'+i/26)))
+	}
+	if len(m.findHistory) > findHistoryMax {
+		t.Errorf("history overflowed: %d > %d", len(m.findHistory), findHistoryMax)
+	}
+	m.findPushHistory("")
+	if len(m.findHistory) != findHistoryMax {
+		t.Errorf("empty query must not push, got %d entries", len(m.findHistory))
+	}
+}
+
+func TestFindHistory_EmptyWalkIsNoop(t *testing.T) {
+	m := findTestModel(t)
+	m.findOpen(false)
+	m.findInsert("live")
+	m.findHistoryWalk(-1)
+	m.findHistoryWalk(+1)
+	if m.find.query != "live" {
+		t.Errorf("walk with empty history changed the query: %q", m.find.query)
+	}
+}
+
+// --- edge coverage: caps, empty branches, scrolling ---
+
+func TestFindRecompute_MatchCap(t *testing.T) {
+	// A one-letter query over a huge transcript must stop at the cap
+	// instead of materialising every span.
+	m := layoutTestModel(t, 120, 40)
+	var sb strings.Builder
+	for range 6000 {
+		sb.WriteString("xx\n\n")
+	}
+	m.appendTranscript(sb.String())
+	m.setViewportContent()
+	m.findOpen(false)
+	m.findInsert("x") // 12000 occurrences
+	if len(m.find.matches) != findMaxMatches {
+		t.Errorf("transcript matches = %d, want the cap %d", len(m.find.matches), findMaxMatches)
+	}
+
+	// The attach twin caps the same way.
+	mgr := local.NewManager(context.Background(), 1)
+	job := spawnJobWithLiveContent(t, mgr, "job", strings.Repeat("yy\n", 6000))
+	m.startAttach(attachBackground, job.ID, "job", job.Live)
+	m.findOpen(false)
+	m.findInsert("y")
+	if len(m.find.matches) != findMaxMatches {
+		t.Errorf("attach matches = %d, want the cap %d", len(m.find.matches), findMaxMatches)
+	}
+}
+
+func TestFindRecompute_PanelEmptyQueryClears(t *testing.T) {
+	m := findTestModel(t)
+	m.taskStore = mustTasks(t, "task one")
+	m.panelTasks = true
+	m.panelFocus = regionTasks
+	m.findOpen(false) // resolves to the focused tasks panel
+	m.findInsert("task")
+	if len(m.find.matches) == 0 {
+		t.Fatal("fixture: want matches")
+	}
+	// findRecompute with an empty panel query clears both structures.
+	m.find.query = ""
+	m.findRecompute()
+	if m.find.matches != nil || m.find.origLine != nil {
+		t.Errorf("empty panel query must clear, got matches=%v orig=%v", m.find.matches, m.find.origLine)
+	}
+	// findQueryChanged takes the same branch.
+	m.findInsert("task")
+	m.find.query = ""
+	m.findQueryChanged()
+	if m.find.matches != nil || m.find.origLine != nil {
+		t.Errorf("findQueryChanged empty panel query must clear, got matches=%v orig=%v", m.find.matches, m.find.origLine)
+	}
+	// findRecompute with a non-empty panel query goes through the filter
+	// pass instead (matches rebuild from the raw rows).
+	m.findInsert("task")
+	m.findRecompute()
+	if len(m.find.matches) == 0 {
+		t.Error("findRecompute with a panel query must rebuild matches")
+	}
+}
+
+func TestApplyFindHighlights_SkipsStaleEntries(t *testing.T) {
+	// A content shrink can leave match entries behind the walk: they must
+	// be skipped, never painted on the wrong row.
+	m := findTestModel(t)
+	m.find.query = "alpha"
+	m.findQueryChanged()
+	m.find.matches = []findMatch{{line: 1, start: 0, end: 2}, {line: 0, start: 1, end: 3}}
+	lines := []string{"zero", "one", "two"}
+	m.applyFindHighlights(lines)
+	for i, row := range lines {
+		if strings.Contains(row, findMatchOn) && i != 1 {
+			t.Errorf("row %d painted from a stale match: %q", i, row)
+		}
+	}
+}
+
+func TestFindCenterLine_ScrollsAndKeeps(t *testing.T) {
+	m := findTestModel(t)
+	var sb strings.Builder
+	for range 60 {
+		sb.WriteString("filler\n\n")
+	}
+	m.appendTranscript(sb.String())
+	m.setViewportContent()
+	m.findOpen(false)
+	m.findInsert("alpha") // the fixture's matches sit near the top
+	m.vp.GotoBottom()
+	bottom := m.vp.YOffset()
+	m.findStep(-1) // jump up to the last match — must scroll it into view
+	if m.vp.YOffset() >= bottom {
+		t.Errorf("jump must scroll the match into view, yOffset=%d (bottom %d)", m.vp.YOffset(), bottom)
+	}
+	// A match already visible leaves the offset untouched.
+	before := m.vp.YOffset()
+	m.findJumpCurrent()
+	if m.vp.YOffset() != before {
+		t.Errorf("visible match must not scroll, %d→%d", before, m.vp.YOffset())
+	}
+}
+
+func TestFindKey_EdgeBranches(t *testing.T) {
+	m := findTestModel(t)
+	// Opening through the keyboard in back mode (the findBack branch).
+	nm, _ := m.handleFindKey(tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl | tea.ModShift})
+	m = asModel(t, nm)
+	if !m.find.active || !m.find.back {
+		t.Errorf("ctrl+shift+g must open back mode: %+v", m.find)
+	}
+	// findInsert with nothing printable is a no-op.
+	nm, _ = m.handleFindKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = asModel(t, nm)
+	m.findInsert("\x01\n\t")
+	if m.find.query != "" {
+		t.Errorf("control-only insert must be a no-op, got %q", m.find.query)
+	}
+	// Backspace on an empty query is a no-op.
+	m.findOpen(false)
+	m.findBackspace()
+	if m.find.query != "" {
+		t.Errorf("backspace on empty query changed it: %q", m.find.query)
 	}
 }
 
@@ -692,8 +927,8 @@ func TestApplyFindHighlights_RuneExactWithANSI(t *testing.T) {
 
 func TestSetViewportContent_RepaintsTranscript(t *testing.T) {
 	m := findTestModel(t)
-	m.find.query = "alpha"
 	m.findOpen(false)
+	m.findInsert("alpha")
 	m.setViewportContent()
 	if !strings.Contains(m.vp.View(), findMatchOn) {
 		t.Errorf("viewport must show the painted matches:\n%q", m.vp.View())
@@ -774,7 +1009,7 @@ func TestKeyMap_FindBindings(t *testing.T) {
 		t.Errorf("find keys = %v, want [ctrl+f]", got)
 	}
 	got := keys.findBack.Keys()
-	if len(got) != 2 || got[0] != "ctrl+shift+f" || got[1] != "shift+ctrl+f" {
+	if len(got) != 2 || got[0] != "ctrl+shift+g" || got[1] != "shift+ctrl+g" {
 		t.Errorf("findBack keys = %v, want both orderings", got)
 	}
 	// Every binding keeps its help text (the /keys contract).
@@ -793,7 +1028,7 @@ func TestKeyMap_FindBindings(t *testing.T) {
 	}
 	// /keys lists the new chords.
 	out := ansi.Strip(renderKeysHelp(220))
-	for _, want := range []string{"ctrl+f", "ctrl+shift+f"} {
+	for _, want := range []string{"ctrl+f", "ctrl+shift+g"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("/keys output misses %q:\n%s", want, out)
 		}

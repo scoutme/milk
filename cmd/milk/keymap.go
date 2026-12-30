@@ -69,10 +69,13 @@ func newKeyMap() keyMap {
 		palette:       key.NewBinding(key.WithKeys(paletteOpenKey), key.WithHelp(paletteOpenKey, "command palette")),
 		thinkToggle:   key.NewBinding(key.WithKeys("ctrl+t"), key.WithHelp("ctrl+t", "fold or unfold the latest reasoning (twice: fold all)")),
 		// Issue #595: ctrl+f opens the find bar (and steps to the next
-		// match while it is open); ctrl+shift+f back-searches. Both key
-		// orderings are listed — the kitty protocol can deliver either.
+		// match while it is open); ctrl+shift+g back-searches — the
+		// find-previous chord every browser uses (Cmd+Shift+G on macOS).
+		// ctrl+shift+f is deliberately NOT used: Windows Terminal binds it
+		// to its own search box. Both modifier orderings are listed — the
+		// kitty protocol can deliver either.
 		find:          key.NewBinding(key.WithKeys("ctrl+f"), key.WithHelp("ctrl+f", "find text")),
-		findBack:      key.NewBinding(key.WithKeys("ctrl+shift+f", "shift+ctrl+f"), key.WithHelp("ctrl+shift+f", "back-search")),
+		findBack:      key.NewBinding(key.WithKeys("ctrl+shift+g", "shift+ctrl+g"), key.WithHelp("ctrl+shift+g", "back-search")),
 		searchBack:    key.NewBinding(key.WithKeys("ctrl+r"), key.WithHelp("ctrl+r", "search input history")),
 		searchForward: key.NewBinding(key.WithKeys("ctrl+s"), key.WithHelp("ctrl+s", "search history forward")),
 		undo:          key.NewBinding(key.WithKeys("ctrl+z"), key.WithHelp("ctrl+z", "undo")),

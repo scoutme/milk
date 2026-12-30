@@ -11,8 +11,7 @@ milk had no in-TUI search. Finding earlier output meant scrolling by hand or
 session (issue #595). The natural chord was already taken: ADR-0103 gave
 panel paging the `ctrl+u`/`ctrl+f` readline-style aliases next to pgup/pgdn.
 
-The user's call: **ctrl+f = find / next match, ctrl+shift+f = back-search**,
-retiring the paging aliases — pgup/pgdn and the arrows are enough for paging.
+The user's call: **ctrl+f = find / next match**, retiring the paging aliases — pgup/pgdn and the arrows are enough for paging.
 `/` was rejected as a chord (it belongs to the slash-command idiom), and the
 feature must cover all three places text lives: the transcript, the focused
 side panel, and an attached view (background job / workflow / file preview).
@@ -24,11 +23,19 @@ One find bar, three scopes, resolved once when the bar opens — focused panel
 (`cmd/milk/find.go`; the design walkthrough is
 [docs/internal/design/find-bar.md](../internal/design/find-bar.md)).
 
-- **Keys**: `ctrl+f` opens and steps forward, `ctrl+shift+f` opens in back
-  mode and steps backward (both modifier orderings bound — the kitty
-  protocol can deliver either); `↑`/`↓` step too; Enter jumps and closes
-  keeping the highlights (resumable), Esc closes and clears, Ctrl+C closes
-  the bar **and falls through** to interrupt/quit in the same press.
+- **Keys**: `ctrl+f` opens and steps forward, `ctrl+shift+g` opens in back
+  mode and steps backward — the find-previous chord browsers use
+  (Cmd+Shift+G on macOS), both modifier orderings bound (the kitty
+  protocol can deliver either). `ctrl+shift+f` was the first pick but is
+  deliberately avoided: Windows Terminal binds it to its own search box.
+  `↑`/`↓` walk the **search history** (accepted queries, newest first;
+  typing resumes the live query) instead of stepping matches; Enter jumps
+  and closes keeping the highlights (until the next open), Esc closes and
+  clears, Ctrl+C closes the bar **and falls through** to interrupt/quit in
+  the same press.
+- **Opening clears the query.** Previous searches live in the history, not
+  in the bar — reopening never resurrects stale highlights. Enter (accept)
+  is the only thing recorded; repeats of the newest entry are not.
 - **Rendering**: the bar lives in the hint slot (it beats completion hints
   and the idle tip — the user's active task wins) as `/query 3/47`
   (`?query` in back mode). Transcript/attach matches underline in place with
@@ -58,7 +65,8 @@ One find bar, three scopes, resolved once when the bar opens — focused panel
   aliases were a convenience next to pgup/pgdn, and the find chord is worth
   more.
 - ctrl+r/ctrl+s stay input-history search; the find bar is the transcript's
-  search, and the two are documented side by side in the key table.
+  search, and the two are documented side by side in the key table. The
+  history walk inside the bar is the same shell muscle memory (↑/↓).
 - Matches recompute on query change and when the row source changes (the
   transcript cache rebuild, the attach resync, the panel filter pass) — not
   live per keystroke over a growing buffer beyond those points, per the

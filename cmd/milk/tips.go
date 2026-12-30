@@ -70,7 +70,7 @@ func curatedTips() []string {
 		`Type {@} followed by a filename to fuzzy-find and reference it — {Tab} cycles the candidates`,
 		`Start a line with {!} to run a shell command directly, e.g. {!git status}`,
 		`{Ctrl+R} searches your input history — {Ctrl+S} searches forward`,
-		`{Ctrl+F} finds text in the transcript, the focused panel, or an attached view — {Ctrl+Shift+F} searches backwards`,
+		`{Ctrl+F} finds text in the transcript, the focused panel, or an attached view — {Ctrl+Shift+G} searches backwards, {Up/Down} recall previous queries`,
 		`{F1}–{F6} toggle the memory / tasks / background / workflow / files / git panels (same as {/panel <name>})`,
 		`{/think view} shows the model's reasoning on its own — {Ctrl+T} toggles the last thinking block (press it twice to fold everything)`,
 		`{/escalate <msg>} forces one turn to the escalation agent — bare {/escalate} pins every turn`,
@@ -291,6 +291,12 @@ func renderTip(text string, width int) string {
 			continue
 		}
 		// Final segment: cut to the remaining budget, then ellipsize.
+		// The ellipsis itself is budgeted: when earlier segments spent the
+		// budget exactly there is no room for it and the line must not
+		// grow past width (the tip-line width contract).
+		if budget <= 0 {
+			break
+		}
 		cut := 0
 		used := 0
 		for i, r := range seg.s {

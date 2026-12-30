@@ -7,7 +7,8 @@ Issue #595 · ADR-0116 · status: implemented
 milk had no in-TUI search. Finding earlier output meant scrolling or
 `/export` + grep. The panel keys already occupied the natural search chord:
 ctrl+f/ctrl+u were paging aliases next to pgup/pgdn (ADR-0103). The user's
-call: **ctrl+f = find / next match, ctrl+shift+f = back-search**, retiring
+call: **ctrl+f = find / next match, ctrl+shift+g = back-search** (the
+browser find-previous chord — ctrl+shift+f is Windows Terminal's search), retiring
 the ctrl+u/ctrl+f paging aliases (pgup/pgdn and the arrows stay sufficient
 for paging).
 
@@ -16,7 +17,7 @@ for paging).
 One find bar, three scopes — resolved once at open (focused panel >
 attached view > transcript) and pinned for the search's lifetime:
 
-| scope | rendering | stepping (ctrl+f / ctrl+shift+f / ↑ / ↓) |
+| scope | rendering | stepping (ctrl+f / ctrl+shift+g; ↑ / ↓ = history) |
 |---|---|---|
 | transcript | every match underlined, current one reverse-video | viewport scrolls the match into view (centred) |
 | focused panel | rows filtered to matches; title row (row 0) always kept — the tab strip reads it | row cursor moves to the match, panel scrolls to follow |
@@ -24,8 +25,11 @@ attached view > transcript) and pinned for the search's lifetime:
 
 Keys while the bar is open (it owns every key): printable runes extend the
 query (pastes are sanitised — control chars stripped), backspace deletes,
-ctrl+f / ctrl+shift+f step forward/back (wrapping), ↑/↓ step too, Enter
-jumps to the current match and closes the bar keeping the highlights, Esc
+ctrl+f / ctrl+shift+g step forward/back (wrapping), ↑/↓ walk the search
+history (accepted queries — Enter records them, repeats dedup, cap 50;
+typing resumes the live query), Enter
+jumps to the current match and closes the bar keeping the highlights (the
+next open starts empty — the query lives in the history), Esc
 closes and clears everything, ctrl+c closes the bar **and falls through** to
 the normal interrupt/quit path in the same press. The bar renders in the
 hint slot (it beats completion hints and the idle tip — same precedence
