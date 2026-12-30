@@ -59,7 +59,7 @@ func ensureTrailingNewline(s string) string {
 // mid-line (content that merely contains the text) does not count.
 func findDumpMarkerLine(s, mark string, from int) (lineStart, contentStart int, ok bool) {
 	search := from
-	for search <= len(s) {
+	for { // every exit returns inside: Index miss, or a line-start match
 		i := strings.Index(s[search:], mark)
 		if i < 0 {
 			return 0, 0, false
@@ -76,7 +76,6 @@ func findDumpMarkerLine(s, mark string, from int) (lineStart, contentStart int, 
 		}
 		search = ls + 1
 	}
-	return 0, 0, false
 }
 
 // parseTranscriptDump reads a dump (or a plain transcript file). Files that

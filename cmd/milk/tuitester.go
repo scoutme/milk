@@ -50,6 +50,15 @@ func nextColorizeMode(m ColorizeMode) ColorizeMode {
 	}
 }
 
+// runTuitesterProgram runs the viewer's event loop — a seam so the
+// command's setup (read, parse, mode resolution, view construction) is
+// testable without entering a real terminal loop, the same shape as
+// runProgram for runREPL.
+var runTuitesterProgram = func(v tuitesterView) error {
+	_, err := tea.NewProgram(v).Run()
+	return err
+}
+
 // tuitesterView is the viewer: the parsed dump plus the render state the
 // keys mutate (offset, mode, raw replay). Value receiver, like the TUI's
 // own key handlers — state lives in the returned model.
@@ -75,10 +84,6 @@ func newTuitesterView(file string, meta map[string]string, input, rendered strin
 	}
 	if width == 0 {
 		v.width = 80 // until the first WindowSizeMsg arrives
-	}
-	if rendered != "" {
-		// Raw replay is available whenever the dump carries it; --raw
-		// starts there, otherwise the input is re-rendered.
 	}
 	v.render()
 	return v
@@ -144,7 +149,7 @@ func (v tuitesterView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			v.offset++
 		case "pgup":
 			v.offset -= v.visibleLines()
-		case "pgdn":
+		case "pgdn", "pgdown": // KeyPgDown.String() is "pgdown"; accept the abbreviation too
 			v.offset += v.visibleLines()
 		case "home", "g":
 			v.offset = 0
@@ -237,10 +242,7 @@ r replay the dump's as-painted section, q quit.`,
 			if v.raw {
 				v.render()
 			}
-			if _, err := tea.NewProgram(v).Run(); err != nil {
-				return err
-			}
-			return nil
+			return runTuitesterProgram(v)
 		},
 	}
 	cmd.Flags().StringVar(&modeFlag, "mode", "", "colorize mode: off|fenced|balanced|full (default: the dump's own mode)")

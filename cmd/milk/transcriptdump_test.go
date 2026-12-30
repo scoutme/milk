@@ -192,13 +192,32 @@ func TestTuitesterViewKeys(t *testing.T) {
 	rendered := "\x1b[1mbold\x1b[0m painted\n"
 	v := newTuitesterView("dump.txt", nil, input, rendered, ColorizeBalanced, 0)
 
-	next, _ := v.Update(tea.WindowSizeMsg{Width: 100, Height: 10})
+	// Before any WindowSizeMsg: View renders nothing, Init is nil, and a
+	// key press still runs the clamp through visibleLines' height floor.
+	if v.View().Content != "" {
+		t.Errorf("pre-size View must be empty, got %q", v.View().Content)
+	}
+	if v.Init() != nil {
+		t.Error("Init must be nil")
+	}
+	next, _ := v.Update(tea.KeyPressMsg{Code: 'j'})
+	v = next.(tuitesterView)
+
+	next, _ = v.Update(tea.WindowSizeMsg{Width: 100, Height: 10})
 	v = next.(tuitesterView)
 	if v.width != 100 || len(v.lines) == 0 {
 		t.Fatalf("WindowSize must render: width=%d lines=%d", v.width, len(v.lines))
 	}
 
-	// scroll down twice, then past the end — offset clamps.
+	// paging and jump keys, then scroll down twice — offset clamps.
+	next, _ = v.Update(tea.KeyPressMsg{Code: tea.KeyPgUp})
+	v = next.(tuitesterView)
+	next, _ = v.Update(tea.KeyPressMsg{Code: tea.KeyPgDown})
+	v = next.(tuitesterView)
+	next, _ = v.Update(tea.KeyPressMsg{Code: tea.KeyHome})
+	v = next.(tuitesterView)
+	next, _ = v.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+	v = next.(tuitesterView)
 	for i := 0; i < 50; i++ {
 		next, _ = v.Update(tea.KeyPressMsg{Code: 'j'})
 		v = next.(tuitesterView)
@@ -224,11 +243,16 @@ func TestTuitesterViewKeys(t *testing.T) {
 		t.Errorf("m must cycle to full, got %q", v.mode)
 	}
 
-	// r swaps to the as-painted section.
+	// r swaps to the as-painted section, and back to re-rendering.
 	next, _ = v.Update(tea.KeyPressMsg{Code: 'r'})
 	v = next.(tuitesterView)
 	if !v.raw || !strings.Contains(v.View().Content, "painted") {
 		t.Errorf("r must replay the rendered section, raw=%v view=%q", v.raw, v.View().Content)
+	}
+	next, _ = v.Update(tea.KeyPressMsg{Code: 'r'})
+	v = next.(tuitesterView)
+	if v.raw || !strings.Contains(v.flash, "re-rendering input") {
+		t.Errorf("second r must return to the input render, raw=%v flash=%q", v.raw, v.flash)
 	}
 
 	// q quits.
@@ -266,5 +290,106 @@ func TestTuitesterCmdValidation(t *testing.T) {
 	cmd.SetArgs([]string{f, "--mode", "nope"})
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--mode") {
 		t.Errorf("bad --mode must fail before the TUI, got %v", err)
+	}
+}
+
+func TestEnsureTrailingNewline(t *testing.T) {
+	if got := ensureTrailingNewline("x"); got != "x\n" {
+		t.Errorf("append branch: %q", got)
+	}
+	if got := ensureTrailingNewline("x\n"); got != "x\n" {
+		t.Errorf("already-terminated: %q", got)
+	}
+	if got := ensureTrailingNewline(""); got != "" {
+		t.Errorf("empty stays empty: %q", got)
+	}
+}
+
+// A dump with the input marker but no rendered section parses with an empty
+// rendered half (a hand-trimmed file).
+func TestTranscriptDumpInputOnly(t *testing.T) {
+	raw := dumpFileHeader + "\n# colorize: off\n" + dumpInputMark + "\njust input\n"
+	meta, input, rendered, err := parseTranscriptDump([]byte(raw))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if input != "just input\n" || rendered != "" || meta["colorize"] != "off" {
+		t.Errorf("input-only: input=%q rendered=%q meta=%v", input, rendered, meta)
+	}
+}
+
+// /dump through the real slash dispatch (handleSlashInput), not just the
+// handler directly — this is the path the TUI actually takes.
+func TestHandleSlashInput_DumpDispatch(t *testing.T) {
+	m := newRebuildTestModel(t, config.Config{})
+	m.appendTranscript("dispatch me\n")
+	path := filepath.Join(t.TempDir(), "dispatched.txt")
+
+	next, _ := m.handleSlashInput(cmdDump, path)
+	m = next.(model)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("dispatch must write the dump: %v", err)
+	}
+	if !strings.Contains(m.transcript.String(), "transcript dumped to "+path) {
+		t.Errorf("notice missing: %q", m.transcript.String())
+	}
+}
+
+// A model with a session records session id and cwd in the metadata.
+func TestHandleDumpCmd_RecordsSession(t *testing.T) {
+	m := newTestModelForPanels(t)
+	m.appendTranscript("hello\n")
+	path := filepath.Join(t.TempDir(), "s.txt")
+
+	m = m.handleDumpCmd(path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, _, _, err := parseTranscriptDump(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta["session"] == "" || meta["cwd"] != "/repo" {
+		t.Errorf("session metadata: session=%q cwd=%q", meta["session"], meta["cwd"])
+	}
+}
+
+// WriteFile failing (the target is an existing directory) reports instead of
+// panicking — the second failure branch of handleDumpCmd.
+func TestHandleDumpCmd_TargetIsDirectory(t *testing.T) {
+	m := newRebuildTestModel(t, config.Config{})
+	m.appendTranscript("x\n")
+
+	m = m.handleDumpCmd(t.TempDir())
+	if !strings.Contains(m.transcript.String(), "dump failed") {
+		t.Fatalf("failure notice missing: %q", m.transcript.String())
+	}
+}
+
+// The config-dir resolution failure branch: no override, whitespace root,
+// no home directory → config.Dir errors and /dump says so.
+func TestHandleDumpCmd_DirError(t *testing.T) {
+	t.Setenv("MILK_CONFIG_ROOT", " ")
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	m := newRebuildTestModel(t, config.Config{})
+	m.appendTranscript("x\n")
+
+	m = m.handleDumpCmd("")
+	if !strings.Contains(m.transcript.String(), "dump failed") {
+		t.Fatalf("Dir() failure must surface: %q", m.transcript.String())
+	}
+}
+
+// An empty transcript renders a placeholder instead of the milk welcome
+// screen, and a degenerate width falls back to the default render width.
+func TestTuitesterViewEmptyAndWidthFloor(t *testing.T) {
+	v := newTuitesterView("empty.txt", nil, "", "", ColorizeBalanced, 0)
+	if len(v.lines) != 1 || v.lines[0] != "(empty transcript)" {
+		t.Fatalf("empty input lines = %q", v.lines)
+	}
+	if out := renderTranscriptFile("hello", ColorizeBalanced, 0); out == "" {
+		t.Error("width floor must still render")
 	}
 }
