@@ -18,8 +18,13 @@ the next release's entry.
   that file — or any plain transcript file — through the real pipeline in
   its own scrollable TUI: `↑↓/jk` scroll, `m` cycles the colorize modes,
   `r` replays the as-painted section, `--mode`/`--width`/`--raw` pin the
-  render. Transcript-rendering bugs become reproducible offline: edit the
-  file, run it again, same pipeline (see docs/reference/tuitester.md).
+  render, `--refresh` follows the file while you edit it (`0` = on change,
+  `N > 0` = every `N` seconds): the view starts bottomed, a refresh keeps
+  the scroll position (a bottomed view follows the end), and the tester
+  runs on the alt screen with milk's own scrollbar so the terminal's
+  scrollback never moves. Transcript-rendering bugs become reproducible
+  offline: edit the file, run it again, same pipeline
+  (see docs/reference/tuitester.md).
 - **Role-parity alternates for primary and escalation** (#596): optional
   `primary_alternative` / `escalation_alternative` config fields name agents
   that serve the **same role** while the configured agent is unreachable — a

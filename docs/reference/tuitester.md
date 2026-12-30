@@ -21,6 +21,17 @@ same pipeline, your content.
 `milk tuitester plain.txt` also works on a file that was never a dump: a
 file without the dump header is taken verbatim as the transcript input.
 
+## The screen
+
+The tester runs on the **alt screen** with its own **scrollbar** (milk's
+usual dim `│` track with a `▌` thumb, drawn only while the content
+overflows): it owns the whole terminal, so the real scrollback never moves
+and scrolling can never be confused with the terminal's own — every scroll
+you see is the tool's.
+
+The view starts **bottomed** on the end of the transcript, where rendering
+problems usually show.
+
 ## The dump file
 
 ```
@@ -67,7 +78,31 @@ marker-like text without splitting the sections.
 |---|---|
 | `--mode off\|fenced\|balanced\|full` | pin the colorize mode (default: the dump's own) |
 | `--width N` | pin the render width (default: the terminal's, re-rendered on resize) |
-| `--raw` | start in replay of the as-painted section |
+| `--raw` | start in replay of the dump's as-painted section |
+| `--refresh N` | auto-refresh: `0` reloads when the file changes (fast stat poll), `N > 0` checks every `N` seconds; negative/unset = off |
+
+## Watching a file (`--refresh`)
+
+With `--refresh` the tester follows the file while you edit it in another
+window — no re-running the command:
+
+- `milk tuitester dump.txt --refresh 0` — reload whenever the file changes
+  (polled several times a second; mtime + size gate, so an untouched file
+  never re-renders).
+- `milk tuitester dump.txt --refresh 5` — check every 5 seconds.
+
+Scroll behaviour across a refresh: the view **keeps your scroll position**
+— a scrolled-up view never moves — while a view sitting **at the bottom
+follows the end**, so new content stays visible. Resizes behave the same
+way (they never re-bottom a view you have scrolled). The colorize mode
+follows the dump's own metadata on reload until you pin it (`--mode` or
+the `m` key), and the status bar shows the active mode as `auto:file` or
+`auto:5s`.
+
+A half-written or broken file never blanks the view: the last good render
+stays on screen with a `refresh: …` note in the status bar, and the next
+tick retries once the file parses again. A deleted file keeps the last
+render silently; its replacement is picked up when it appears.
 
 ## What it runs
 
