@@ -262,25 +262,29 @@ func fenceOpensAt(text string, i int) bool {
 		return false
 	}
 	// Not behind a painted fold surface. Containers render their bodies as
-	// paint + text + reset (thinkSurfaceLines), so a body line starting with
-	// "```" — a code block quoted in a tool result or reasoning — sits right
-	// after the paint's 'm' and would pass the tag rule above. Such a line is
-	// body content, not a transcript fence: its painted closer can never
-	// satisfy closingFenceEnd (that line starts with the paint escape), so
-	// the block would stay open and the "incomplete block renders verbatim"
-	// rule flattened every later message (the 2026-12-30 report). Surface
-	// paints always set a background; agent tags and prose never do.
-	if sgrRunSetsBackground(text, j) || lineLeadSetsBackground(text, j) {
+	// paint + text + reset, so a body line starting with "```" — a code
+	// block quoted in a tool result or reasoning — sits right after the
+	// paint's 'm' and would pass the tag rule above. Such a line is body
+	// content, not a transcript fence: its painted closer can never satisfy
+	// closingFenceEnd (that line starts with the paint escape), so the block
+	// would stay open and the "incomplete block renders verbatim" rule
+	// flattened later messages (literal ** — the 2026-12-30 report, and the
+	// dim-only tool-body rows of the follow-up report the same day). The
+	// paint check therefore rejects BOTH signatures container bodies carry:
+	// a background (think/diff surfaces) and dim alone (persisted tool
+	// bodies are faint-only — "\\x1b[2m ```"). Agent tags paint neither
+	// (foreground/reset), so their fences still open.
+	if sgrRunPaintsBody(text, j) || lineLeadPaintsBody(text, j) {
 		return false
 	}
 	return true
 }
 
-// sgrRunSetsBackground reports whether the run of complete SGR sequences
-// ending at end (text[end-1] is an 'm') sets a background. Consecutive runs
-// fold into one state: a surface paint is emitted as several escapes
-// (background plus ink) and all of them count.
-func sgrRunSetsBackground(text string, end int) bool {
+// sgrRunPaintsBody reports whether the run of complete SGR sequences ending
+// at end (text[end-1] is an 'm') carries a container-body paint: a
+// background OR dim (faint). Consecutive runs fold into one state: a
+// surface paint is emitted as several escapes and all of them count.
+func sgrRunPaintsBody(text string, end int) bool {
 	var st sgr.State
 	for end >= 2 && text[end-1] == 'm' {
 		e := strings.LastIndexByte(text[:end-1], 0x1B)
@@ -290,15 +294,16 @@ func sgrRunSetsBackground(text string, end int) bool {
 		st.Apply(text[e+2 : end-1])
 		end = e
 	}
-	return st.BG != ""
+	return st.BG != "" || st.Dim()
 }
 
-// lineLeadSetsBackground reports whether the SGR run(s) opening the line
-// that end sits on paint a background. A painted fold row's paint is always
-// its line's lead, so this catches a body line whose visible text precedes
-// an embedded reset + "```" — the run right before the fence would be the
-// reset, but the row is still container body, not a reply.
-func lineLeadSetsBackground(text string, end int) bool {
+// lineLeadPaintsBody reports whether the SGR run(s) opening the line that
+// end sits on carry a container-body paint (background or dim). A painted
+// fold row's paint is always its line's lead, so this catches a body line
+// whose visible text precedes an embedded reset + "```" — the run right
+// before the fence would be the reset, but the row is still container
+// body, not a reply.
+func lineLeadPaintsBody(text string, end int) bool {
 	start := strings.LastIndexByte(text[:end], '\n') + 1
 	var st sgr.State
 	for start < end && text[start] == 0x1B && start+2 < end && text[start+1] == '[' {
@@ -312,7 +317,7 @@ func lineLeadSetsBackground(text string, end int) bool {
 		st.Apply(text[start+2 : j])
 		start = j + 1
 	}
-	return st.BG != ""
+	return st.BG != "" || st.Dim()
 }
 
 // findOpenFence returns the byte index of the first fenced-block opener in
