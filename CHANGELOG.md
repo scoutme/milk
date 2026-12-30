@@ -22,7 +22,9 @@ the next release's entry.
   `N > 0` = every `N` seconds): the view starts bottomed, a refresh keeps
   the scroll position (a bottomed view follows the end), and the tester
   runs on the alt screen with milk's own scrollbar so the terminal's
-  scrollback never moves. Transcript-rendering bugs become reproducible
+  scrollback never moves, and the mouse wheel scrolls the view three
+  lines per tick (xterm tracking enabled like `runREPL`; selection stays
+  the terminal's shift+drag). Transcript-rendering bugs become reproducible
   offline: edit the file, run it again, same pipeline
   (see docs/reference/tuitester.md).
 - **Role-parity alternates for primary and escalation** (#596): optional

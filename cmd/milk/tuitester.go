@@ -60,8 +60,11 @@ type refreshTickMsg struct{}
 // runTuitesterProgram runs the viewer's event loop — a seam so the
 // command's setup (read, parse, mode resolution, view construction) is
 // testable without entering a real terminal loop, the same shape as
-// runProgram for runREPL.
+// runProgram for runREPL. It enables xterm mouse tracking first (1000+1006
+// at rest, like runREPL's prelude) so the wheel scrolls the view; tests
+// swap this seam and never write the mode sequences.
 var runTuitesterProgram = func(v tuitesterView) error {
+	enableMouseTracking()
 	_, err := tea.NewProgram(v).Run()
 	return err
 }
@@ -224,6 +227,21 @@ func (v tuitesterView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if first && !v.userScrolled {
 			v.offset = v.maxOffset() // start bottomed on the end of the transcript
+		}
+		v.clamp()
+	case tea.MouseMsg:
+		// The wheel scrolls like the main TUI's transcript (scrollWheelLines
+		// per tick, direction matching up/down): wheel-up shows earlier lines.
+		// Clicks and motion are ignored — selection stays the terminal's own
+		// (shift+drag bypasses the1000 reporting).
+		ev := newMouseEvent(msg)
+		switch {
+		case ev.Button == tea.MouseWheelUp:
+			v.userScrolled = true
+			v.offset -= scrollWheelLines
+		case ev.Button == tea.MouseWheelDown:
+			v.userScrolled = true
+			v.offset += scrollWheelLines
 		}
 		v.clamp()
 	case refreshTickMsg:

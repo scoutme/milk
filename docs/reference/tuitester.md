@@ -32,6 +32,10 @@ you see is the tool's.
 The view starts **bottomed** on the end of the transcript, where rendering
 problems usually show.
 
+Selection stays the terminal's own — **shift+drag** bypasses the mouse
+reporting the tester enables for the wheel — and a refresh repaints the
+rows under a standing highlight.
+
 ## The dump file
 
 ```
@@ -68,6 +72,7 @@ marker-like text without splitting the sections.
 | `↑`/`k`, `↓`/`j` | scroll by line |
 | `PgUp`/`PgDn` | scroll by page |
 | `Home`/`g`, `End`/`G` | top / bottom |
+| wheel up/down | scroll by 3 lines (same step and direction as the TUI transcript) |
 | `m` | cycle the colorize mode: off → fenced → balanced → full |
 | `r` | toggle replay of the dump's as-painted section |
 | `q`, `Esc` | quit |

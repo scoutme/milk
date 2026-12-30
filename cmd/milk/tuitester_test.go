@@ -397,6 +397,42 @@ func TestTuitester_ScrollKeys(t *testing.T) {
 
 // Refresh diagnostics are length-capped so a long error cannot shove the
 // status bar around.
+// TestTuitester_WheelScroll: the wheel scrolls like the main TUI's
+// transcript — scrollWheelLines per tick, wheel-up shows earlier lines —
+// a wheel-scrolled view is never re-bottomed by a later resize, and both
+// ends clamp.
+func TestTuitester_WheelScroll(t *testing.T) {
+	v := newTuitesterView("f", nil, strings.Repeat("line\n", 40), "", ColorizeBalanced, 60)
+	v.height = 10 // visibleLines 9, maxOffset 31
+
+	v = ttFeed(v, tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if v.offset != scrollWheelLines {
+		t.Errorf("wheel down: offset=%d want %d", v.offset, scrollWheelLines)
+	}
+	if !v.userScrolled {
+		t.Error("the wheel must mark the view user-scrolled")
+	}
+	for i := 0; i < 20; i++ {
+		v = ttFeed(v, tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	}
+	if v.offset != v.maxOffset() {
+		t.Errorf("clamped offset=%d want %d", v.offset, v.maxOffset())
+	}
+	for i := 0; i < 30; i++ {
+		v = ttFeed(v, tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	}
+	if v.offset != 0 {
+		t.Errorf("top offset=%d want 0", v.offset)
+	}
+	// A wheel-scrolled view keeps its position through a resize.
+	v = ttFeed(v, tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	v = ttFeed(v, tea.WindowSizeMsg{Width: 60, Height: 10})
+	if v.offset != scrollWheelLines {
+		t.Errorf("resize re-bottomed the wheel-scrolled view: offset=%d want %d",
+			v.offset, scrollWheelLines)
+	}
+}
+
 func TestTuitester_FlashNoteCaps(t *testing.T) {
 	var v tuitesterView
 	v.flashNote(strings.Repeat("e", 100))
