@@ -131,6 +131,10 @@ func (s cmdSpec) hintFor(host hostSet) string {
 // TUI completion variants (buildCmdVariants), so neither surface offers
 // arguments the other host would reject.
 var commandRegistry = []cmdSpec{
+	{name: cmdAlternates, hosts: hostTUI, desc: "show or set the role-parity alternates (same-role standbys for an unreachable agent)", hint: "[primary|escalation] [<agent>|off]", help: `  /alternates                    show both alternates and how to set them
+  /alternates primary <agent>    stand in for the primary while it is unreachable
+  /alternates escalation <agent>  stand in for escalation while it is unreachable
+  /alternates primary off        clear an alternate (off = unset, the default)`},
 	{name: cmdEscalate, hosts: hostBoth, desc: "pin all turns to the escalation agent, or force one turn with a message", hint: "[fresh] [<message>]", help: `  /escalate              pin all turns to escalation agent (/primary to unpin)
   /escalate <msg>        force this turn to escalation agent, then resume routing
   /escalate fresh        force a new escalation context (new session + memory instructions re-injected)
@@ -402,7 +406,7 @@ type helpBlock struct {
 }
 
 var helpBlocks = []helpBlock{
-	{header: "── Routing ──────────────────────────────────────────────────────────────", names: []string{cmdEscalate, cmdPrimary}},
+	{header: "── Routing ──────────────────────────────────────────────────────────────", names: []string{cmdEscalate, cmdPrimary, cmdAlternates}},
 	{header: "── Sessions ─────────────────────────────────────────────────────────────", names: []string{cmdSessions, cmdResume, cmdNew, cmdClear, cmdDrop, cmdExport}},
 	{header: "── Agents ───────────────────────────────────────────────────────────────", names: []string{cmdAgent, cmdSkipPerms}},
 	{header: "── Permissions ──────────────────────────────────────────────────────────", names: []string{cmdPermissions}},
