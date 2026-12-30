@@ -37,6 +37,7 @@ const cmdMetrics = "/metrics"
 const cmdUsage = "/usage"
 const cmdMemory = "/memory"
 const cmdExport = "/export"
+const cmdDump = "/dump"
 const cmdHistory = "/history"
 const cmdPanel = "/panel"
 
@@ -437,6 +438,7 @@ var busySafeCommands = map[string]bool{
 	cmdUsage:         true,
 	cmdMetrics:       true,
 	cmdExport:        true,
+	cmdDump:          true,
 	cmdPaste:         true,
 	cmdMCP:           true,
 	cmdBg:            true,

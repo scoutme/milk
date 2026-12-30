@@ -11,6 +11,15 @@ the next release's entry.
 
 ### Added
 
+- **`/dump` + `milk tuitester`: transcripts you can re-render after the
+  fact** — `/dump [path]` writes the transcript as the TUI holds it (a
+  metadata header, the replayable display-form input, and the as-painted
+  ANSI bytes) under `<state-root>/dumps/`; `milk tuitester <file>` renders
+  that file — or any plain transcript file — through the real pipeline in
+  its own scrollable TUI: `↑↓/jk` scroll, `m` cycles the colorize modes,
+  `r` replays the as-painted section, `--mode`/`--width`/`--raw` pin the
+  render. Transcript-rendering bugs become reproducible offline: edit the
+  file, run it again, same pipeline (see docs/reference/tuitester.md).
 - **Role-parity alternates for primary and escalation** (#596): optional
   `primary_alternative` / `escalation_alternative` config fields name agents
   that serve the **same role** while the configured agent is unreachable — a
