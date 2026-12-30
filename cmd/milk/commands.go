@@ -93,6 +93,9 @@ func (m model) handleSlashInput(cmd, rest string) (tea.Model, tea.Cmd) {
 	if cmd == cmdColorize {
 		return m.handleColorizeCmd(strings.TrimSpace(rest)), nil
 	}
+	if cmd == cmdDump {
+		return m.handleDumpCmd(strings.TrimSpace(rest)), nil
+	}
 	if cmd == cmdThink {
 		return m.handleThinkCmd(strings.TrimSpace(rest))
 	}

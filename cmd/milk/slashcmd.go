@@ -230,6 +230,10 @@ var commandRegistry = []cmdSpec{
   /colorize fenced       highlight fenced code blocks only
   /colorize balanced     fenced blocks + inline markdown (default)
   /colorize full         full glamour markdown render (experimental)`},
+	{name: cmdDump, hosts: hostTUI, desc: "save the transcript (input + as-painted render) to a file for milk tuitester", hint: "[<path>]", help: `  /dump                  write a dump under <state-root>/dumps/transcript-<ts>.txt
+  /dump <path>           write the dump to an explicit path
+  The file carries metadata, the replayable transcript input and the bytes
+  the TUI painted — inspect or re-render it with: milk tuitester <path>`},
 	{name: cmdInterrupt, hosts: hostBoth, desc: "interrupt the running turn — the Ctrl+C equivalent, usable from remote surfaces", help: `  /interrupt            cancel the running agent turn (same as Ctrl+C; works from Telegram too)`},
 	{name: cmdThink, hosts: hostBoth, desc: "inspect or fold model reasoning (ACP: toggle thought relay)", hint: "[on|off]", hintTUI: "[expand|collapse|view]", help: `  /think                 show thinking-block count and fold state
   /think expand          expand every thinking block
@@ -404,7 +408,7 @@ var helpBlocks = []helpBlock{
 	{header: "── Permissions ──────────────────────────────────────────────────────────", names: []string{cmdPermissions}},
 	{header: "── Memory ───────────────────────────────────────────────────────────────", names: []string{cmdLearn, cmdMemory, cmdForget, cmdPanel, cmdRoot, cmdTasks, cmdTask}},
 	{header: "── Background agents ───────────────────────────────────────────────────", names: []string{cmdBg, cmdQueue}},
-	{header: "── Display ──────────────────────────────────────────────────────────────", names: []string{cmdColorize, cmdTheme, cmdThink, cmdTools, cmdTips, cmdHistory, cmdNotifications, cmdKeys}},
+	{header: "── Display ──────────────────────────────────────────────────────────────", names: []string{cmdColorize, cmdTheme, cmdThink, cmdTools, cmdTips, cmdHistory, cmdNotifications, cmdKeys, cmdDump}},
 	{header: "── Observability ────────────────────────────────────────────────────────", names: []string{cmdUsage, cmdMetrics, cmdOtel}},
 	{header: "── MCP Servers ───────────────────────────────────────────────────────────", names: []string{cmdMCP, cmdPlugins}},
 	{header: "── Workflow ───────────────────────────────────────────────────────────────", names: []string{cmdWorkflow}},

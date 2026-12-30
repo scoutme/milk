@@ -150,6 +150,7 @@ func init() {
 	rootCmd.AddCommand(serverCmd)
 	rootCmd.AddCommand(serveCmd)
 	rootCmd.AddCommand(eval.Command())
+	rootCmd.AddCommand(newTuitesterCmd())
 	rootCmd.AddCommand(newPluginsCmd())
 	rootCmd.AddCommand(versionCmd)
 }

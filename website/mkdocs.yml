@@ -54,6 +54,7 @@ nav:
   - Reference:
       - reference/index.md
       - Evaluation (milk eval): reference/eval.md
+      - Transcript tester (milk tuitester): reference/tuitester.md
       - ACP integration: reference/acp-integration.md
       - Specification & CLI reference: reference/spec.md
       - Stability policy: reference/stability.md
