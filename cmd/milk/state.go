@@ -64,11 +64,11 @@ var stateExportCmd = &cobra.Command{
 }
 
 var (
-	stateImportDryRun     bool
-	stateImportForce      bool
-	stateImportConfig     bool
-	stateImportRemap      []string
-	stateImportJSON       bool
+	stateImportDryRun bool
+	stateImportForce  bool
+	stateImportConfig bool
+	stateImportRemap  []string
+	stateImportJSON   bool
 )
 
 var stateImportCmd = &cobra.Command{
