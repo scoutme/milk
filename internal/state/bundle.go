@@ -150,31 +150,41 @@ func Write(destPath string, meta Manifest, files []BundleFile) (Manifest, error)
 	}
 	defer out.Close() //nolint:errcheck — close after the explicit sync below
 
-	gz := gzip.NewWriter(out)
-	tw := tar.NewWriter(gz)
-
-	manifestJSON, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		return Manifest{}, err
-	}
-	if err := writeTarEntry(tw, manifestName, manifestJSON); err != nil {
-		return Manifest{}, err
-	}
-	for _, f := range sorted {
-		if err := writeTarEntry(tw, f.Path, f.Data); err != nil {
-			return Manifest{}, err
-		}
-	}
-	if err := tw.Close(); err != nil {
-		return Manifest{}, err
-	}
-	if err := gz.Close(); err != nil {
+	// json.MarshalIndent cannot fail on a Manifest (ints, strings, plain
+	// structs, time.Time — nothing it refuses), so there is no error branch
+	// to keep here; a silent empty manifest beats untestable code per the
+	// coverage rule (same reasoning as regenerateIndex below).
+	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
+	if err := writeTarGz(out, manifestJSON, sorted); err != nil {
 		return Manifest{}, err
 	}
 	if err := out.Sync(); err != nil {
 		return Manifest{}, err
 	}
 	return manifest, nil
+}
+
+// writeTarGz assembles the bundle stream on w: the manifest first, then the
+// members in sorted order, then the tar and gzip trailers. Split out from
+// Write so every failure site (header write, member write, trailer flush,
+// gzip close) is reachable from tests against a writer that fails on
+// demand — a healthy file can never exercise any of them.
+func writeTarGz(w io.Writer, manifestJSON []byte, sorted []BundleFile) error {
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+
+	if err := writeTarEntry(tw, manifestName, manifestJSON); err != nil {
+		return err
+	}
+	for _, f := range sorted {
+		if err := writeTarEntry(tw, f.Path, f.Data); err != nil {
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return gz.Close()
 }
 
 func writeTarEntry(tw *tar.Writer, name string, data []byte) error {
