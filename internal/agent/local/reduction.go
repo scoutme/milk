@@ -223,15 +223,54 @@ const (
 	bytesPerTokenMax     = 8.0
 )
 
+// tokenDensity accumulates calibration samples (request bytes vs the
+// provider-reported tokens they cost). A pointer field on Agent (never
+// copied by value — the toolUseTracker pattern): the runner rebuilds the
+// turn's agent from the base per turn (`copy := *a` chains), and with the
+// totals on plain value fields every turn restarted uncalibrated (#608) —
+// the estimate then ran ~2x optimistic on code/JSON payloads and requests
+// sailed past the compaction trigger into the provider's window rejection.
+type tokenDensity struct {
+	mu     sync.Mutex
+	bytes  int64
+	tokens int64
+}
+
+// note records one calibration sample. Nil-safe: agents built without a
+// density (tests, struct literals) simply don't calibrate.
+func (d *tokenDensity) note(textBytes int, textTokens int64) {
+	if d == nil || textBytes <= 0 || textTokens <= 0 {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.bytes += int64(textBytes)
+	d.tokens += textTokens
+}
+
+// ratio returns the running sample average in bytes per token, or 0 when
+// no sample has been recorded yet (or there is no density).
+func (d *tokenDensity) ratio() float64 {
+	if d == nil {
+		return 0
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.tokens <= 0 {
+		return 0
+	}
+	return float64(d.bytes) / float64(d.tokens)
+}
+
 // bytesPerToken returns the calibrated bytes-per-token ratio for this
 // agent's requests: the running sample average once any response has taught
 // us what its bytes cost in provider-reported tokens, else the 4-bytes-per-
 // token prose default. Clamped to [bytesPerTokenMin, bytesPerTokenMax].
 func (a *Agent) bytesPerToken() float64 {
-	if a.estTokenTokens <= 0 {
+	r := a.estDensity.ratio()
+	if r <= 0 {
 		return bytesPerTokenDefault
 	}
-	r := float64(a.estTokenBytes) / float64(a.estTokenTokens)
 	return min(max(r, bytesPerTokenMin), bytesPerTokenMax)
 }
 
@@ -239,13 +278,10 @@ func (a *Agent) bytesPerToken() float64 {
 // body's non-image bytes (what went on the wire minus base64 image data);
 // textTokens the provider-reported prompt tokens minus any it attributed to
 // images. Images are excluded on both sides — their token cost is modeled by
-// the imageEstimateBytes convention, not by text density.
+// the imageEstimateBytes convention, not by text density. Sampled on every
+// successful response and every context-overflow rejection.
 func (a *Agent) noteTokenDensity(textBytes int, textTokens int64) {
-	if textBytes <= 0 || textTokens <= 0 {
-		return
-	}
-	a.estTokenBytes += int64(textBytes)
-	a.estTokenTokens += textTokens
+	a.estDensity.note(textBytes, textTokens)
 }
 
 // estimatePromptTokens estimates the token size of the next request from its

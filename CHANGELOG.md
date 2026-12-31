@@ -92,6 +92,20 @@ the next release's entry.
 
 ### Fixed
 
+- **context compaction now fires where it matters (#608)** — the
+  bytes-per-token calibration lived on plain value fields, so the runner's
+  per-turn agent copies restarted every turn at the 4-bytes-per-token prose
+  default: on code/JSON payloads (~2 bytes/token) the estimate read half
+  the true size, the compaction trigger never fired before the provider
+  rejected the request, and the overflow recovery's fit check — the same
+  biased estimate against the trigger — gave up on pass 0 with **no log
+  line**, so every new turn died on the identical oversize 400 (observed
+  live: four turns at 291K tokens into a 262K window). The density is now
+  a shared pointer (the toolUseTracker pattern), calibrated from
+  context-overflow rejections too; the recovery's fit check is anchored to
+  the rejection's own numbers (`n_prompt_tokens`/`n_ctx`); and a declined
+  summarize recovery degrades to a bounded drop-oldest instead of failing
+  silently.
 - **transcript: a dim-painted fence line no longer flattens the turn** —
   persisted tool-body rows paint faint (`\x1b[2m` + fence, no background),
   and the fold-paint fix's background-only check let that shape open a

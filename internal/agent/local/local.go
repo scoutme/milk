@@ -734,14 +734,17 @@ type Agent struct {
 	// response's usage block, or from the rejection body of a
 	// context-overflow error (see context_overflow.go).
 	lastPromptTokens int64
-	// estTokenBytes / estTokenTokens are the running calibration totals for
-	// the bytes-per-token ratio estimatePromptTokens applies (see
-	// reduction.go): every successful response teaches the agent what its
-	// request bytes actually cost in provider-reported tokens, which the
-	// hard-coded 4-bytes-per-token assumption gets wrong on tool-heavy or
-	// binary transcripts. Sampled in streamCompletionOnce.
-	estTokenBytes  int64
-	estTokenTokens int64
+	// estDensity holds the running calibration totals for the
+	// bytes-per-token ratio estimatePromptTokens applies (see
+	// reduction.go): every successful response — and every context-overflow
+	// rejection — teaches the agent what its request bytes actually cost in
+	// provider-reported tokens, which the hard-coded 4-bytes-per-token
+	// assumption gets wrong on tool-heavy or binary transcripts. A pointer
+	// (the toolUseTracker pattern), so what one turn learns survives the
+	// runner's per-turn agent copies: with plain value fields every turn
+	// restarted uncalibrated and the estimate ran ~2x optimistic on
+	// code/JSON payloads (#608).
+	estDensity *tokenDensity
 	// reductionPolicy and pressureDenominator drive the layered context
 	// reduction ladder (issue #236): which static layers — instructions,
 	// then tool schemas — shrink at what context pressure before the
@@ -1309,10 +1312,11 @@ func (a *Agent) WithOnSigV4Refresh(fn func(err error)) {
 
 func New(baseURL, model string) *Agent {
 	return &Agent{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		model:   model,
-		client:  &http.Client{},
-		warm:    &cacheWarmState{},
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		model:      model,
+		client:     &http.Client{},
+		warm:       &cacheWarmState{},
+		estDensity: &tokenDensity{},
 	}
 }
 
@@ -2676,7 +2680,7 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 			// recomputes from the compacted history on the retry.
 			var overflow *contextOverflowError
 			if errors.As(err, &overflow) && overflowRecoveries < maxOverflowRecoveries {
-				if compacted, idx, ok := a.compactForOverflow(ctx, sess, msgs, userMsgIdx, tools); ok {
+				if compacted, idx, ok := a.compactForOverflow(ctx, sess, msgs, userMsgIdx, tools, overflow); ok {
 					overflowRecoveries++
 					msgs, userMsgIdx = compacted, idx
 					payloadTrimCountThisTurn = 0
@@ -2690,6 +2694,31 @@ func (a *Agent) runToolLoop(ctx context.Context, msgs []Message, tools []map[str
 					)
 					continue
 				}
+				// The summarize-based recovery declined (no span it would
+				// touch, or the summarization call failed). Degrade instead
+				// of dying on the same oversize payload (#608): drop the
+				// oldest history until the rejection's own numbers say the
+				// request fits, and re-send.
+				if dropped, idx, ok := a.dropOldestToFit(msgs, userMsgIdx, tools, overflow); ok {
+					overflowRecoveries++
+					msgs, userMsgIdx = dropped, idx
+					payloadTrimCountThisTurn = 0
+					a.lastPromptTokens = 0
+					a.logWarnCtx(ctx, "context overflow: no summarizable span, dropped oldest history and re-sending",
+						"model", a.model, "agent", a.logRole(),
+						"prompt_tokens", overflow.promptTokens, "ctx_tokens", overflow.ctxTokens)
+					obs.Inc(ctx, inferenceScope, "milk.inference.context_overflow_recovered",
+						attribute.String("model", a.model),
+						attribute.String("agent", agentRoleForMetrics(a.escalationName)),
+					)
+					continue
+				}
+				// Nothing left to summarize or drop: fail loudly — the
+				// decline used to be silent, the turn just died with the raw
+				// 400 and no trace of why no recovery ran.
+				a.logWarnCtx(ctx, "context overflow: nothing left to summarize or drop, failing the turn",
+					"model", a.model, "agent", a.logRole(),
+					"prompt_tokens", overflow.promptTokens, "ctx_tokens", overflow.ctxTokens)
 			}
 			return msgs, err
 		}
@@ -4897,19 +4926,20 @@ func (a *Agent) compactForPayloadSize(ctx context.Context, sess *session.Session
 
 // compactForOverflow is the context-overflow recovery's history shrink (see
 // context_overflow.go): up to maxOverflowCompactionPasses
-// compactForPayloadSize passes, until the calibrated estimate drops below
-// compactTriggerTokens — the window minus its output reserve, the same
-// denominator the reduction ladder and the compaction trigger use — or no
+// compactForPayloadSize passes, until the provider-anchored fit check
+// (overflowFitTarget — the rejection's own window, scaled) passes or no
 // further span can be summarized. Each pass collapses a different span:
 // compactForPayloadSize's precedence takes prior turns first, then the older
 // half of the current turn's tool tail, so consecutive passes walk from the
-// oldest history toward the bloat. With no trigger configured (window
-// unknown) it simply takes the passes it can. Reports whether the history
-// actually shrank — the caller re-sends only then.
-func (a *Agent) compactForOverflow(ctx context.Context, sess *session.Session, msgs []Message, userMsgIdx int, tools []map[string]any) ([]Message, int, bool) {
+// oldest history toward the bloat. With no rejection numbers and no trigger
+// configured it simply takes the passes it can. Reports whether the history
+// actually shrank — the caller re-sends only then, and falls back to
+// dropOldestToFit otherwise (#608).
+func (a *Agent) compactForOverflow(ctx context.Context, sess *session.Session, msgs []Message, userMsgIdx int, tools []map[string]any, overflow *contextOverflowError) ([]Message, int, bool) {
+	target, scale := overflowFitTarget(overflow, a.estimatePromptTokens(msgs, tools), a.compactTriggerTokens)
 	shrunk := false
 	for pass := 0; pass < maxOverflowCompactionPasses; pass++ {
-		if a.compactTriggerTokens > 0 && a.estimatePromptTokens(msgs, tools) < int64(a.compactTriggerTokens) {
+		if target > 0 && int64(float64(a.estimatePromptTokens(msgs, tools))*scale) < target {
 			break
 		}
 		compacted, idx, ok := a.compactForPayloadSize(ctx, sess, msgs, userMsgIdx)
@@ -4919,6 +4949,34 @@ func (a *Agent) compactForOverflow(ctx context.Context, sess *session.Session, m
 		msgs, userMsgIdx, shrunk = compacted, idx, true
 	}
 	return msgs, userMsgIdx, shrunk
+}
+
+// dropOldestToFit is the overflow recovery's degrade path (#608): when the
+// summarize-based compaction declines, keep dropping the oldest droppable
+// units (dropOldestDroppableUnit's precedence — whole prior turns first,
+// then one assistant+tool round of the current turn at a time) until the
+// provider-anchored estimate fits the rejection's window. A turn degrades
+// to less history instead of dying on the same oversize payload. Reports
+// whether anything was dropped; userMsgIdx tracks the protected user
+// message across the drops.
+func (a *Agent) dropOldestToFit(msgs []Message, userMsgIdx int, tools []map[string]any, overflow *contextOverflowError) ([]Message, int, bool) {
+	target, scale := overflowFitTarget(overflow, a.estimatePromptTokens(msgs, tools), a.compactTriggerTokens)
+	dropped := false
+	for range maxOverflowDropUnits {
+		if target > 0 && int64(float64(a.estimatePromptTokens(msgs, tools))*scale) < target {
+			break
+		}
+		start, end, ok := oldestDroppableSpan(msgs, userMsgIdx)
+		if !ok {
+			break
+		}
+		msgs, _ = dropOldestDroppableUnit(msgs, userMsgIdx)
+		if end <= userMsgIdx {
+			userMsgIdx -= end - start
+		}
+		dropped = true
+	}
+	return msgs, userMsgIdx, dropped
 }
 
 // imageRetryAttempts caps how many times streamCompletion retries a request
@@ -5384,8 +5442,11 @@ func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools 
 			// from it even though the request failed, so the compaction
 			// trigger and the reduction ladder see reality on the next
 			// attempt (lastPromptTokens is otherwise only updated on a 200,
-			// which left an overflowed turn blind to its own size).
+			// which left an overflowed turn blind to its own size). It also
+			// calibrates the estimator against exactly the bytes we just
+			// sent — the fastest correction the ratio ever gets (#608).
 			a.lastPromptTokens = overflow.promptTokens
+			a.noteTokenDensity(len(body)-imageDataBytes(req.Messages), overflow.promptTokens)
 			return "", "", nil, false, "", 0, overflow
 		}
 		return "", "", nil, false, "", 0, fmt.Errorf("inference server error %d: %s", httpResp.StatusCode, b)
