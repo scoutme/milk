@@ -22,6 +22,13 @@ type storeFile struct {
 	Edges    []Edge    `json:"edges"`
 }
 
+// StoreFile is the exported name for the on-disk store-file envelope — the
+// shape persisted to ~/.milk/memory/*.json. It is an alias, not a new type, so
+// every existing reference keeps working unchanged. Exported so the state
+// bundle's import path (internal/state) decodes and writes the exact same
+// structure the live store uses, with zero translation (ADR-0117).
+type StoreFile = storeFile
+
 // Store is the in-process memory store. It holds global and session-scoped
 // Percepts in memory and persists to ~/.milk/memory/<scope>.json.
 type Store struct {
@@ -98,18 +105,39 @@ func NewStoreParams(baseDir, sessionID string, p Params) (*Store, error) {
 }
 
 func (s *Store) loadFile(path string, dst *storeFile) error {
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
+	loaded, err := LoadStoreFile(path)
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, dst)
+	*dst = loaded
+	return nil
 }
 
 func (s *Store) saveFile(path string, src storeFile) error {
-	data, err := json.MarshalIndent(src, "", "  ")
+	return SaveStoreFile(path, src)
+}
+
+// LoadStoreFile decodes the store-file JSON at path. A missing file yields the
+// zero StoreFile and no error, matching Store.loadFile's behavior — callers
+// treat "no file" as "empty store". Exported for the state bundle import path
+// (ADR-0117) so a bundle is decoded by the same code the live store uses.
+func LoadStoreFile(path string) (StoreFile, error) {
+	var sf StoreFile
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return sf, nil
+	}
+	if err != nil {
+		return sf, err
+	}
+	return sf, json.Unmarshal(data, &sf)
+}
+
+// SaveStoreFile atomically encodes and writes a store file to path (0600,
+// tmp+rename), matching Store.saveFile's on-disk format byte-for-byte.
+// Exported for the state bundle import path (ADR-0117).
+func SaveStoreFile(path string, sf StoreFile) error {
+	data, err := json.MarshalIndent(sf, "", "  ")
 	if err != nil {
 		return err
 	}

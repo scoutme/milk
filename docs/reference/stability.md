@@ -23,6 +23,12 @@ commands — but never remove, rename, or retype existing ones:
   ignore fields they do not recognize.
 - **Session store** — fields in `~/.milk/sessions/*.json` are additive-only,
   with the same forward-compatible save behavior as the config file.
+- **State bundles** — the `manifest.json` of a `milk state export` bundle and
+  its member layout (state-root-relative paths) are additive-only: new manifest
+  fields and new member kinds may appear, existing ones keep their meaning. The
+  bundle version (`milk_state_bundle`) is rejected on import when unknown
+  ([ADR-0117](../adr/0117-state-bundles.md)). Members are decoded with the
+  session-store and config schemas above, which carry the same guarantee.
 - **CLI surface** — existing flags keep their meaning; new flags are
   additive. Exit codes keep their documented meaning.
 
