@@ -9,6 +9,19 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`start_workflow` no longer emits an invalid empty `enum`** — with no
+  workflows registered the tool schema sent `"enum": []`, which is illegal
+  JSON Schema (draft 6+: "enum must be a non-empty array"); strict
+  OpenAI-compatible servers (llama.cpp's) reject the **entire request** with
+  HTTP 500, making every turn fail on those backends. The `enum` key is now
+  omitted when the registry is empty (the description already says so), a
+  final sanitize pass drops empty `enum` arrays from every outgoing tool
+  schema so no future tool can repeat the failure class, and workflow-registry
+  load errors are logged where the schema is built — the dispatch-path log
+  only fired on tool calls, which a rejected request never reaches.
+
 ## [1.2.0] "Bloody Fruity" — 2026-12-31
 
 Everything merged since `v1.1.5` (2026-12-20).
