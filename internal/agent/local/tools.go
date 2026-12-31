@@ -136,21 +136,90 @@ func filterTools(tools []map[string]any, limits *config.AgentLimits) []map[strin
 	return result
 }
 
+// loadWorkflowRegistry is a test seam over workflow.LoadRegistry (the
+// execCommand-seam pattern from mcpauth): tests swap it to simulate an
+// empty or failing registry without touching the real one.
+var loadWorkflowRegistry = workflow.LoadRegistry
+
 // workflowRegistryNames returns every currently registered /workflow name
 // (built-in plus any ~/.milk/workflows/*.yaml overrides), for start_workflow's
 // "name" enum. Computed fresh on every schemas() call rather than hardcoded —
 // workflows are user-configurable, so a static list would drift the moment
 // someone adds or renames one.
+//
+// Load errors are logged, not swallowed: a registry that fails to load its
+// built-ins must be visible in milk.log where the schema is built — the
+// dispatch-path log only fires when a tool call arrives, and a strict
+// inference server rejects the whole request before that ever happens.
 func workflowRegistryNames() []string {
-	reg, _ := workflow.LoadRegistry()
+	reg, errs := loadWorkflowRegistry()
+	for _, e := range errs {
+		obs.Warn("start_workflow: registry load error", "err", e.Error())
+	}
 	return reg.Names()
 }
 
+// workflowNameProperty builds start_workflow's "name" parameter. An empty
+// enum is invalid JSON Schema (draft 6+: "enum must be a non-empty array")
+// and strict OpenAI-compatible servers reject the ENTIRE request with an
+// HTTP 500 — so the enum key is omitted when no workflow is registered (the
+// description already says so); an absent enum is valid and degrades
+// gracefully.
+func workflowNameProperty(names []string) map[string]any {
+	prop := map[string]any{
+		"type":        "string",
+		"description": "Registered workflow name.",
+	}
+	if len(names) > 0 {
+		prop["enum"] = names
+	}
+	return prop
+}
+
+// sanitizeEmptyEnums recursively drops empty "enum" arrays from tool
+// schemas. An empty enum is invalid JSON Schema and a strict server rejects
+// the whole request with HTTP 500 — start_workflow omits its enum at the
+// source when empty, and this pass makes sure no future tool (or an
+// MCP/agent-tool schema passthrough) can repeat the failure class.
+func sanitizeEmptyEnums(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, val := range t {
+			if k == "enum" {
+				switch arr := val.(type) {
+				case []any:
+					if len(arr) == 0 {
+						delete(t, k)
+						continue
+					}
+				case []string:
+					if len(arr) == 0 {
+						delete(t, k)
+						continue
+					}
+				}
+			}
+			t[k] = sanitizeEmptyEnums(val)
+		}
+	case []any:
+		for i, val := range t {
+			t[i] = sanitizeEmptyEnums(val)
+		}
+	case []map[string]any:
+		for i, val := range t {
+			// sanitizeEmptyEnums returns a map unchanged in type, so the
+			// assertion always holds for elements of a []map[string]any.
+			t[i] = sanitizeEmptyEnums(val).(map[string]any)
+		}
+	}
+	return v
+}
+
 // workflowToolDescription builds start_workflow's description with the
-// current registry names inlined, for the same reason workflowRegistryNames
-// computes the enum fresh rather than hardcoding it.
-func workflowToolDescription() string {
-	names := workflowRegistryNames()
+// current registry names inlined. It takes the precomputed names so
+// schemas() loads the registry once per assembly and the enum and the
+// description can never disagree.
+func workflowToolDescription(names []string) string {
 	base := "Start one of milk's native /workflow pipelines — a multi-stage pipeline with structured roles and a typed completion contract, run by internal/workflow/interp, distinct from spawn_background_agent's single self-contained tool loop."
 	if len(names) == 0 {
 		return base + " No workflows are currently registered."
@@ -236,6 +305,7 @@ var schemaNameMaps = map[string]bool{
 // schemas returns the OpenAI function schemas for all built-in tools,
 // filtered by limits when non-nil.
 func schemas(mem *memory.Store, otelDir string, sess *session.Session, toolAgents []config.AgentToolEntry, ts TaskStore, limits *config.AgentLimits) []map[string]any {
+	wfNames := workflowRegistryNames()
 	base := []map[string]any{
 		{
 			"type": "function",
@@ -551,15 +621,11 @@ func schemas(mem *memory.Store, otelDir string, sess *session.Session, toolAgent
 			"type": "function",
 			"function": map[string]any{
 				"name":        "start_workflow",
-				"description": workflowToolDescription(),
+				"description": workflowToolDescription(wfNames),
 				"parameters": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"name": map[string]any{
-							"type":        "string",
-							"enum":        workflowRegistryNames(),
-							"description": "Registered workflow name.",
-						},
+						"name": workflowNameProperty(wfNames),
 						"task": map[string]any{"type": "string", "description": "The task/goal to run through the workflow."},
 						"roles": map[string]any{
 							"type":                 "object",
@@ -613,7 +679,7 @@ func schemas(mem *memory.Store, otelDir string, sess *session.Session, toolAgent
 		base = append(base, taskSchemas()...)
 	}
 	base = append(base, AgentToolSchemas(toolAgents)...)
-	return base
+	return sanitizeEmptyEnums(base).([]map[string]any)
 }
 
 func taskSchemas() []map[string]any {
