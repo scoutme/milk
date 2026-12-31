@@ -9,6 +9,10 @@ the next release's entry.
 
 ## [Unreleased]
 
+## [1.2.0] "Bloody Fruity" — 2026-12-31
+
+Everything merged since `v1.1.5` (2026-12-20).
+
 ### Added
 
 - **`milk state export|import` — portable state bundles** (#599, ADR-0117):
