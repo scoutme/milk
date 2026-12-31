@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -109,5 +111,97 @@ func TestFormatImportSummary(t *testing.T) {
 	}
 	if !strings.HasPrefix(buf.String(), "Would import") {
 		t.Errorf("dry-run verb missing: %q", buf.String())
+	}
+
+	buf.Reset()
+	if err := formatImportSummary(&buf, res, true); err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil {
+		t.Fatalf("json output invalid: %v", err)
+	}
+}
+
+// resetStateFlags returns the state commands' package-level flag vars to
+// their zero values: cobra binds flags to those vars and pflag does not
+// reset unmentioned flags between Execute calls, so each RunE test starts
+// from a clean slate.
+func resetStateFlags() {
+	stateExportOut, stateExportIncludeConfig, stateExportJSON = "", false, false
+	stateImportDryRun, stateImportForce, stateImportConfig, stateImportJSON = false, false, false, false
+	stateImportRemap = nil
+}
+
+// TestStateCmdsRunE drives the cobra RunE bodies end to end (the blocks
+// codecov flagged on PR #612): a real export into a bundle, an import of
+// it, and every refusal path. MILK_CONFIG_ROOT keeps the run off the real
+// home.
+func TestStateCmdsRunE(t *testing.T) {
+	resetStateFlags()
+	defer resetStateFlags()
+
+	// A minimal but real state root to export from.
+	src := t.TempDir()
+	for rel, content := range map[string]string{
+		"config.json":        `{"agent":"a"}`,
+		"memory/global.json": `{"percepts":[]}`,
+		"sessions/s1.json":   `{"id":"s1","name":"one","cwd":"/w","history":[]}`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(src, filepath.FromSlash(rel))), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(src, filepath.FromSlash(rel)), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MILK_CONFIG_ROOT", src)
+
+	// Export happy path: positional destination. (cobra redirects
+	// Command.Execute() to the root, so the args carry the full subcommand
+	// path on rootCmd — the real CLI surface, hooks included.)
+	dest := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	rootCmd.SetArgs([]string{"state", "export", dest})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if _, err := os.Stat(dest); err != nil {
+		t.Errorf("bundle not written: %v", err)
+	}
+
+	// No destination at all: refused before anything runs.
+	resetStateFlags()
+	rootCmd.SetArgs([]string{"state", "export"})
+	if err := rootCmd.Execute(); err == nil {
+		t.Error("export with no destination must fail")
+	}
+
+	// Destination in a missing directory: the Export error surfaces.
+	resetStateFlags()
+	rootCmd.SetArgs([]string{"state", "export", filepath.Join(t.TempDir(), "no-such-dir", "x.tar.gz")})
+	if err := rootCmd.Execute(); err == nil {
+		t.Error("export into a missing directory must fail")
+	}
+
+	// Import happy path into a fresh root.
+	t.Setenv("MILK_CONFIG_ROOT", t.TempDir())
+	resetStateFlags()
+	rootCmd.SetArgs([]string{"state", "import", dest})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	// Malformed --remap-cwd: refused before the bundle is read.
+	resetStateFlags()
+	rootCmd.SetArgs([]string{"state", "import", dest, "--remap-cwd", "bad"})
+	if err := rootCmd.Execute(); err == nil {
+		t.Error("bad --remap-cwd must fail")
+	}
+
+	// Missing bundle: the Import error surfaces.
+	resetStateFlags()
+	rootCmd.SetArgs([]string{"state", "import", filepath.Join(t.TempDir(), "nope.tar.gz")})
+	if err := rootCmd.Execute(); err == nil {
+		t.Error("missing bundle must fail")
 	}
 }
