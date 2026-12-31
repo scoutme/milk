@@ -81,6 +81,12 @@ var (
 // as "agent not available" for a perfectly healthy endpoint. boundedPings
 // still enforces the overall ceiling; this deadline only has to outlive it.
 func pingLocalAgent(ctx context.Context, a *local.Agent) error {
+	if ctx == nil {
+		// A model built without a ctx (test literals) used to pass nil
+		// straight into Ping, where the request silently fell back to
+		// context.Background — keep that parity, bounded as ever.
+		ctx = context.Background()
+	}
 	pingCtx, cancel := context.WithTimeout(ctx, availPingTimeout+availPingGrace)
 	defer cancel()
 	return a.Ping(pingCtx)

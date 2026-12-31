@@ -1106,7 +1106,10 @@ func (m model) rebuildRunners() (model, tea.Cmd) {
 		newAgent := wireLocal(local.NewFromConfig(freshAC))
 		m.agents.local = newAgent
 		m.agents.subprocessPrimary = nil
-		m.agents.localAvail = newAgent.Ping(m.ctx) == nil
+		// Bounded probe (issue #606): the rebuild must not inherit the OS
+		// dial window — a blackholed host costs one availability wait, the
+		// same ceiling the startup and per-turn probes already use.
+		m.agents.localAvail = pingLocalAgent(m.ctx, newAgent) == nil
 		m.agents.primary = newLocalRunner(newAgent, primaryName)
 	}
 	if m.agents.primary != nil && !m.agents.localAvail {
@@ -1164,7 +1167,7 @@ func (m model) rebuildRunners() (model, tea.Cmd) {
 		newEsc := wireLocal(local.NewFromConfig(freshEsc).AsEscalationTarget(freshEsc.Name))
 		m.agents.escalationLocal = newEsc
 		m.agents.subprocessAgent = nil
-		m.agents.escalationAvail = newEsc.Ping(m.ctx) == nil
+		m.agents.escalationAvail = pingLocalAgent(m.ctx, newEsc) == nil // bounded, as above (#606)
 		m.agents.escalation = newLocalRunner(newEsc, escName)
 	}
 
