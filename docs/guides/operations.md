@@ -63,6 +63,20 @@ All knobs are prepopulated in the generated config's `memory` block (`session_ha
 
 The knobs that control injection limits, re-injection cadence, and per-agent overrides live in [docs/guides/providers.md — Memory configuration](providers.md#memory-configuration) and [Context budget configuration](providers.md#context-budget-configuration), since they're usually set per-agent alongside the rest of that agent's config.
 
+### Moving state between machines
+
+`milk state export` / `milk state import` pack and merge the memory and session stores as one portable bundle ([ADR-0117](../adr/0117-state-bundles.md)):
+
+```
+milk state export backup.tar.gz             # memory + sessions (config excluded)
+milk state export backup.tar.gz --include-config   # also carry config.json (API keys!)
+milk state import backup.tar.gz --dry-run   # preview the merge plan
+milk state import backup.tar.gz             # merge into this machine
+milk state import backup.tar.gz --remap-cwd /home/a=/home/b   # fix cross-machine session paths
+```
+
+The bundle is a gzip tar mirroring the state-root layout under a versioned `manifest.json` (SHA-256 per member, verified on import). Import **merges, never clobbers**: sessions are copied by UUID (existing ids are skipped unless `--force`), percepts merge by ID (with `--force`, an incoming copy wins only when strictly newer), the global archive is appended deduplicated, and `sessions/index.json` is regenerated from the sessions' `cwd` fields rather than copied. `config.json` is excluded by default in both directions because it can hold API keys. Session-ID remapping and live sync are out of scope — tier 2 of #599 will reuse this format as its wire shape. Both commands accept `--json` for machine-readable output.
+
 ---
 
 ## Observability

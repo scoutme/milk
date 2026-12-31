@@ -11,6 +11,17 @@ the next release's entry.
 
 ### Added
 
+- **`milk state export|import` — portable state bundles** (#599, ADR-0117):
+  one gzip tar mirroring the state-root layout (`memory/`, `sessions/` incl.
+  `.history` and workflow sidecars) under a versioned `manifest.json` with
+  SHA-256 per member. Export is read-only and excludes `config.json` unless
+  `--include-config`; import **merges, never clobbers** — sessions copied by
+  UUID (skip existing unless `--force`), percepts merged by ID (force takes
+  only strictly-newer incoming), archive appended deduplicated, `index.json`
+  regenerated from cwd fields, `--remap-cwd old=new` fixes cross-machine
+  paths, `--dry-run`/`--json` on both. Config import is opt-in
+  (`--import-config`) since the config can hold API keys.
+
 - **Find bar — `ctrl+f` searches the transcript, panels and attached views**
   (#595): `ctrl+f` opens `/query 3/47` in the hint slot and steps to the
   next match, `ctrl+shift+g` back-searches (the browser find-previous
