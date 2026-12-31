@@ -92,6 +92,16 @@ the next release's entry.
 
 ### Fixed
 
+- **runner rebuilds no longer freeze the TUI on a dead agent host (#606)** —
+  the availability pings fired by `rebuildRunners` (config hot-reload,
+  `/resume`, `/alternates`) and by the AWS credential-refresh rebuild ran on
+  the model's raw context, so against a blackholed host — a firewalled or
+  sleeping box that accepts the dial but never answers — the rebuild hung for
+  the OS retry window (minutes; observed live >60s). All three sites now go
+  through `pingLocalAgent`, the bounded probe #388 introduced for startup and
+  per-turn checks: a rebuild costs one availability window
+  (`availPingTimeout+availPingGrace`), never the dependency's own dial
+  timeout.
 - **context compaction now fires where it matters (#608)** — the
   bytes-per-token calibration lived on plain value fields, so the runner's
   per-turn agent copies restarted every turn at the 4-bytes-per-token prose

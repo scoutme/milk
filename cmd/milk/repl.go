@@ -3763,7 +3763,9 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.appendTranscript(fmt.Sprintf("%s MCP reconnect error: %v\n", milkTag(), mcpErr))
 				}
 				m.agents.local = newAgent
-				m.agents.localAvail = newAgent.Ping(m.ctx) == nil
+				// Bounded like every other availability probe (#606) — a
+				// credential refresh must not freeze the TUI on a dead host.
+				m.agents.localAvail = pingLocalAgent(m.ctx, newAgent) == nil
 				m.agents.primary = newLocalRunner(newAgent, activeLocalAgentConfig(m.st.cfg).Name)
 				m.rtr = router.New(m.st.cfg, newAgent)
 			}
