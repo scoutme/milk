@@ -71,10 +71,12 @@ func (m *model) hasPendingPrompt() bool {
 
 // hintRegion returns the hint lines rendered between the main area and the
 // status bar — one list both View and viewportHeight derive the layout
-// from, so the line counts can never disagree. Completion hints win when
-// they are up (they are the user's active task); otherwise the idle tip
-// line (ADR-0061) fills the slot when enabled. Nothing while the PTY pane
-// owns the screen: its layout branch renders no hint rows at all.
+// from, so the line counts can never disagree. The find bar (issue #595)
+// owns the slot while it is open — it is the user's active task, the same
+// precedence rule completion hints follow. Otherwise completion hints win
+// when they are up; the idle tip line (ADR-0061) fills the slot when
+// enabled. Nothing while the PTY pane owns the screen: its layout branch
+// renders no hint rows at all.
 //
 // The tip line renders at the full window width (m.width, the same budget
 // the header/status bars use) — not vpWidth(): the hint rows sit below the
@@ -84,6 +86,9 @@ func (m *model) hasPendingPrompt() bool {
 func (m *model) hintRegion() []string {
 	if m.ptyPane != nil {
 		return nil
+	}
+	if m.find.active {
+		return []string{m.renderFindBar()}
 	}
 	if len(m.tabHints) > 0 {
 		return m.tabHints
@@ -303,6 +308,14 @@ func (m *model) setViewportContent() {
 		// Normalize once per rebuild, the way viewport.SetContentLines
 		// would — SetLines (the per-keystroke path) trusts its lines.
 		m.txLinesCache = viewport.NormalizeLines(strings.Split(transcript+"\n"+sep, "\n"))
+		// Find bar (issue #595), transcript scope: the row source just
+		// changed — refresh the match list so the highlights and the
+		// bar's count never point at stale rows (live or kept-open
+		// searches; an inactive, cleared one has no query to refresh).
+		if m.find.scope == findScopeTranscript && m.find.query != "" && (m.find.active || m.find.kept) {
+			m.findRecomputeTranscript(m.txLinesCache)
+			m.clampFindIdx()
+		}
 	}
 	inputView := m.colorizeInput(m.ta.View())
 	if m.blurred || m.focusedPanel() != regionNone {
@@ -317,6 +330,13 @@ func (m *model) setViewportContent() {
 	lines := make([]string, 0, len(m.txLinesCache)+len(inputLines))
 	lines = append(lines, m.txLinesCache...)
 	lines = append(lines, inputLines...)
+	// Find bar (issue #595): paint the matches into the rows handed to the
+	// viewport — transcript lines only (the match list never reaches into
+	// the input-area tail), so the per-keystroke rebuild stays the one
+	// place the highlights live.
+	if m.findHighlightOn(findScopeTranscript) {
+		m.applyFindHighlights(lines)
+	}
 	m.vp.SetLines(lines)
 	m.viewportDirty = false
 	m.lastViewportRebuild = time.Now()

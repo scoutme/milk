@@ -12,8 +12,9 @@ import (
 // Keyboard focus for the side panels (issue #412).
 //
 // The main area (transcript + input) and each visible side panel compete for
-// one keyboard target: PgUp/PgDn (and the ctrl+u/ctrl+f aliases) scroll
-// whichever panel holds focus, shift+pgup/shift+pgdown rotate focus through
+// one keyboard target: PgUp/PgDn scroll whichever panel holds focus (issue
+// #595 retired the ctrl+u/ctrl+f aliases — ctrl+f is the find bar's key),
+// shift+pgup/shift+pgdown rotate focus through
 // [main, visible panels…], a left click sets it — on every side panel only
 // once the double-click window passes (single = focus, double = the panel's
 // action, which never moves focus; see panelClickAction) — and focus renders as state —
@@ -134,12 +135,22 @@ func (m *model) movePanelCursor(region panelRegion, dir int) {
 }
 
 // gridCellIDs returns the two id columns of a multi-root panel (git or
-// project) — the cursor's cell walk counts them.
+// project) — the cursor's cell walk counts them. Under an active find
+// filter (issue #595) the columns are renumbered through the keep map, so
+// the walk counts the filtered rows' ids, parallel to the filtered display
+// rows.
 func (m *model) gridCellIDs(region panelRegion) ([]string, []string) {
+	var idsL, idsR []string
 	if region == regionGit {
-		return m.gitIDs, m.gitIDsRight
+		idsL, idsR = m.gitIDs, m.gitIDsRight
+	} else {
+		idsL, idsR = m.projectIDs, m.projectIDsRight
 	}
-	return m.projectIDs, m.projectIDsRight
+	if m.findFilters(region) {
+		idsL = m.filterGridIDs(idsL)
+		idsR = m.filterGridIDs(idsR)
+	}
+	return idsL, idsR
 }
 
 // scrollCursorIntoView adjusts the region's offset minimally so the cursor
@@ -289,6 +300,11 @@ func (m *model) gitCellID(lineIdx, cell int) string {
 // is not a click, so selecting text never changes focus.
 func (m *model) panelClickAction(region panelRegion, lineIdx, cell int) tea.Cmd {
 	now := time.Now()
+	// A find filter (issue #595) renumbers rows: the click's index is a
+	// display row, the id columns are raw — the id reads below translate
+	// first. The pending-comparison and the panelActivateRow call stay in
+	// display space (panelActivateRow translates internally).
+	rawLine := m.findRawLine(region, lineIdx)
 
 	// click3: an @-mention, within the window after the previewing click2.
 	// The path check runs on the root-local rest (multi-root ids carry
@@ -299,7 +315,7 @@ func (m *model) panelClickAction(region panelRegion, lineIdx, cell int) tea.Cmd 
 	// exits (handlePTYKey's type-to-focus twin is the keyboard rule).
 	if m.ptyPane == nil && region == regionProject && m.lastTreeClickPath != "" &&
 		now.Sub(m.lastTreeClickTime) <= panelDoubleClickWindow {
-		if id := m.projectCellID(lineIdx, cell); id != "" && id == m.lastTreeClickPath {
+		if id := m.projectCellID(rawLine, cell); id != "" && id == m.lastTreeClickPath {
 			_, rest := m.splitRootID(id)
 			if !strings.HasPrefix(rest, "d:") && rest != changesRowID {
 				m.lastTreeClickPath = ""
@@ -323,7 +339,7 @@ func (m *model) panelClickAction(region panelRegion, lineIdx, cell int) tea.Cmd 
 			// may not be recorded for the triple-click @-mention dance. The
 			// dir check runs on the root-local rest (multi-root ids carry
 			// "r<idx>:").
-			if id := m.projectCellID(lineIdx, cell); id != "" {
+			if id := m.projectCellID(rawLine, cell); id != "" {
 				_, rest := m.splitRootID(id)
 				if !strings.HasPrefix(rest, "d:") && rest != changesRowID {
 					m.lastTreeClickPath = id
@@ -353,6 +369,12 @@ func (m *model) panelClickAction(region panelRegion, lineIdx, cell int) tea.Cmd 
 // bool is the "rows with items" gate: false for header/blank/out-of-range
 // rows, where nothing ran and Enter must do nothing.
 func (m *model) panelActivateRow(region panelRegion, lineIdx, cell int) (tea.Cmd, bool) {
+	// Every caller passes a display row (the click mapping and the row
+	// cursor both live in the filtered space while a find filter is up —
+	// issue #595); the builders and id columns below are raw, so the
+	// translation happens once, here, for all of them. Outside a filter
+	// findRawLine is the identity.
+	lineIdx = m.findRawLine(region, lineIdx)
 	switch region {
 	case regionMemory:
 		_, ids := memoryPanelRows(m.mem, memoryPanelInner, m.currentSessionBricks(), m.memoryExpanded)

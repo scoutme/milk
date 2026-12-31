@@ -961,6 +961,13 @@ type model struct {
 	tabHintsBase    []string // same lines without any highlight; source of truth for highlightHint
 	hintIdx         int      // selected inline hint (-1 = none)
 
+	// find is the find-bar state (issue #595): ctrl+f / ctrl+shift+g search
+	// the transcript, the focused side panel (row filter) or an attached
+	// view. See find.go. findHistory holds the accepted queries (↑/↓ walks
+	// them while the bar is open) and survives the bar itself.
+	find        findState
+	findHistory []string
+
 	// pending permission request (non-nil while waiting for user y/n) and queue
 	// for tool-use permission prompts that arrive while a prior one is active.
 	pendingPerm *permRequestMsg
@@ -3011,6 +3018,22 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.pendingGenericWorkflowExtend != nil {
 			return m.handleGenericWorkflowExtendKey(msg)
 		}
+		// Find bar (issue #595): ctrl+f opens the search, ctrl+shift+g
+		// back-searches; while it is open it owns every key
+		// (handleFindKey). It sits below every pending prompt/wizard and
+		// above the attach, PTY and busy branches, so search works
+		// mid-turn and over an attached view — but the embedded shell
+		// keeps ctrl+f/ctrl+u as readline keys (pty_pane.go), so the bar
+		// stands down there.
+		if m.ptyPane == nil && (m.find.active || key.Matches(msg, keys.find) || key.Matches(msg, keys.findBack)) {
+			if m.find.active && key.Matches(msg, keys.interrupt) {
+				// ctrl+c closes the bar and falls through: the same
+				// press interrupts the turn (busy) or quits (idle).
+				m.findReset()
+			} else {
+				return m.handleFindKey(msg)
+			}
+		}
 		if m.attached != nil {
 			// Below every pending prompt/wizard check above — attach is a
 			// passive viewing state, not a modal one, so a permission prompt
@@ -4135,6 +4158,14 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.PasteMsg:
+		// The find bar owns pastes while it is open: the text lands in
+		// the query, sanitised (findInsert strips the control characters
+		// a transcript paste carries) — never through the path-aware
+		// router below, which would stage it as input.
+		if m.find.active {
+			m.findInsert(msg.Content)
+			return m, nil
+		}
 		return m.routePaste(msg)
 
 	case tea.MouseMsg:
@@ -4453,17 +4484,18 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleTabKey(dir), nil
 	case "ctrl+t":
 		return m.handleCtrlT(), nil
-	case "pgup", "ctrl+u":
+	case "pgup":
 		// Issue #412: while a side panel holds keyboard focus, paging
 		// scrolls that panel; main area (or no focus) keeps the
-		// transcript behavior unchanged.
+		// transcript behavior unchanged. (Issue #595 retired the
+		// ctrl+u/ctrl+f aliases: ctrl+f is the find bar's key now.)
 		if m.focusedPanel() != regionNone {
 			m.scrollFocusedPanel(-1)
 			return m, nil
 		}
 		m.vp.HalfPageUp()
 		return m, nil
-	case "pgdown", "ctrl+f":
+	case "pgdown":
 		if m.focusedPanel() != regionNone {
 			m.scrollFocusedPanel(1)
 			return m, nil

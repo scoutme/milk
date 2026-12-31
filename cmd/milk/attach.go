@@ -201,6 +201,18 @@ func (m *model) syncAttachedContent() {
 	}
 	atBottom := m.attached.vp.AtBottom()
 	lines := m.attachContentLines()
+	// Find bar (issue #595), attach scope: the live buffer is the row
+	// source — recompute on every resync so a growing job output keeps
+	// its matches fresh, then paint them before the selection highlight
+	// and the tints (both of which only add escapes around what is
+	// already there, so the order cannot shift match coordinates).
+	if m.find.scope == findScopeAttach && m.find.query != "" && (m.find.active || m.find.kept) {
+		m.findRecomputeAttach(lines)
+		m.clampFindIdx()
+	}
+	if m.findHighlightOn(findScopeAttach) {
+		m.applyFindHighlights(lines)
+	}
 	if m.attachSelAnchorLine >= 0 && m.attachSelEndLine >= 0 {
 		lines = highlightSelection(lines, m.attachSelAnchorLine, m.attachSelAnchorCol, m.attachSelEndLine, m.attachSelEndCol)
 	}
@@ -322,14 +334,17 @@ func (m model) handleAttachKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.attached.vp.ScrollDown(1)
 		}
 		return m, nil
-	case "pgup", "ctrl+u":
+	case "pgup":
+		// Issue #595 retired the ctrl+u/ctrl+f paging aliases here too:
+		// ctrl+f is the find bar's key (the bar sits above this handler
+		// in Update), pgup/pgdn page.
 		if m.focusedPanel() != regionNone {
 			m.scrollFocusedPanel(-1)
 			return m, nil
 		}
 		m.attached.vp.HalfPageUp()
 		return m, nil
-	case "pgdown", "ctrl+f":
+	case "pgdown":
 		if m.focusedPanel() != regionNone {
 			m.scrollFocusedPanel(1)
 			return m, nil

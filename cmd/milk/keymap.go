@@ -14,10 +14,10 @@ type panelKey struct {
 }
 
 // keyMap is the one registry of the TUI's global shortcuts. The bindings in
-// panels, tipPrev, tipNext, dismissToasts and palette are what Update matches
-// on, so the docs cannot drift from the behaviour. The rest (input editing
-// keys handled inside handleKey) are listed for /keys only and carry a
-// comment where they live. It implements help.KeyMap.
+// panels, find, findBack, tipPrev, tipNext, dismissToasts and palette are
+// what Update matches on, so the docs cannot drift from the behaviour. The
+// rest (input editing keys handled inside handleKey) are listed for /keys
+// only and carry a comment where they live. It implements help.KeyMap.
 type keyMap struct {
 	panels        []panelKey
 	focusPrev     key.Binding
@@ -30,6 +30,8 @@ type keyMap struct {
 	dismissToasts key.Binding
 	palette       key.Binding
 	thinkToggle   key.Binding
+	find          key.Binding
+	findBack      key.Binding
 	searchBack    key.Binding
 	searchForward key.Binding
 	undo          key.Binding
@@ -54,9 +56,11 @@ func newKeyMap() keyMap {
 			panel("f5", "files", "files panel"),
 			panel("f6", "git", "git graph panel"),
 		},
-		focusPrev:     key.NewBinding(key.WithKeys("shift+pgup", "shift+tab"), key.WithHelp("shift+pgup", "focus previous panel")),
-		focusNext:     key.NewBinding(key.WithKeys("shift+pgdown", "shift+pgdn", "tab"), key.WithHelp("shift+pgdown", "focus next panel")),
-		panelPaging:   key.NewBinding(key.WithKeys("pgup", "ctrl+u", "pgdown", "ctrl+f"), key.WithHelp("pgup/pgdn", "scroll focused panel")),
+		focusPrev: key.NewBinding(key.WithKeys("shift+pgup", "shift+tab"), key.WithHelp("shift+pgup", "focus previous panel")),
+		focusNext: key.NewBinding(key.WithKeys("shift+pgdown", "shift+pgdn", "tab"), key.WithHelp("shift+pgdown", "focus next panel")),
+		// Issue #595 retired the ctrl+u/ctrl+f paging aliases: ctrl+f is
+		// the find bar's key now, pgup/pgdn (and the arrows) page.
+		panelPaging:   key.NewBinding(key.WithKeys("pgup", "pgdown"), key.WithHelp("pgup/pgdn", "scroll focused panel")),
 		panelCursor:   key.NewBinding(key.WithKeys("up", "down"), key.WithHelp("up/down", "move row cursor")),
 		panelEnter:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "run row action")),
 		tipPrev:       key.NewBinding(key.WithKeys("alt+up"), key.WithHelp("alt+up", "previous tip")),
@@ -64,6 +68,14 @@ func newKeyMap() keyMap {
 		dismissToasts: key.NewBinding(key.WithKeys("ctrl+g"), key.WithHelp("ctrl+g", "dismiss notifications")),
 		palette:       key.NewBinding(key.WithKeys(paletteOpenKey), key.WithHelp(paletteOpenKey, "command palette")),
 		thinkToggle:   key.NewBinding(key.WithKeys("ctrl+t"), key.WithHelp("ctrl+t", "fold or unfold the latest reasoning (twice: fold all)")),
+		// Issue #595: ctrl+f opens the find bar (and steps to the next
+		// match while it is open); ctrl+shift+g back-searches — the
+		// find-previous chord every browser uses (Cmd+Shift+G on macOS).
+		// ctrl+shift+f is deliberately NOT used: Windows Terminal binds it
+		// to its own search box. Both modifier orderings are listed — the
+		// kitty protocol can deliver either.
+		find:          key.NewBinding(key.WithKeys("ctrl+f"), key.WithHelp("ctrl+f", "find text")),
+		findBack:      key.NewBinding(key.WithKeys("ctrl+shift+g", "shift+ctrl+g"), key.WithHelp("ctrl+shift+g", "back-search")),
 		searchBack:    key.NewBinding(key.WithKeys("ctrl+r"), key.WithHelp("ctrl+r", "search input history")),
 		searchForward: key.NewBinding(key.WithKeys("ctrl+s"), key.WithHelp("ctrl+s", "search history forward")),
 		undo:          key.NewBinding(key.WithKeys("ctrl+z"), key.WithHelp("ctrl+z", "undo")),
@@ -104,7 +116,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		append(k.panelBindings(), k.focusPrev, k.focusNext, k.panelPaging, k.panelCursor, k.panelEnter),
 		{k.palette, k.tipPrev, k.tipNext, k.dismissToasts, k.thinkToggle},
-		{k.searchBack, k.searchForward, k.undo, k.redo, k.newline, k.interrupt},
+		{k.find, k.findBack, k.searchBack, k.searchForward, k.undo, k.redo, k.newline, k.interrupt},
 	}
 }
 

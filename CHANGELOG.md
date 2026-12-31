@@ -11,6 +11,20 @@ the next release's entry.
 
 ### Added
 
+- **Find bar — `ctrl+f` searches the transcript, panels and attached views**
+  (#595): `ctrl+f` opens `/query 3/47` in the hint slot and steps to the
+  next match, `ctrl+shift+g` back-searches (the browser find-previous
+  chord — ctrl+shift+f stays Windows Terminal's search). Opening starts
+  with an empty query and ↑/↓ walk the search history (accepted queries,
+  newest first; typing resumes the live one); Enter jumps keeping the
+  highlights until the next open, Esc clears, Ctrl+C closes the bar and
+  falls through to interrupt/quit. Scope follows the keyboard: the focused side
+  panel filters its rows down to the matches (title row kept, row actions
+  translate display→raw so clicks and Enter act on the right rows), an
+  attached view highlight-steps like the transcript. Case-insensitive
+  rune-exact matching (offsets survive `İ`-style folds), theme-independent
+  underline/reverse highlights. The `ctrl+u`/`ctrl+f` paging aliases retire
+  (pgup/pgdn page); the embedded shell keeps both chords as readline keys.
 - **`/alternates`: the role-parity alternates from the TUI** (#596 follow-up) —
   `/alternates` shows both fields and how to set them, `/alternates
   primary|escalation <agent>` saves the standby to the config file `/config
