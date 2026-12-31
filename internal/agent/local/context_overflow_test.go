@@ -413,11 +413,191 @@ func TestCompactForOverflow_StopsWhenEstimateFits(t *testing.T) {
 	if est := agent.estimatePromptTokens(msgs, nil); est < 1000 {
 		t.Fatalf("test setup broken: estimate %d already under the trigger", est)
 	}
-	got, _, ok := agent.compactForOverflow(context.Background(), &session.Session{ID: "overflow-fit"}, msgs, userMsgIdx, nil)
+	got, _, ok := agent.compactForOverflow(context.Background(), &session.Session{ID: "overflow-fit"}, msgs, userMsgIdx, nil, nil)
 	if !ok {
 		t.Fatal("expected the recovery to shrink the history")
 	}
 	if est := agent.estimatePromptTokens(got, nil); est >= 1000 {
 		t.Fatalf("expected the estimate under the trigger after compaction, got %d", est)
+	}
+}
+
+// #608: the calibration a turn learns must survive the runner's per-turn
+// agent copies (With* chains copy the struct by value) — with plain value
+// fields every turn restarted at the 4-bytes-per-token prose default and
+// the estimate ran ~2x optimistic on code/JSON payloads.
+func TestTokenDensitySurvivesAgentCopies(t *testing.T) {
+	base := New("http://invalid", "test-model")
+	turnA := base.WithMaxPayloadBytes(0).WithCompactionTrigger(50_000)
+	turnA.noteTokenDensity(2200, 1000) // ~2.2 bytes/token, this turn's copy
+
+	turnB := base.WithMaxPayloadBytes(0) // the next turn's fresh copy
+	if got := turnB.bytesPerToken(); got < 2.19 || got > 2.21 {
+		t.Fatalf("calibration lost across copies: ratio = %v, want ~2.2", got)
+	}
+	if got := base.bytesPerToken(); got < 2.19 || got > 2.21 {
+		t.Fatalf("calibration must live on the shared density, base ratio = %v", got)
+	}
+	// Nil density (struct-literal agents) is a no-op, never a panic.
+	var none Agent
+	none.noteTokenDensity(2200, 1000)
+	if got := none.bytesPerToken(); got != bytesPerTokenDefault {
+		t.Fatalf("nil density must keep the default ratio, got %v", got)
+	}
+}
+
+// overflowFitTarget: the recovery's yardstick is the provider's own window,
+// with the byte-derived estimate anchored to the rejection (#608).
+func TestOverflowFitTarget(t *testing.T) {
+	// No rejection, no trigger: no yardstick (take the passes we can).
+	if target, scale := overflowFitTarget(nil, 500, 0); target != 0 || scale != 1 {
+		t.Errorf("nil/zero = (%d, %v), want (0, 1)", target, scale)
+	}
+	// No rejection, with trigger: the trigger is the target.
+	if target, scale := overflowFitTarget(nil, 500, 1000); target != 1000 || scale != 1 {
+		t.Errorf("trigger fallback = (%d, %v), want (1000, 1)", target, scale)
+	}
+	ov := &contextOverflowError{promptTokens: 200_000, ctxTokens: 100_000}
+	// The rejection's window at overflowFitRatio, estimate anchored by the
+	// true/estimate ratio (the estimate read half the truth).
+	target, scale := overflowFitTarget(ov, 100_000, 1000)
+	if target != int64(100_000*overflowFitRatio) {
+		t.Errorf("target = %d, want %d", target, int64(100_000*overflowFitRatio))
+	}
+	if scale != 2.0 {
+		t.Errorf("scale = %v, want 2.0", scale)
+	}
+	// Missing pieces degrade gracefully.
+	if target, _ := overflowFitTarget(&contextOverflowError{promptTokens: 5}, 0, 1000); target != 1000 {
+		t.Errorf("trigger fallback on missing ctx = %d, want 1000", target)
+	}
+	if _, scale := overflowFitTarget(ov, 0, 0); scale != 1 {
+		t.Errorf("scale without estimate = %v, want 1", scale)
+	}
+}
+
+// The rejection calibrates the estimator against exactly the bytes that were
+// sent — one 400 is enough to teach the ratio (#608).
+func TestRunToolLoop_OverflowRecovery_RejectionCalibrates(t *testing.T) {
+	const overflowBody = `{"error":{"code":400,"message":"request (171879 tokens) exceeds the available context size (131072 tokens), try increasing it","type":"exceeds_context_size_error","n_prompt_tokens":171879,"n_ctx":131072}}`
+	var streamReqs atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Stream bool `json:"stream"`
+		}
+		json.Unmarshal(body, &req) //nolint:errcheck
+		if !req.Stream {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"[compacted summary]"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`)
+			return
+		}
+		if streamReqs.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, overflowBody)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}`+"\n\n")
+		fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer ts.Close()
+
+	agent := New(ts.URL, "test-model").
+		WithMemConfig(MemConfig{MaxToolIterations: 15}).
+		WithMaxPayloadBytes(0)
+	var out strings.Builder
+	if _, err := agent.Run(context.Background(), seedPriorTurns(), "do the thing", &out, &session.Session{ID: "overflow-calibrates"}, nil); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if agent.estDensity.ratio() <= 0 {
+		t.Fatal("the rejection must calibrate the estimator (no samples recorded)")
+	}
+	if got := agent.bytesPerToken(); got == bytesPerTokenDefault {
+		t.Fatalf("ratio still at the prose default after a rejection with ground truth: %v", got)
+	}
+}
+
+// The overflow recovery's degrade path (#608): when the summarize-based
+// compaction declines (the summarization call fails), the oldest history is
+// dropped until the rejection's own window is respected — the turn
+// completes on the re-send instead of dying with the raw 400.
+func TestRunToolLoop_OverflowRecovery_DropOldestFallback(t *testing.T) {
+	const overflowBody = `{"error":{"code":400,"message":"request (171879 tokens) exceeds the available context size (131072 tokens), try increasing it","type":"exceeds_context_size_error","n_prompt_tokens":171879,"n_ctx":131072}}`
+	var streamReqs, summarizeReqs atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Stream bool `json:"stream"`
+		}
+		json.Unmarshal(body, &req) //nolint:errcheck
+		if !req.Stream {
+			summarizeReqs.Add(1)
+			w.WriteHeader(http.StatusInternalServerError) // summarize declines
+			return
+		}
+		if streamReqs.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, overflowBody)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}`+"\n\n")
+		fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer ts.Close()
+
+	agent := New(ts.URL, "test-model").
+		WithMemConfig(MemConfig{MaxToolIterations: 15}).
+		WithMaxPayloadBytes(0)
+	var out strings.Builder
+	history, err := agent.Run(context.Background(), seedPriorTurns(), "do the thing", &out, &session.Session{ID: "overflow-drop-fallback"}, nil)
+	if err != nil {
+		t.Fatalf("Run must degrade, not die: %v", err)
+	}
+	if got := streamReqs.Load(); got != 2 {
+		t.Fatalf("expected exactly one re-send after the drop, got %d stream requests", got)
+	}
+	if summarizeReqs.Load() == 0 {
+		t.Fatal("the summarize path must have been tried first")
+	}
+	if last := history[len(history)-1]; !strings.Contains(last.Content, "done") {
+		t.Errorf("turn should finish normally, got %q", last.Content)
+	}
+}
+
+// dropOldestToFit drops whole prior turns (keeping the protected user
+// message addressable), stops at the provider-anchored target, and reports
+// whether anything went.
+func TestDropOldestToFit_UnitsAndIdx(t *testing.T) {
+	agent := New("http://invalid", "test-model")
+	msgs := append([]Message{{Role: "system", Content: "sys"}}, seedPriorTurns()...)
+	for i := range msgs[1:] {
+		msgs[1+i].Content += strings.Repeat("y", 400)
+	}
+	msgs = append(msgs, Message{Role: "user", Content: "current task"})
+	userMsgIdx := len(msgs) - 1
+
+	ov := &contextOverflowError{promptTokens: 200_000, ctxTokens: 4_000} // tiny window: force drops
+	got, idx, ok := agent.dropOldestToFit(msgs, userMsgIdx, nil, ov)
+	if !ok {
+		t.Fatal("expected drops")
+	}
+	if idx < 0 || idx >= len(got) || got[idx].Role != "user" {
+		t.Fatalf("userMsgIdx must track the protected user message, idx=%d len=%d", idx, len(got))
+	}
+	if len(got) >= len(msgs) {
+		t.Fatalf("history must shrink, %d -> %d messages", len(msgs), len(got))
+	}
+	if got[len(got)-1].Content != "current task" {
+		t.Errorf("the current task must survive, got %q", got[len(got)-1].Content)
+	}
+
+	// Nothing droppable: report false, unchanged.
+	only := []Message{{Role: "system", Content: "sys"}, {Role: "user", Content: "task"}}
+	if _, _, ok := agent.dropOldestToFit(only, 1, nil, ov); ok {
+		t.Error("no droppable unit must report false")
 	}
 }
