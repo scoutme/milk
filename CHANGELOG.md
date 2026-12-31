@@ -9,6 +9,10 @@ the next release's entry.
 
 ## [Unreleased]
 
+## [1.2.1] "Wok Twin" — 2026-12-31
+
+Everything merged since `v1.2.0` (2026-12-31).
+
 ### Fixed
 
 - **`start_workflow` no longer emits an invalid empty `enum`** — with no
@@ -21,6 +25,13 @@ the next release's entry.
   schema so no future tool can repeat the failure class, and workflow-registry
   load errors are logged where the schema is built — the dispatch-path log
   only fired on tool calls, which a rejected request never reaches.
+
+### Docs
+
+- The README's Go-module badge links to the pkg.go.dev **module root** (the
+  page that actually shows the version) instead of the empty `cmd/milk`
+  main-package page; the Repocult badge joins the README row and the site
+  homepage hero.
 
 ## [1.2.0] "Bloody Fruity" — 2026-12-31
 
