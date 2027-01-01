@@ -82,6 +82,23 @@ func thinkingText(raw json.RawMessage) string {
 	return ""
 }
 
+// seedDenied reports whether the provider rejects the request over the
+// "seed" field (Mistral 422 "Extra inputs are not permitted", Gemini 400).
+// The check errs on denial: an unsent seed only loses retry determinism, a
+// rejected request loses the turn — so both the URL family and the model
+// name are consulted (a gateway URL alone cannot identify the backend
+// behind it).
+func (a *Agent) seedDenied() bool {
+	if u, err := url.Parse(a.baseURL); err == nil {
+		h := strings.ToLower(u.Hostname())
+		if strings.HasSuffix(h, "mistral.ai") || h == "generativelanguage.googleapis.com" {
+			return true
+		}
+	}
+	m := strings.ToLower(a.model)
+	return strings.Contains(m, "mistral") || strings.Contains(m, "magistral") || strings.Contains(m, "gemini")
+}
+
 // acceptedMessages is msgs as this provider accepts them: Mistral rejects the
 // whole request (422) when a history message carries reasoning_content.
 func (a *Agent) acceptedMessages(msgs []Message) []Message {

@@ -113,3 +113,50 @@ func TestListModels_ChatOnlyAliasesFoldedCurrentFirst(t *testing.T) {
 		t.Error("a rejected key must be an error")
 	}
 }
+
+// seedDenied errs on denial: an unsent seed only loses retry determinism, a
+// rejected request loses the turn. Both the URL family and the model name
+// are consulted.
+func TestSeedDenied(t *testing.T) {
+	tests := []struct {
+		name, url, model string
+		denied           bool
+	}{
+		{"mistral host", "https://api.mistral.ai/v1", "m", true},
+		{"gemini host", "https://generativelanguage.googleapis.com/v1beta/openai/", "m", true},
+		{"mistral model behind a gateway", "http://gw.internal/v1", "mistral-small-latest", true},
+		{"magistral model", "http://gw.internal/v1", "magistral-medium", true},
+		{"gemini model", "http://gw.internal/v1", "gemini-2.0-flash", true},
+		{"neutral", "http://localhost:8080/v1", "milkai-coder", false},
+		{"unparseable URL, neutral model", "://bad", "m", false},
+	}
+	for _, tt := range tests {
+		a := NewFromConfig(config.AgentConfig{URL: tt.url, Model: tt.model})
+		if got := a.seedDenied(); got != tt.denied {
+			t.Errorf("%s: seedDenied = %v, want %v", tt.name, got, tt.denied)
+		}
+	}
+}
+
+// Where seed is allowed the request must carry it — the whole retry-replay
+// contract (one seed per budget) rides on it being there.
+func TestStreamCompletion_SeedSentWhenAllowed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if _, ok := body["seed"]; !ok {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			fmt.Fprint(w, `{"message":"seed missing"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ciao\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	a := NewFromConfig(config.AgentConfig{Name: "local", Provider: "bearer", URL: srv.URL, Model: "milkai-coder"})
+	text, _, _, _, _, err := a.streamCompletion(context.Background(), []Message{{Role: "user", Content: "ciao"}}, nil, io.Discard, 0)
+	if err != nil || text != "ciao" {
+		t.Fatalf("text = %q, err = %v, want the seeded request to answer", text, err)
+	}
+}

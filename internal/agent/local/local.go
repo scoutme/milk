@@ -256,7 +256,11 @@ type chatRequest struct {
 	StreamOptions *struct {
 		IncludeUsage bool `json:"include_usage"`
 	} `json:"stream_options,omitempty"`
-	// No "seed": Mistral (422) and Gemini (400) reject the whole request over it.
+	// Seed keeps replay deterministic: one seed for the whole retry budget,
+	// so a replay is byte-identical to the request the backend dropped — the
+	// property the retry relies on. Omitted for providers that reject the
+	// field outright (Mistral 422, Gemini 400) — see seedDenied.
+	Seed        int64   `json:"seed,omitempty"`
 	Temperature float64 `json:"temperature"`
 	// MaxTokens caps completion length; omitted when 0 so ordinary requests
 	// marshal byte-for-byte as before. Set to 1 by the cache re-prime
@@ -5203,6 +5207,10 @@ func (a *Agent) streamCompletionLoop(ctx context.Context, msgs []Message, tools 
 		usage                            usageReport
 		imageTokens                      int64
 	}
+	// One seed for the whole retry budget: a replay is then byte-identical
+	// to the request the backend dropped (seedDenied providers get no seed
+	// at all — there the replay is determinism-free but the turn works).
+	seed := time.Now().UnixNano()
 	var last *attemptResult
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		// A retry is activity even though its output is buffered (issue #305):
@@ -5217,7 +5225,7 @@ func (a *Agent) streamCompletionLoop(ctx context.Context, msgs []Message, tools 
 			attemptOut = buf
 		}
 		var usage usageReport
-		t, fr, tc, ef, rt, imageTokens, err := a.streamCompletionOnce(ctx, msgs, tools, attemptOut, userMsgIdx, &usage)
+		t, fr, tc, ef, rt, imageTokens, err := a.streamCompletionOnce(ctx, msgs, tools, attemptOut, userMsgIdx, seed, &usage)
 		if err != nil {
 			// A later attempt's transport error must not throw away an
 			// earlier attempt's buffered response — it is at worst the same
@@ -5331,7 +5339,7 @@ func (a *Agent) promptCacheKeyFor(ctx context.Context) string {
 // streamCompletion's doc comment for why callers care. usage is filled but
 // never charged here: streamCompletion calls recordUsage exactly once, for the
 // attempt whose response it returns.
-func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools []map[string]any, out io.Writer, userMsgIdx int, usage *usageReport) (string, string, []toolCall, bool, string, int64, error) {
+func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools []map[string]any, out io.Writer, userMsgIdx int, seed int64, usage *usageReport) (string, string, []toolCall, bool, string, int64, error) {
 	req := chatRequest{
 		Model:    a.model,
 		Messages: a.acceptedMessages(msgs),
@@ -5342,6 +5350,9 @@ func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools 
 		}{IncludeUsage: true},
 		Temperature:    1.0,
 		PromptCacheKey: a.promptCacheKeyFor(ctx),
+	}
+	if !a.seedDenied() {
+		req.Seed = seed
 	}
 
 	body, err := json.Marshal(req)
