@@ -47,14 +47,12 @@ tasks:
 
   build:win:
     desc: Cross-compile milk.exe from the side where go can read this tree (WSL/Linux) - Windows go cannot lock go.mod on wsl.localhost shares
-    env:
-      GOOS: windows
-      GOARCH: amd64
-      CGO_ENABLED: "0"
     cmds:
-      - task: build
-        vars:
-          DEST: ./milk.exe
+      # The GOOS prefix must be in the command itself: go-task's task-level
+      # env: does not reach the go build inside a nested task call, and a
+      # silent fallback builds a LINUX binary named .exe (verified: `file`
+      # said ELF). Always check `file milk.exe` says PE32+ after building.
+      - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "{{.LDFLAGS}}" -o ./milk.exe {{.CMD}}
 
   test:
     desc: Run all tests
