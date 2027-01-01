@@ -16,4 +16,7 @@ func TestCommand_UnixIsShC(t *testing.T) {
 	if Note() != "" {
 		t.Fatal("unix must not carry a PowerShell caveat")
 	}
+	if Describe() != "sh" {
+		t.Fatalf("Describe() = %q, want sh", Describe())
+	}
 }
