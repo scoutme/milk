@@ -226,6 +226,13 @@ func initWizardApplyStep(st *initWizardState, answer string, opts initWizardOpts
 		}
 
 	case initStepModel:
+		// A pick number is only ever read against the list being shown (the
+		// narrowed one after a search): an out-of-range number must re-ask,
+		// never become a model name or a substring search key.
+		if n, err := strconv.Atoi(strings.TrimSpace(answer)); err == nil && len(st.modelChoices) > 0 && (n < 1 || n > len(st.modelChoices)) {
+			out.WriteString(milkTag() + fmt.Sprintf(" no such choice — pick 1-%d or type a name\n", len(st.modelChoices)))
+			return initWizardResult{Output: out.String(), Prompt: initWizardPrompt(st)}
+		}
 		answer = initWizardPickModel(st, answer)
 		model, narrowed := initWizardSearchModels(st, answer)
 		if narrowed {
