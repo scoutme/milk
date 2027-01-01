@@ -3,9 +3,12 @@
 package shell
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // resolve picks the shell for POSIX command lines on Windows:
@@ -37,7 +40,7 @@ func posixShell() string {
 		// (same predicate as onPath).
 		dir := filepath.Dir(filepath.Dir(git))
 		for i := 0; i < 2; i++ {
-			if p := filepath.Join(dir, "bin", "bash.exe"); isFile(p) && !isStub(p) {
+			if p := filepath.Join(dir, "bin", "bash.exe"); isFile(p) && !isStub(p) && probeNative(p) {
 				return p
 			}
 			parent := filepath.Dir(dir)
@@ -59,8 +62,12 @@ func isStub(p string) bool {
 	return strings.HasPrefix(low, system) || strings.Contains(low, `\windowsapps\`)
 }
 
-// onPath returns the first name on PATH that is not a Windows-provided stub.
-// exec.LookPath stops at the first hit, which is usually the WSL launcher.
+// onPath returns the first name on PATH that is a real POSIX shell, not a
+// Windows-provided stub. exec.LookPath stops at the first hit, which is
+// usually the WSL launcher. The path pre-filter (isStub) keeps the known
+// stubs from ever being spawned; probeNative catches shims the heuristic
+// does not know (and the SystemRoot-unset case) by asking the candidate
+// itself.
 func onPath(name string) string {
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		if !filepath.IsAbs(dir) {
@@ -70,14 +77,42 @@ func onPath(name string) string {
 		if isStub(p) || !isFile(p) {
 			continue
 		}
+		if !probeNative(p) {
+			continue
+		}
 		return p
 	}
 	return ""
 }
 
+// probeNative is the behavioral half of the stub filter: a var so tests can
+// stand in for the spawn.
+var probeNative = realProbeNative
+
+// realProbeNative asks the candidate itself whether it is a native POSIX
+// shell: printf %s "${WSL_DISTRO_NAME:-native}" prints "native" under Git
+// Bash/MSYS2/Cygwin, the distro name under the WSL launcher, and help text
+// or an error under the WindowsApps shim. Two seconds is generous for a
+// local spawn; anything slower is not a shell worth waiting for.
+func realProbeNative(p string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, p, "-c", `printf %s "${WSL_DISTRO_NAME:-native}"`).Output()
+	return probeVerdict(out, err)
+}
+
 func isFile(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && !fi.IsDir()
+}
+
+// Describe names the shell the pane picked, for its identity note.
+func Describe() string {
+	p, _ := resolved()
+	if p == "powershell.exe" {
+		return "PowerShell (no POSIX shell found — Git Bash for a real bash)"
+	}
+	return displayName(p) + " (" + p + ")"
 }
 
 // Note reports a PowerShell fallback, so a failed POSIX command line is

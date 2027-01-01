@@ -26,6 +26,7 @@ import (
 // found the fallback is PowerShell (internal/shell), which at least
 // understands a superset of native Windows commands.
 func (m model) launchDirectBashFallback(shellCmd string) (tea.Model, tea.Cmd) {
+	m.appendTranscript(directBashViaLine(shell.Describe()))
 	cmd := shell.Command(context.Background(), shellCmd)
 	cmd.Env = os.Environ()
 	setPdeathsig(cmd)

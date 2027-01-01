@@ -33,6 +33,12 @@ the next release's entry.
   install, PowerShell as the announced fallback), embedded workflows
   resolve next to the executable, dropped `C:\` paths are accepted, and
   the default editor list is per-OS. (#619)
+- **direct-bash names its shell** — the pane's identity note says which
+  shell picked up the command (Git Bash, MSYS2, Cygwin, PowerShell), and
+  the Windows shell picker now verifies candidates behaviorally: a shim
+  the path heuristic cannot see (or a lost `SystemRoot`) is rejected by
+  asking the candidate itself (`WSL_DISTRO_NAME` probe) instead of
+  trusting a path prefix.
 
 ### Fixed
 

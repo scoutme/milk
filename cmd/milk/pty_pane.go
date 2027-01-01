@@ -55,6 +55,13 @@ const (
 	ptySnapshotScrollbackMax = 100
 )
 
+// directBashViaLine is the pane's identity note: one line at launch naming
+// which shell was picked (on Windows that is not obvious — Git Bash and
+// PowerShell both look plausible), so a surprising parse is never a mystery.
+func directBashViaLine(desc string) string {
+	return fmt.Sprintf("%s direct-bash via %s\n", milkTag(), desc)
+}
+
 // launchPTYPane starts shellCmd inside a PTY and wires the output reader.
 func (m model) launchPTYPane(shellCmd string) (tea.Model, tea.Cmd) {
 	// Single choke point for every command milk executes on the user's
