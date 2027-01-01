@@ -187,39 +187,53 @@ func buildFileSnapshot(ctx context.Context, cwd string) *fileSnapshot {
 // Nested .gitignore files, .git/info/exclude and the global excludes are all
 // honoured by git itself, and nothing is traversed by milk.
 func gitFileList(ctx context.Context, cwd string) (paths []string, truncated, ok bool) {
-	cmd := exec.CommandContext(ctx, "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-	cmd.Dir = cwd
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, false, false
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, false, false
-	}
-	sc := bufio.NewScanner(out)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
-		if i := bytes.IndexByte(data, 0); i >= 0 {
-			return i + 1, data[:i], nil
+	args := []string{"ls-files", "-z", "--cached", "--others", "--exclude-standard"}
+	// The stderr capture feeds gitExec's dubious-ownership retry: UNC
+	// working directories make git reject the work tree, and the retry
+	// (a per-invocation safe.directory exception) is what keeps the git
+	// file index alive on \\wsl.localhost paths.
+	err := gitExec(args, func(a []string) error {
+		paths, truncated = nil, false
+		cmd := exec.CommandContext(ctx, "git", a...)
+		cmd.Dir = cwd
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			return err
 		}
-		if atEOF && len(data) > 0 {
-			return len(data), data, nil
+		if err := cmd.Start(); err != nil {
+			return err
 		}
-		return 0, nil, nil
+		sc := bufio.NewScanner(out)
+		sc.Buffer(make([]byte, 64*1024), 1024*1024)
+		sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+			if i := bytes.IndexByte(data, 0); i >= 0 {
+				return i + 1, data[:i], nil
+			}
+			if atEOF && len(data) > 0 {
+				return len(data), data, nil
+			}
+			return 0, nil, nil
+		})
+		for sc.Scan() {
+			if p := filepath.ToSlash(sc.Text()); p != "" {
+				paths = append(paths, p)
+			}
+			if len(paths) >= fileIndexMaxEntries {
+				truncated = true
+				break
+			}
+		}
+		if truncated {
+			_ = cmd.Process.Kill()
+		}
+		if err := cmd.Wait(); err != nil && !truncated {
+			return err
+		}
+		return nil
 	})
-	for sc.Scan() {
-		if p := filepath.ToSlash(sc.Text()); p != "" {
-			paths = append(paths, p)
-		}
-		if len(paths) >= fileIndexMaxEntries {
-			truncated = true
-			break
-		}
-	}
-	if truncated {
-		_ = cmd.Process.Kill()
-	}
-	if err := cmd.Wait(); err != nil && !truncated {
+	if err != nil {
 		return nil, false, false
 	}
 	return paths, truncated, true

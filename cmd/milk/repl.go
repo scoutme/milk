@@ -1127,6 +1127,13 @@ type model struct {
 	changesetGitOK bool
 	changesetNoGit bool
 	changesetCwd   string
+	// changesetInFlight / gitInFlight: fetch coalescing — one outstanding
+	// fetch per stream. The work-tree scan can outlive the 3s poll cadence
+	// (9.7s for a 51k-file repo over \\wsl.localhost, 2027-01-01), and
+	// without the guard a new `git status` would pile up every tick. The
+	// result message (changesetMsg / gitDataMsg) clears the flag.
+	changesetInFlight bool
+	gitInFlight       bool
 	// changesetSeen marks that a baseline sync has landed — only later
 	// changes are content events (issue #347).
 	changesetSeen     bool
@@ -3851,6 +3858,7 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// writes between polls) — resync the changeset with this refresh.
 		return m, m.syncChangeset()
 	case changesetMsg:
+		m.changesetInFlight = false // fetch done — the next tick may schedule again
 		// A cwd change drops stale state first — the reset must never wipe
 		// the fresh snapshot below (probes always run for the cwd current
 		// at schedule time; issue #347's git event state included).
@@ -3886,12 +3894,13 @@ func (m model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case gitDataMsg:
+		m.gitInFlight = false // fetch done — the next tick may schedule again
 		// Extra roots merge first: each carries its own transient flag, so a
 		// retryable probe failure for one root never touches the others' last
 		// good snapshots (issue #501).
 		extrasChanged := m.mergeGitExtraSections(msg.extra)
 		if msg.transient {
-			// Retryable probe failure (3s timeout mid-checkout/under load,
+			// Retryable probe failure (fetch deadline mid-checkout/under load,
 			// lock contention, killed process): not a statement about the
 			// repo — keep the cwd's last good snapshot, or the loading row
 			// before the first success, and let the next poll re-probe.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,7 +28,8 @@ import (
 // rebuildProjectTree consults the merged map.
 
 const (
-	// changesetGitTimeout bounds each git probe (off the UI goroutine).
+	// changesetGitTimeout bounds the cheap probes (rev-parse); the
+	// work-tree status scan runs on gitWorktreeTimeout (see gitgraph.go).
 	changesetGitTimeout = 3 * time.Second
 	// changesetMaxStatusLines caps the parsed porcelain lines (bounded work
 	// and memory even on pathological repositories).
@@ -65,7 +65,7 @@ func gitTopLevel(cwd string) (string, bool, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), changesetGitTimeout)
 	defer cancel()
 	root := ""
-	out, err := exec.CommandContext(ctx, "git", "-C", cwd, "rev-parse", "--show-toplevel").Output()
+	out, err := gitOutput(ctx, "-C", cwd, "rev-parse", "--show-toplevel")
 	switch {
 	case err == nil:
 		root = strings.TrimSpace(string(out))
@@ -98,12 +98,12 @@ func refreshChangesetCmd(cwd string) tea.Cmd {
 			// failed status below applies) and let the next tick retry.
 			return changesetMsg{}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), changesetGitTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), gitWorktreeTimeout)
 		defer cancel()
 		// -b adds the "##" branch header: one probe feeds both the file
 		// changeset and the git panel's branch/dirty event state (#347).
-		out, err := exec.CommandContext(ctx, "git", "--no-optional-locks", "-C", cwd,
-			"status", "--porcelain", "-uall", "-b").Output()
+		out, err := gitOutput(ctx, "--no-optional-locks", "-C", cwd,
+			"status", "--porcelain", "-uall", "-b")
 		if err != nil {
 			// The toplevel probe proved this is a repo, so this is a
 			// transient failure (timeout, contention): keep the last
@@ -226,6 +226,14 @@ func (m *model) changesetRefreshCmd() tea.Cmd {
 	if m.changesetNoGit {
 		return nil
 	}
+	// One outstanding fetch per stream (the 2027-01-01 UNC report): the
+	// work-tree scan can outlive the 3s poll cadence (9.7s measured for a
+	// 51k-file repo over \\wsl.localhost), and without this a new `git
+	// status` would pile up every tick. The result message clears the flag.
+	if m.changesetInFlight {
+		return nil
+	}
+	m.changesetInFlight = true
 	return refreshChangesetCmd(m.st.cwd)
 }
 
@@ -236,6 +244,7 @@ func (m *model) changesetRefreshCmd() tea.Cmd {
 func (m *model) resetChangesetForCwd() {
 	m.changesetCwd = m.st.cwd
 	m.changesetNoGit = false
+	m.changesetInFlight = false // a cwd change starts a fresh probe cycle
 	m.changesetGitOK = false
 	m.changesetGit = nil
 	m.changesetFiles = nil

@@ -456,6 +456,14 @@ func (m *model) gitRefreshCmd() tea.Cmd {
 	if cwd == "" {
 		return nil
 	}
+	// Coalescing twin of changesetInFlight (the 2027-01-01 UNC report): one
+	// outstanding graph fetch per stream — the work-tree status probe it
+	// carries can outlive the 3s tick, and a new fetch every tick would
+	// pile up scans. The gitDataMsg arrival clears the flag.
+	if m.gitInFlight {
+		return nil
+	}
+	m.gitInFlight = true
 	return refreshGitCmd(cwd, m.panelExtraRoots...)
 }
 

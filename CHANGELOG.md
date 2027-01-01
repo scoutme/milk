@@ -9,6 +9,28 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Fixed
+
+- **git panels work on UNC working directories** — a Windows milk started on
+  a `\\wsl.localhost\...` (or any `\\server\share`) path had every git
+  invocation rejected with *"detected dubious ownership"*: a network share
+  cannot carry trustworthy Unix ownership metadata, so git refuses to operate
+  on the repository. The rejection is classified as a transient failure, so
+  the git panel sat on "(loading…)" forever retrying, and the file index
+  silently fell back to the plain walk. Every git plumbing call now retries
+  once, when git prints that exact rejection, with the per-invocation
+  exception git itself suggests (`-c safe.directory=<repo path>`) — no
+  global config is touched, and normal (non-UNC) paths run exactly as before.
+- **git: work-tree scans get a budget that matches reality** — `git status`
+  (and `git diff`) scan the whole work tree: measured 9.7s for a 51,866-file
+  repository over `\\wsl.localhost` where the object-store reads (`log`,
+  `show`) run in under 0.3s. They ran on the 3-second graph budget, so every
+  probe died at the deadline and the git panel never left "(loading…)" —
+  the failure was transient by classification, so it silently retried
+  forever. Work-tree scans now get their own 30s budget (`gitWorktreeTimeout`)
+  and the panel polls coalesce (one outstanding fetch per stream) so slow
+  scans cannot pile up at the 3s tick cadence.
+
 ## [1.2.1] "Wok Twin" — 2026-12-31
 
 Everything merged since `v1.2.0` (2026-12-31).
