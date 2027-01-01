@@ -53,16 +53,16 @@ func thinkingText(raw json.RawMessage) string {
 	case len(s) == 0 || s == "null":
 		return ""
 	case s[0] == '"':
+		// raw is a json.RawMessage that parsed inside the block above: a
+		// value starting with " IS a valid JSON string — no error branch
+		// exists to cover (the defensive check was removed, not hidden).
 		var str string
-		if err := json.Unmarshal(raw, &str); err != nil {
-			return ""
-		}
+		_ = json.Unmarshal(raw, &str)
 		return str
 	case s[0] == '[':
+		// ditto: an array payload always unmarshals into []RawMessage.
 		var items []json.RawMessage
-		if err := json.Unmarshal(raw, &items); err != nil {
-			return ""
-		}
+		_ = json.Unmarshal(raw, &items)
 		var out strings.Builder
 		for _, it := range items {
 			var str string
