@@ -238,6 +238,60 @@ func gitErrDefinitive(err error) bool {
 // transientGitErr is the complement: a failure worth retrying next tick.
 func transientGitErr(err error) bool { return err != nil && !gitErrDefinitive(err) }
 
+// dubiousOwnershipPath extracts the repository path from git's "detected
+// dubious ownership in repository at '<path>'" fatal, or "" when stderr
+// does not carry that rejection.
+func dubiousOwnershipPath(stderr []byte) string {
+	const marker = "dubious ownership in repository at '"
+	i := bytes.Index(stderr, []byte(marker))
+	if i < 0 {
+		return ""
+	}
+	rest := stderr[i+len(marker):]
+	j := bytes.IndexByte(rest, '\'')
+	if j < 0 {
+		return ""
+	}
+	return string(rest[:j])
+}
+
+// gitExec runs a git command through run, retrying once when git rejects
+// the repository as having "dubious ownership". UNC working directories
+// (\\wsl.localhost\..., \\server\share) always trigger that rejection: a
+// network share cannot carry trustworthy Unix ownership metadata, so git
+// considers the repository owned by someone else and refuses to operate
+// on it. The retry adds exactly the per-invocation exception git itself
+// suggests — -c safe.directory=<path> — never touching global config, and
+// the happy path pays nothing. run must build a fresh command per call
+// (pipes and buffers are not reusable).
+func gitExec(args []string, run func(args []string) error) error {
+	err := run(args)
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return err
+	}
+	path := dubiousOwnershipPath(ee.Stderr)
+	if path == "" {
+		return err
+	}
+	retry := make([]string, 0, len(args)+2)
+	retry = append(retry, "-c", "safe.directory="+path)
+	retry = append(retry, args...)
+	return run(retry)
+}
+
+// gitOutput runs git with args (the ones following the binary name) and
+// returns stdout, with the dubious-ownership retry of gitExec.
+func gitOutput(ctx context.Context, args ...string) ([]byte, error) {
+	var out []byte
+	err := gitExec(args, func(a []string) error {
+		b, e := exec.CommandContext(ctx, "git", a...).Output()
+		out = b
+		return e
+	})
+	return out, err
+}
+
 // gitLog runs the graph's data fetch in cwd. Returns the parsed commits and
 // the status info; err is non-nil when git is missing, cwd is not a repo,
 // or the repo has no commits yet (the last is not an error — commits comes
@@ -248,10 +302,9 @@ func gitLog(cwd string) (commits []gitCommit, branch string, dirty int, err erro
 	ctx, cancel := context.WithTimeout(context.Background(), gitGraphTimeout)
 	defer cancel()
 
-	log := exec.CommandContext(ctx, "git", "-C", cwd, "log",
+	out, err := gitOutput(ctx, "-C", cwd, "log",
 		"-n", "200",
 		"--pretty=format:%h\x1f%H\x1f%P\x1f%s\x1f%D\x1f%ar")
-	out, err := log.Output()
 	if err != nil {
 		// A freshly-inited repo with no commits: git log refuses with a
 		// fatal on stderr, but the repo is real — fall through to the
@@ -274,9 +327,8 @@ func gitLog(cwd string) (commits []gitCommit, branch string, dirty int, err erro
 	// its own timeout: a slow `git log` (cold checkout) must not starve it.
 	sctx, scancel := context.WithTimeout(context.Background(), gitGraphTimeout)
 	defer scancel()
-	status := exec.CommandContext(sctx, "git", "--no-optional-locks", "-C", cwd,
+	sOut, sErr := gitOutput(sctx, "--no-optional-locks", "-C", cwd,
 		"status", "--porcelain", "-b")
-	sOut, sErr := status.Output()
 	if sErr != nil {
 		// The log probe proved this is a real work tree, so a status
 		// failure is transient (timeout, contention, kill). Never swallow
@@ -298,8 +350,7 @@ func gitShow(cwd, hash string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitGraphTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", cwd, "show", "--stat", "--patch", "--find-renames", hash)
-	out, err := cmd.Output()
+	out, err := gitOutput(ctx, "-C", cwd, "show", "--stat", "--patch", "--find-renames", hash)
 	if err != nil {
 		return "", err
 	}
@@ -321,7 +372,7 @@ func gitStatusShort(cwd, path string) (string, error) {
 	if path != "" {
 		args = append(args, "--", path)
 	}
-	out, err := exec.CommandContext(ctx, "git", args...).Output()
+	out, err := gitOutput(ctx, args...)
 	return string(out), err
 }
 
@@ -345,7 +396,7 @@ func gitDiffHEAD(cwd, path string, unified int) (string, error) {
 	if path != "" {
 		args = append(args, "--", path)
 	}
-	out, err := exec.CommandContext(ctx, "git", args...).Output()
+	out, err := gitOutput(ctx, args...)
 	if err != nil {
 		return "", err
 	}
@@ -359,8 +410,7 @@ func gitDiffHEAD(cwd, path string, unified int) (string, error) {
 func gitDiffNoIndex(cwd, rel string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitGraphTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", cwd, "diff", "--color=never", "--no-index", "--stat", "--patch", "--", os.DevNull, rel)
-	out, err := cmd.Output()
+	out, err := gitOutput(ctx, "-C", cwd, "diff", "--color=never", "--no-index", "--stat", "--patch", "--", os.DevNull, rel)
 	if err != nil {
 		var ee *exec.ExitError
 		if !errors.As(err, &ee) || ee.ExitCode() != 1 {

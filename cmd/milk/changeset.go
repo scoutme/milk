@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -65,7 +64,7 @@ func gitTopLevel(cwd string) (string, bool, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), changesetGitTimeout)
 	defer cancel()
 	root := ""
-	out, err := exec.CommandContext(ctx, "git", "-C", cwd, "rev-parse", "--show-toplevel").Output()
+	out, err := gitOutput(ctx, "-C", cwd, "rev-parse", "--show-toplevel")
 	switch {
 	case err == nil:
 		root = strings.TrimSpace(string(out))
@@ -102,8 +101,8 @@ func refreshChangesetCmd(cwd string) tea.Cmd {
 		defer cancel()
 		// -b adds the "##" branch header: one probe feeds both the file
 		// changeset and the git panel's branch/dirty event state (#347).
-		out, err := exec.CommandContext(ctx, "git", "--no-optional-locks", "-C", cwd,
-			"status", "--porcelain", "-uall", "-b").Output()
+		out, err := gitOutput(ctx, "--no-optional-locks", "-C", cwd,
+			"status", "--porcelain", "-uall", "-b")
 		if err != nil {
 			// The toplevel probe proved this is a repo, so this is a
 			// transient failure (timeout, contention): keep the last
