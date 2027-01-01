@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/scoutme/milk/internal/shell"
 	"io"
 	"net/http"
 	"os/exec"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/scoutme/milk/internal/shell"
 )
 
 // tokenCmdTransport runs a shell command to obtain a Bearer token, caches it,

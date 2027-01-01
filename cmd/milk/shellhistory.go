@@ -15,7 +15,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/scoutme/milk/internal/shell"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,6 +22,7 @@ import (
 	"time"
 
 	"github.com/scoutme/milk/internal/config"
+	"github.com/scoutme/milk/internal/shell"
 )
 
 // shellHistoryCmd resolves the history-dump incantation for the user's

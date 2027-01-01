@@ -45,9 +45,21 @@ func TestCommand_Windows(t *testing.T) {
 			if cmd.Args[0] != tc.want || cmd.Args[len(cmd.Args)-1] != "echo hi" {
 				t.Fatalf("got %v, want shell %q", cmd.Args, tc.want)
 			}
+			// Restored from the pre-#619 shellexec test: a bash invocation
+			// must carry -c before the script.
+			if tc.want != "powershell.exe" && cmd.Args[len(cmd.Args)-2] != "-c" {
+				t.Fatalf("bash invocation must carry -c: %v", cmd.Args)
+			}
 			if fallback := tc.want == "powershell.exe"; (Note() != "") != fallback {
 				t.Fatalf("Note() = %q, fallback = %v", Note(), fallback)
 			}
 		})
+	}
+}
+
+// Restored from the pre-#619 shellexec test: a lookup miss must be "".
+func TestOnPath_MissingBinary(t *testing.T) {
+	if got := onPath("definitely-not-a-real-binary-xyz"); got != "" {
+		t.Errorf("onPath(missing) = %q, want empty", got)
 	}
 }

@@ -86,3 +86,44 @@ func TestInitWizardKeepsEscalation(t *testing.T) {
 		t.Error("a rebuild starts from nothing: ask")
 	}
 }
+
+// The init wizard's open-config step: the config is already saved there, so
+// a slash command runs without "cancelled", and anything that is not a
+// yes/no answer becomes the first chat message. Both forwards clear the
+// wizard.
+func TestInitWizard_OpenConfigForwardsNonAnswers(t *testing.T) {
+	m := newTestModelForTokenVelocity(t)
+	m.pendingInit = &initWizardState{step: initStepOpenConfig}
+	m.ta.SetValue("/workflow list")
+	nm, _ := m.handleInitWizardKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	got := nm.(model)
+	if got.pendingInit != nil {
+		t.Fatal("the wizard should be closed after a slash command")
+	}
+	if out := got.transcript.String(); strings.Contains(out, "cancelled") || !strings.Contains(out, "available workflows") {
+		t.Fatalf("the command did not run:\n%s", out)
+	}
+
+	m = newTestModelForTokenVelocity(t)
+	m.pendingInit = &initWizardState{step: initStepOpenConfig}
+	m.ta.SetValue("yess")
+	nm, _ = m.handleInitWizardKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	got = nm.(model)
+	if got.pendingInit != nil {
+		t.Fatal("the wizard should be closed after the final answer")
+	}
+	if out := got.transcript.String(); !strings.Contains(out, "yess") || strings.Contains(out, "cancelled") {
+		t.Fatalf("the answer was not forwarded as the first message:\n%s", out)
+	}
+}
+
+// token_cmd together with a SET api_key_env: the env var is what gets used,
+// so it is what gets reported — token_cmd stays silent (documented
+// precedence).
+func TestAgentLine_CombinedKeySources(t *testing.T) {
+	t.Setenv("MILK_TEST_SET", "x")
+	got := agentLine("primary", config.AgentConfig{Name: "a", Provider: "bearer", APIKeyEnv: "MILK_TEST_SET", TokenCmd: "echo k"})
+	if !strings.Contains(got, "key from $MILK_TEST_SET") || strings.Contains(got, "token_cmd") {
+		t.Errorf("combined key sources:\n%s", got)
+	}
+}

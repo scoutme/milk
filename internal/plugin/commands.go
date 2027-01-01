@@ -3,12 +3,12 @@ package plugin
 import (
 	"bytes"
 	"context"
-	"github.com/scoutme/milk/internal/shell"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/scoutme/milk/internal/shell"
 	"gopkg.in/yaml.v3"
 )
 
