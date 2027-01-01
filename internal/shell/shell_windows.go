@@ -31,30 +31,43 @@ func posixShell() string {
 		}
 	}
 	if git := onPath("git.exe"); git != "" {
-		// <root>\cmd\git.exe or <root>\mingw64\bin\git.exe
-		for dir := filepath.Dir(filepath.Dir(git)); ; dir = filepath.Dir(dir) {
-			if p := filepath.Join(dir, "bin", "bash.exe"); isFile(p) {
+		// <root>\cmd\git.exe or <root>\mingw64\bin\git.exe — at most two
+		// levels up. The cap is deliberate: climbing to the drive root would
+		// accept an unrelated C:\bin\bash.exe, and a stub is never a bash
+		// (same predicate as onPath).
+		dir := filepath.Dir(filepath.Dir(git))
+		for i := 0; i < 2; i++ {
+			if p := filepath.Join(dir, "bin", "bash.exe"); isFile(p) && !isStub(p) {
 				return p
 			}
-			if dir == filepath.Dir(dir) {
+			parent := filepath.Dir(dir)
+			if parent == dir {
 				break
 			}
+			dir = parent
 		}
 	}
 	return ""
 }
 
+// isStub reports whether p is a Windows-provided launcher rather than a real
+// shell: anything under SystemRoot or WindowsApps (the WSL bash.exe shim
+// only prints help for -c).
+func isStub(p string) bool {
+	system := strings.ToLower(filepath.Clean(os.Getenv("SystemRoot"))) + `\`
+	low := strings.ToLower(p)
+	return strings.HasPrefix(low, system) || strings.Contains(low, `\windowsapps\`)
+}
+
 // onPath returns the first name on PATH that is not a Windows-provided stub.
 // exec.LookPath stops at the first hit, which is usually the WSL launcher.
 func onPath(name string) string {
-	system := strings.ToLower(filepath.Clean(os.Getenv("SystemRoot"))) + `\`
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		if !filepath.IsAbs(dir) {
 			continue
 		}
 		p := filepath.Join(dir, name)
-		low := strings.ToLower(p)
-		if strings.HasPrefix(low, system) || strings.Contains(low, `\windowsapps\`) || !isFile(p) {
+		if isStub(p) || !isFile(p) {
 			continue
 		}
 		return p

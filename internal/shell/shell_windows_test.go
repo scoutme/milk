@@ -63,3 +63,29 @@ func TestOnPath_MissingBinary(t *testing.T) {
 		t.Errorf("onPath(missing) = %q, want empty", got)
 	}
 }
+
+// The Git-bash ancestor walk is capped at two levels: a stray bash further
+// up the tree (an unrelated <root>\bin\bash.exe) must not be adopted.
+func TestPosixShell_WalkDepthCap(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SystemRoot", filepath.Join(root, "Windows"))
+	fakeExe(t, root, "bin", "bash.exe") // four levels above git — out of reach
+	gitCmd := filepath.Dir(fakeExe(t, root, "deep", "deeper", "cmd", "git.exe"))
+	t.Setenv("PATH", gitCmd)
+	if p := posixShell(); p != "" {
+		t.Errorf("posixShell = %q, want empty (the only bash is out of walk reach)", p)
+	}
+}
+
+// A walk candidate that is a Windows-provided stub is skipped, exactly like
+// a PATH hit would be.
+func TestPosixShell_WalkSkipsStub(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SystemRoot", filepath.Join(root, "bin")) // the stray shim sits under it
+	fakeExe(t, root, "bin", "bash.exe")
+	gitCmd := filepath.Dir(fakeExe(t, root, "Git", "cmd", "git.exe"))
+	t.Setenv("PATH", gitCmd)
+	if p := posixShell(); p != "" {
+		t.Errorf("posixShell = %q, want empty (the only bash is a stub)", p)
+	}
+}
