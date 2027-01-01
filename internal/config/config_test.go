@@ -2577,3 +2577,13 @@ func TestEffectiveToolDescriptionTier(t *testing.T) {
 		}
 	}
 }
+
+// A key referenced by api_key_env is what /config init writes, so it must not
+// be reported as a missing credential.
+func TestValidate_APIKeyEnvIsACredential(t *testing.T) {
+	for _, w := range Validate(Config{Agent: "mistral", Agents: []AgentConfig{
+		{Name: "mistral", Provider: "bearer", URL: "https://api.mistral.ai", Model: "m", APIKeyEnv: "MISTRAL_API_KEY"},
+	}}) {
+		t.Errorf("unexpected warning: %+v", w)
+	}
+}

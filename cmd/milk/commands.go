@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -1734,6 +1735,9 @@ func (m model) handleConfigOpenCmd() (tea.Model, tea.Cmd) {
 // config_editors list (or built-in defaults). Returns ("", nil) when nothing is found.
 func (m model) resolveEditorCmd() (string, []string) {
 	defaultEditors := []string{"$EDITOR", "$VISUAL", "nano", "vim", "vi"}
+	if runtime.GOOS == "windows" {
+		defaultEditors = []string{"$EDITOR", "$VISUAL", "notepad"}
+	}
 	list := m.st.cfg.ConfigEditors
 	if len(list) == 0 {
 		list = defaultEditors

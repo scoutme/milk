@@ -16,3 +16,6 @@ func killProcGroup(cmd *exec.Cmd) {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 }
+
+// trackProcTree is a no-op: Setpgid already groups what the command starts.
+func trackProcTree(_ *exec.Cmd) (release func()) { return func() {} }

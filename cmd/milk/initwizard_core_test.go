@@ -28,10 +28,14 @@ func localWizardOpts(numAgents int) initWizardOpts {
 // login state, so wizard tests never read the developer's real environment.
 func stubWizardDiscovery(t *testing.T, found []initWizardFinding, claude claudeAuthState) {
 	t.Helper()
-	prevD, prevC := initWizardDiscoverFn, claudeAuthStatusFn
+	prevD, prevC, prevA, prevM := initWizardDiscoverFn, claudeAuthStatusFn, initWizardConfiguredFn, initWizardAgentModelsFn
+	initWizardAgentModelsFn = func(context.Context, config.AgentConfig, string) ([]string, error) { return nil, errors.New("stubbed") }
+	initWizardConfiguredFn = func(string) []initWizardFinding { return nil }
 	initWizardDiscoverFn = func() []initWizardFinding { return found }
 	claudeAuthStatusFn = func() claudeAuthState { return claude }
-	t.Cleanup(func() { initWizardDiscoverFn, claudeAuthStatusFn = prevD, prevC })
+	t.Cleanup(func() {
+		initWizardDiscoverFn, claudeAuthStatusFn, initWizardConfiguredFn, initWizardAgentModelsFn = prevD, prevC, prevA, prevM
+	})
 }
 
 // stubWizardModels fixes what the wizard's local-server probe finds.

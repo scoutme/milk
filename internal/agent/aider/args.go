@@ -1,7 +1,9 @@
 package aider
 
 import (
+	"context"
 	"fmt"
+	"github.com/scoutme/milk/internal/shell"
 	"os"
 	"os/exec"
 	"regexp"
@@ -15,7 +17,7 @@ import (
 // otherwise returns the configured key (literal or from api_key_env).
 func resolveAPIKey(ac config.AgentConfig) string {
 	if ac.TokenCmd != "" {
-		out, err := exec.Command("sh", "-c", ac.TokenCmd).Output()
+		out, err := shell.Command(context.Background(), ac.TokenCmd).Output()
 		if err == nil {
 			if tok := strings.TrimSpace(string(out)); tok != "" {
 				return tok

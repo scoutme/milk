@@ -2,7 +2,7 @@ package mcpauth
 
 import (
 	"context"
-	"os/exec"
+	"github.com/scoutme/milk/internal/shell"
 	"strings"
 
 	"github.com/scoutme/milk/internal/config"
@@ -37,7 +37,7 @@ func ResolveHeader(ctx context.Context, cfg config.MCPServerConfig) (string, err
 		if cfg.TokenCmd == "" {
 			return "", nil
 		}
-		out, err := exec.Command("sh", "-c", cfg.TokenCmd).Output() //nolint:gosec
+		out, err := shell.Command(context.Background(), cfg.TokenCmd).Output()
 		if err != nil {
 			return "", err
 		}

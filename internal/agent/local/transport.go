@@ -2,10 +2,12 @@ package local
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/scoutme/milk/internal/shell"
 	"io"
 	"net/http"
 	"os/exec"
@@ -28,7 +30,7 @@ type tokenCmdTransport struct {
 }
 
 func (t *tokenCmdTransport) fetchToken() (string, error) {
-	out, err := exec.Command("sh", "-c", t.cmd).Output()
+	out, err := shell.Command(context.Background(), t.cmd).Output()
 	if err != nil {
 		return "", fmt.Errorf("token_cmd: %w", err)
 	}

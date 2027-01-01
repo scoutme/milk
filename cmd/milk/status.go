@@ -739,7 +739,7 @@ func (m *model) statusCwd() string {
 	cwd := m.st.cwd
 	if home, err := os.UserHomeDir(); err == nil {
 		if rel, err := filepath.Rel(home, cwd); err == nil && !strings.HasPrefix(rel, "..") {
-			return "~/" + rel
+			return "~/" + filepath.ToSlash(rel)
 		}
 	}
 	return cwd

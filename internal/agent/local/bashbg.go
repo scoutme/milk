@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"fmt"
+	"github.com/scoutme/milk/internal/shell"
 	"os/exec"
 	"sort"
 	"strings"
@@ -393,7 +394,7 @@ func (r *shellRegistry) start(command, dir, owner string) (*bgShell, error) {
 		settled: make(chan struct{}),
 		started: time.Now(),
 	}
-	s.cmd = exec.Command("sh", "-c", command)
+	s.cmd = shell.Command(context.Background(), command)
 	if dir != "" {
 		s.cmd.Dir = dir
 	}
@@ -410,6 +411,7 @@ func (r *shellRegistry) start(command, dir, owner string) (*bgShell, error) {
 		obs.Warn("bgshell.start_failed", "shell", s.id, "owner", owner, "dir", dir, "command", command, "err", err.Error())
 		return nil, err
 	}
+	release := trackProcTree(s.cmd)
 	obs.Info("bgshell.start", "shell", s.id, "owner", owner, "pid", s.cmd.Process.Pid, "dir", dir, "command", command)
 
 	// Fire shell-started before the Wait goroutine exists, so listeners
@@ -419,6 +421,7 @@ func (r *shellRegistry) start(command, dir, owner string) (*bgShell, error) {
 
 	go func() {
 		err := s.cmd.Wait()
+		release()
 		s.mu.Lock()
 		s.finished = true
 		s.finishedAt = time.Now()

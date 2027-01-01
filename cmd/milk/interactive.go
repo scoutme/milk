@@ -99,6 +99,9 @@ type initWizardState struct {
 	// modelChoices are the model names the chosen server reported (local
 	// provider): the model question offers them as a numbered pick list.
 	modelChoices []string
+	// allModels is the service's full list, searched by a typed part of a
+	// name (nil when it was not fetched).
+	allModels []string
 	// modelDefault is the model a blank answer means (suggested by a
 	// discovered provider); "" = the model is asked without a default.
 	modelDefault string
@@ -1006,11 +1009,18 @@ func agentLine(role string, ac config.AgentConfig) string {
 		}
 		authDesc = fmt.Sprintf("AWS SigV4 (region: %s, service: %s)", region, service)
 	default:
-		if ac.APIKey != "" {
-			authDesc = fmt.Sprintf("Bearer token (%s, key set)", provider)
-		} else {
-			authDesc = fmt.Sprintf("Bearer token (%s, key NOT set)", provider)
+		key := "key NOT set"
+		switch {
+		case ac.APIKeyEnv != "" && os.Getenv(ac.APIKeyEnv) != "":
+			key = "key from $" + ac.APIKeyEnv
+		case ac.APIKey != "":
+			key = "key set"
+		case ac.APIKeyEnv != "":
+			key = "$" + ac.APIKeyEnv + " is not set"
+		case ac.TokenCmd != "":
+			key = "key from token_cmd"
 		}
+		authDesc = fmt.Sprintf("Bearer token (%s, %s)", provider, key)
 	}
 
 	extraHeaders := len(ac.Headers)

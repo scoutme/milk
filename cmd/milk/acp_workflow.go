@@ -33,7 +33,7 @@ func acpWorkflowCmd(t *acpTurn, rest string) (string, string) {
 	as := t.as
 	parts := strings.Fields(rest)
 	reg, _ := workflow.LoadRegistry() //nolint:errcheck // load errors are per-file; usable definitions are still returned
-	if len(parts) == 0 {
+	if len(parts) == 0 || parts[0] == "list" {
 		return "available workflows: " + strings.Join(reg.Names(), ", ") +
 			"\nusage: /workflow <name> <task> [--<role> <agent> ...] | resume | status | clear", ""
 	}

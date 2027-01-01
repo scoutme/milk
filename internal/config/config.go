@@ -3345,7 +3345,7 @@ func DirLabel() string {
 	}
 	if home, herr := os.UserHomeDir(); herr == nil {
 		if rel, rerr := filepath.Rel(home, d); rerr == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			return "~/" + rel
+			return "~/" + filepath.ToSlash(rel)
 		}
 	}
 	return d
@@ -3732,9 +3732,9 @@ func Validate(cfg Config) []ValidationWarning {
 			warn(a.Name, fmt.Sprintf("url is required for provider %q — run /config init or edit config", providerDisplay(a.Provider)))
 		}
 
-		// Auth-requiring providers must have api_key or token_cmd.
-		if requiresAuth(a.Provider) && a.APIKey == "" && a.TokenCmd == "" {
-			warn(a.Name, fmt.Sprintf("provider %q requires api_key or token_cmd — run /config init or edit config", providerDisplay(a.Provider)))
+		// Auth-requiring providers must have api_key, api_key_env or token_cmd.
+		if requiresAuth(a.Provider) && a.APIKey == "" && a.APIKeyEnv == "" && a.TokenCmd == "" {
+			warn(a.Name, fmt.Sprintf("provider %q requires api_key, api_key_env or token_cmd — run /config init or edit config", providerDisplay(a.Provider)))
 		}
 	}
 

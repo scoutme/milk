@@ -44,7 +44,7 @@ func initWizardNextStep(st *initWizardState) initWizardStep {
 	case initStepURL:
 		return initStepModel
 	case initStepModel:
-		if initWizardNeedsAuth(p) && st.primary.APIKeyEnv == "" && st.primary.APIKey == "" {
+		if initWizardNeedsAuth(p) && !initWizardHasCredential(st) {
 			return initStepAuth
 		}
 		if initWizardNeedsAWSRegion(p) {
@@ -145,6 +145,7 @@ func initWizardURLPresets(provider string) []initWizardURLPreset {
 			{"OpenRouter", "https://openrouter.ai/api"},
 			{"Groq", "https://api.groq.com/openai"},
 			{"Together", "https://api.together.xyz"},
+			{"Mistral", "https://api.mistral.ai"},
 		}
 	}
 	return nil
@@ -177,7 +178,7 @@ func initWizardProviderDefaultName(provider string) string {
 // Examples what it covers (drawn next to the title in another color).
 var initWizardProviderMenu = []struct{ Value, Title, Examples string }{
 	{"local", "A model on this computer", "Ollama · llama.cpp · LM Studio · vLLM"},
-	{"bearer", "A cloud API key", "OpenRouter · Groq · Together · Copilot · any OpenAI-compatible API"},
+	{"bearer", "A cloud API key", "OpenRouter · Groq · Together · Mistral · Copilot · any OpenAI-compatible API"},
 	{"bedrock", "AWS Bedrock", ""},
 	{"claude-cli", "Claude Code", "uses the claude CLI you already have"},
 	{"aider-cli", "aider", "advanced"},
@@ -248,6 +249,10 @@ func initWizardTake(st *initWizardState, f initWizardFinding) string {
 	st.primary.APIKey = f.Value
 	st.modelDefault = f.Model
 	st.modelChoices = f.Models
+	if f.Agent != nil {
+		st.primary = *f.Agent
+		return green("  ✓ using "+f.Label) + dim(" — keeping its current settings") + "\n"
+	}
 	if f.Claude != nil {
 		st.claude = f.Claude
 	}
@@ -280,7 +285,7 @@ func initWizardPath(st *initWizardState) []initWizardStep {
 	if initWizardNeedsModel(provider) {
 		path = append(path, initStepModel)
 	}
-	if initWizardNeedsAuth(provider) && st.primary.APIKeyEnv == "" && st.primary.APIKey == "" {
+	if initWizardNeedsAuth(provider) && !initWizardHasCredential(st) {
 		path = append(path, initStepAuth)
 	}
 	if initWizardNeedsAWSRegion(provider) {
@@ -289,7 +294,7 @@ func initWizardPath(st *initWizardState) []initWizardStep {
 	if c := st.claude; c != nil && c.Installed && !c.LoggedIn && (!st.loginDone || st.step == initStepClaudeLogin) {
 		path = append(path, initStepClaudeLogin)
 	}
-	if provider != "claude-cli" {
+	if provider != "claude-cli" && !initWizardKeepsEscalation(st) {
 		path = append(path, initStepEscalation)
 	}
 	if len(st.imported) > 0 {
@@ -322,7 +327,7 @@ func initWizardStepLabel(st *initWizardState) string {
 func initWizardProviderFromAnswer(answer string) string {
 	answer = strings.ToLower(strings.TrimSpace(answer))
 	for i, c := range initWizardProviderChoices {
-		if answer == fmt.Sprint(i+1) || answer == c.Value {
+		if answer == fmt.Sprint(i+1) || answer == c.Value || answer == strings.TrimSuffix(c.Value, "-cli") {
 			return c.Value
 		}
 	}
@@ -359,7 +364,7 @@ func initWizardPrompt(st *initWizardState) string {
 			}
 			b.WriteString("\n")
 		}
-		b.WriteString(dim("  other: type aider or subprocess") + "\n")
+		b.WriteString(dim("  or type a name: mistral, groq, deepseek, ollama, … (also: aider, subprocess)") + "\n")
 		b.WriteString(milkTag() + " choice " + dim("[1]") + ": ")
 		return b.String()
 	case initStepURL:
@@ -380,13 +385,17 @@ func initWizardPrompt(st *initWizardState) string {
 			}
 			fmt.Fprintf(&b, "  %d) %s %s%s\n", i+1, bold(fmt.Sprintf("%-10s", p.Name)), initWizardExample(p.URL), def)
 		}
-		b.WriteString(dim("  …or type your own address (a Copilot or Azure URL works too)") + "\n")
+		b.WriteString(dim("  …or type a service name or your own address (a Copilot or Azure URL works too)") + "\n")
 		b.WriteString(milkTag() + " choice or URL " + dim("[1]") + ": ")
 		return b.String()
 	case initStepModel:
 		if len(st.modelChoices) > 0 {
+			src := "✓ available with your key"
+			if st.primary.Provider == "local" {
+				src = "✓ found on your server"
+			}
 			var b strings.Builder
-			b.WriteString(milkTag() + " " + lbl + bold("Which model should it use?") + "  " + green("✓ found on your server") + "\n")
+			b.WriteString(milkTag() + " " + lbl + bold("Which model should it use?") + "  " + green(src) + "\n")
 			for i, m := range st.modelChoices {
 				def := ""
 				if i == 0 {
@@ -394,7 +403,7 @@ func initWizardPrompt(st *initWizardState) string {
 				}
 				fmt.Fprintf(&b, "  %d) %s%s\n", i+1, initWizardExample(m), def)
 			}
-			b.WriteString(dim("  …or type another model name") + "\n")
+			b.WriteString(dim("  …or type a name, or part of one to search") + "\n")
 			b.WriteString(milkTag() + " choice or model name " + dim("[1]") + ": ")
 			return b.String()
 		}
@@ -404,7 +413,7 @@ func initWizardPrompt(st *initWizardState) string {
 			hint = "e.g. claude-sonnet-4.6 · gpt-4o"
 		case isAzureURL(st.primary.URL):
 			hint = "Azure deployment name, e.g. gpt-4.1"
-		case st.primary.Provider == "bearer":
+		case strings.Contains(st.primary.URL, "openrouter.ai"):
 			hint = "e.g. qwen/qwen-2.5-coder-32b-instruct"
 		case st.primary.Provider == "bedrock":
 			hint = "model ARN"
@@ -486,10 +495,14 @@ func initWizardPrompt(st *initWizardState) string {
 	case initStepAgentTools:
 		return milkTag() + " enable any agents as tools? Enter agent names (comma-separated), or leave blank / type 'default' to skip: "
 	case initStepScope:
+		yn := "[y/N]"
+		if initWizardDefaultScope(st) == "local" {
+			yn = "[Y/n]"
+		}
 		return milkTag() + " " + lbl + bold("Where should this config live?") + "\n" +
 			dim("         local:  "+filepath.Join(config.LocalConfigDir, "config.json")+" in this project — overrides the global config here") + "\n" +
 			dim("         global: "+config.DirLabel()+"/config.json — every project") + "\n" +
-			milkTag() + " apply to local? " + dim("[Y/n]") + ": "
+			milkTag() + " apply to local? " + dim(yn) + ": "
 	case initStepOpenConfig:
 		return milkTag() + " open config in editor now? [y/N]: "
 	}

@@ -42,7 +42,7 @@ func LoadRegistry() (*Registry, []error) {
 		if e.IsDir() {
 			continue
 		}
-		data, err := builtinDefinitionsFS.ReadFile(filepath.Join("definitions", e.Name()))
+		data, err := builtinDefinitionsFS.ReadFile("definitions/" + e.Name()) // embed paths always use /
 		if err != nil {
 			errs = append(errs, fmt.Errorf("workflow registry: reading built-in %s: %w", e.Name(), err))
 			continue

@@ -373,7 +373,7 @@ func (a *Agent) sendCacheWarm() {
 func (a *Agent) sendChatCacheWarm(ctx context.Context, model string, msgs []Message, tools []map[string]any, bodyLen int) bool {
 	body, err := json.Marshal(chatRequest{
 		Model:          model,
-		Messages:       msgs,
+		Messages:       a.acceptedMessages(msgs),
 		Tools:          tools,
 		Stream:         false,
 		MaxTokens:      1,

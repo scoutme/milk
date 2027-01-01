@@ -77,7 +77,7 @@ func initWizardStart(cwd string) (*initWizardState, string) {
 	// any other, the servers are offered by the import step.
 	creds, servers := harnessScanFn(cwd)
 	st.imported = servers
-	st.found = foldCredentialFindings(st.found, creds)
+	st.found = initWizardWithConfigured(initWizardConfiguredFn(cwd), foldCredentialFindings(st.found, creds))
 	if len(st.found) > initWizardMaxFindings {
 		st.found = st.found[:initWizardMaxFindings]
 	}
@@ -147,9 +147,16 @@ func initWizardApplyStep(st *initWizardState, answer string, opts initWizardOpts
 		if answer == "" {
 			answer = "1"
 		}
+		if f, ok := initWizardNamed(st, answer); ok {
+			out.WriteString(initWizardTake(st, f))
+			if f.Provider == "local" && f.Agent == nil && len(f.Models) == 0 {
+				out.WriteString(initWizardProbe(st))
+			}
+			break
+		}
 		n, err := strconv.Atoi(answer)
 		if err != nil || n < 1 || n > len(st.found)+1 {
-			out.WriteString(fmt.Sprintf("%s invalid choice — enter 1–%d\n", milkTag(), len(st.found)+1))
+			out.WriteString(fmt.Sprintf("%s invalid choice — enter 1–%d or a service name\n", milkTag(), len(st.found)+1))
 			return initWizardResult{Output: out.String(), Prompt: initWizardPrompt(st)}
 		}
 		if n <= len(st.found) {
@@ -171,16 +178,28 @@ func initWizardApplyStep(st *initWizardState, answer string, opts initWizardOpts
 		}
 		provider := initWizardProviderFromAnswer(answer)
 		if provider == "" {
-			out.WriteString(milkTag() + " invalid choice — enter 1–6 or a provider name\n")
+			if f, ok := initWizardNamed(st, answer); ok {
+				out.WriteString(initWizardTakeNamed(st, f))
+				break
+			}
+			out.WriteString(milkTag() + " invalid choice — enter 1–6 or a service name (mistral, groq, ollama, …)\n")
 			return initWizardResult{Output: out.String(), Prompt: initWizardPrompt(st)}
 		}
 		st.primary.Provider = provider
 		st.primary.Name = initWizardProviderDefaultName(provider)
 
 	case initStepURL:
+		if f, ok := initWizardNamed(st, answer); ok {
+			out.WriteString(initWizardTakeNamed(st, f))
+			break
+		}
 		answer = initWizardPickURL(st.primary.Provider, answer)
 		if answer == "" {
 			out.WriteString(milkTag() + " URL is required\n")
+			return initWizardResult{Output: out.String(), Prompt: initWizardPrompt(st)}
+		}
+		if !initWizardValidURL(answer) {
+			out.WriteString(fmt.Sprintf("%s %q is not a service I know or an address — an address starts with http:// or https://\n", milkTag(), answer))
 			return initWizardResult{Output: out.String(), Prompt: initWizardPrompt(st)}
 		}
 		answer = strings.TrimRight(answer, "/")
@@ -192,6 +211,7 @@ func initWizardApplyStep(st *initWizardState, answer string, opts initWizardOpts
 		}
 		st.primary.URL = answer
 		out.WriteString(initWizardProbe(st))
+		out.WriteString(initWizardUseExportedKey(st))
 		// GitHub Copilot: preset the standard headers automatically.
 		if isCopilotURL(answer) {
 			st.primary.Headers = map[string]string{
@@ -207,9 +227,17 @@ func initWizardApplyStep(st *initWizardState, answer string, opts initWizardOpts
 
 	case initStepModel:
 		answer = initWizardPickModel(st, answer)
+		model, narrowed := initWizardSearchModels(st, answer)
+		if narrowed {
+			return initWizardResult{Prompt: initWizardPrompt(st)}
+		}
+		answer = model
 		if answer == "" && initWizardNeedsModel(st.primary.Provider) {
 			out.WriteString(milkTag() + " model name is required\n")
 			return initWizardResult{Output: out.String(), Prompt: initWizardPrompt(st)}
+		}
+		if answer != st.primary.Model {
+			st.primary.ContextWindowTokens = 0 // it described the previous model
 		}
 		st.primary.Model = answer
 
@@ -267,10 +295,11 @@ func initWizardApplyStep(st *initWizardState, answer string, opts initWizardOpts
 		}
 
 	case initStepScope:
-		// Same options and default as the CLI's "Apply to local? [Y/n]"
-		// prompt: y/local → project-local, n/global → global, blank = y.
+		// y/local → project-local, n/global → global.
 		switch strings.ToLower(answer) {
-		case "", "y", "yes", "local":
+		case "":
+			st.scope = initWizardDefaultScope(st)
+		case "y", "yes", "local":
 			st.scope = "local"
 		case "n", "no", "global":
 			st.scope = "global"
@@ -318,9 +347,13 @@ func initWizardApplyStep(st *initWizardState, answer string, opts initWizardOpts
 	}
 
 	st.step = initWizardNextStep(st)
+	if st.step == initStepModel {
+		out.WriteString(initWizardLoadModels(st))
+	}
 	// A claude-cli primary already is Claude Code: escalating to it again is
 	// meaningless, so the question is not asked.
-	if st.step == initStepEscalation && st.primary.Provider == "claude-cli" {
+	// Neither is it asked when the config already has an escalation agent.
+	if st.step == initStepEscalation && (st.primary.Provider == "claude-cli" || initWizardKeepsEscalation(st)) {
 		st.escCLI = false
 		st.step = initWizardNextStep(st)
 	}
@@ -485,6 +518,8 @@ func commitInitWizardConfig(st *initWizardState) (config.Config, string, error) 
 	}
 	if escalation != nil {
 		sb.WriteString(fmt.Sprintf("%s escalation: %s  (claude-cli)\n", milkTag(), bold(escalation.Name)))
+	} else if cfg.EscalationAgent != "" {
+		sb.WriteString(fmt.Sprintf("%s escalation: %s  (unchanged)\n", milkTag(), bold(cfg.EscalationAgent)))
 	}
 	if mergeNote != "" {
 		sb.WriteString(mergeNote)
@@ -716,7 +751,9 @@ func initWizardFieldFor(st *initWizardState, opts initWizardOpts) initWizardFiel
 		case isAzureURL(st.primary.URL):
 			f.Examples = []string{"gpt-4.1"}
 		case st.primary.Provider == "bearer":
-			f.Examples = []string{"meta-llama/llama-3.1-8b-instruct"}
+			if strings.Contains(st.primary.URL, "openrouter.ai") {
+				f.Examples = []string{"meta-llama/llama-3.1-8b-instruct"}
+			}
 		case st.primary.Provider == "aider-cli":
 			f.Examples = []string{"gpt-4o"}
 		case st.primary.Provider == "local":
@@ -765,7 +802,7 @@ func initWizardFieldFor(st *initWizardState, opts initWizardOpts) initWizardFiel
 		}
 		return f
 	case initStepScope:
-		return initWizardField{Name: "scope", Label: "where should this config live?", Kind: "select", Default: "local",
+		return initWizardField{Name: "scope", Label: "where should this config live?", Kind: "select", Default: initWizardDefaultScope(st),
 			Options: []initWizardChoice{
 				{"local", "local project — " + filepath.Join(config.LocalConfigDir, "config.json") + " (overrides global here)"},
 				{"global", "global — " + config.DirLabel() + "/config.json (every project)"},
