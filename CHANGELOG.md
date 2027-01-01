@@ -15,12 +15,12 @@ the next release's entry.
   a `\\wsl.localhost\...` (or any `\\server\share`) path had every git
   invocation rejected with *"detected dubious ownership"*: a network share
   cannot carry trustworthy Unix ownership metadata, so git refuses to operate
-  on the repository and the git panel reported "not a git repository" (the
-  file index silently fell back to the plain walk). Every git plumbing call
-  now retries once, when git prints that exact rejection, with the
-  per-invocation exception git itself suggests (`-c safe.directory=<repo
-  path>`) — no global config is touched, and normal (non-UNC) paths run
-  exactly as before.
+  on the repository. The rejection is classified as a transient failure, so
+  the git panel sat on "(loading…)" forever retrying, and the file index
+  silently fell back to the plain walk. Every git plumbing call now retries
+  once, when git prints that exact rejection, with the per-invocation
+  exception git itself suggests (`-c safe.directory=<repo path>`) — no
+  global config is touched, and normal (non-UNC) paths run exactly as before.
 
 ## [1.2.1] "Wok Twin" — 2026-12-31
 
