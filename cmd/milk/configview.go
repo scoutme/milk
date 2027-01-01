@@ -156,22 +156,7 @@ func activeConfigDir(st *interactiveState) string {
 // interactive editor in, but it can still hand the file to the desktop of the
 // machine milk runs on. It is a variable so tests can stub the side effect.
 var openPathDetached = func(path string) (string, error) {
-	type opener struct {
-		bin  string
-		args []string
-	}
-	var candidates []opener
-	switch runtime.GOOS {
-	case "darwin":
-		candidates = []opener{{"open", []string{path}}}
-	case "windows":
-		candidates = []opener{
-			{"rundll32", []string{"url.dll,FileProtocolHandler", path}},
-			{"cmd", []string{"/c", "start", "", path}},
-		}
-	default:
-		candidates = []opener{{"xdg-open", []string{path}}}
-	}
+	candidates := fileOpenerCandidates(runtime.GOOS, path) // noun table: goos_defaults.go
 	var tried []string
 	for _, c := range candidates {
 		tried = append(tried, c.bin)

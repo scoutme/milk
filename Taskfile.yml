@@ -2,7 +2,11 @@
 version: '3'
 
 vars:
-  BIN: ~/.local/bin/milk
+  GOOS:
+    sh: go env GOOS
+  # BIN is OS-aware so `task build` lands where the platform's installer
+  # puts milk (install.ps1 on Windows, ~/.local/bin elsewhere).
+  BIN: '{{if eq .GOOS "windows"}}{{env "LOCALAPPDATA"}}\milk\bin\milk.exe{{else}}~/.local/bin/milk{{end}}'
   CMD: ./cmd/milk
   VERSION:
     sh: git describe --tags --always --dirty 2>/dev/null || echo dev
@@ -21,7 +25,9 @@ tasks:
   fmt:
     desc: Format source code
     cmds:
-      - find . -name '*.go' | grep -v vendor | xargs gofmt -s -w
+      # gofmt walks directories itself — no find|xargs pipeline, which needs
+      # POSIX tools and breaks on Windows UNC working directories.
+      - gofmt -s -w .
 
   build:
     desc: Compile and install binary to DEST (default {{.BIN}})
@@ -37,7 +43,16 @@ tasks:
     cmds:
       - task: build
         vars:
-          DEST: ./milk
+          DEST: '{{if eq .GOOS "windows"}}./milk.exe{{else}}./milk{{end}}'
+
+  build:win:
+    desc: Cross-compile milk.exe from the side where go can read this tree (WSL/Linux) - Windows go cannot lock go.mod on wsl.localhost shares
+    cmds:
+      # The GOOS prefix must be in the command itself: go-task's task-level
+      # env: does not reach the go build inside a nested task call, and a
+      # silent fallback builds a LINUX binary named .exe (verified: `file`
+      # said ELF). Always check `file milk.exe` says PE32+ after building.
+      - GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "{{.LDFLAGS}}" -o ./milk.exe {{.CMD}}
 
   test:
     desc: Run all tests

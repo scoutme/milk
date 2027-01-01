@@ -9,6 +9,37 @@ the next release's entry.
 
 ## [Unreleased]
 
+### Added
+
+- **`/config init` knows the providers** — the setup wizard types service
+  names for API keys (Mistral, MiMo, …), offers the local server's model
+  list as a numbered pick list with name search, keeps the settings of an
+  agent you already configured (its escalation included, the question
+  skipped), and finds more credentials on disk. (#619)
+
+### Fixed
+
+- **Strict providers get clean requests** — Mistral (422) and Gemini (400)
+  reject the whole request over unknown fields: `seed` is now
+  provider-gated (still sent where accepted — one seed per retry budget,
+  so a replay is byte-identical to the request the backend dropped) and
+  `reasoning_content` is stripped from Mistral history. Response content
+  parses as typed blocks with **any** thinking shape a provider sends
+  (plain string, list of objects, list of strings) — a malformed block
+  used to drop the whole chunk, losing the start of answers. (#619 and
+  follow-up)
+- **Windows shell and paths** — a real bash is preferred over the WSL
+  launcher stubs (Git Bash/MSYS2/Cygwin located through git's own
+  install, PowerShell as the announced fallback), embedded workflows
+  resolve next to the executable, dropped `C:\` paths are accepted, and
+  the default editor list is per-OS. (#619)
+- **direct-bash names its shell** — the pane's identity note says which
+  shell picked up the command (Git Bash, MSYS2, Cygwin, PowerShell), and
+  the Windows shell picker now verifies candidates behaviorally: a shim
+  the path heuristic cannot see (or a lost `SystemRoot`) is rejected by
+  asking the candidate itself (`WSL_DISTRO_NAME` probe) instead of
+  trusting a path prefix.
+
 ### Fixed
 
 - **git panels work on UNC working directories** — a Windows milk started on

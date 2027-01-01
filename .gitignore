@@ -1,5 +1,6 @@
 # Build output
 /milk
+/milk.exe
 /dist/
 
 # Go toolchain

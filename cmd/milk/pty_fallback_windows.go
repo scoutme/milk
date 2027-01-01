@@ -4,10 +4,10 @@ package main
 
 import (
 	"context"
-	"github.com/scoutme/milk/internal/shell"
 	"os"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/scoutme/milk/internal/shell"
 )
 
 // launchDirectBashFallback runs shellCmd with stdout/stderr piped and
@@ -22,9 +22,11 @@ import (
 //
 // Direct-bash commands are typed assuming POSIX shell syntax (pipes,
 // ls/grep/...), so a POSIX shell is preferred when one is on PATH (Git Bash,
-// MSYS2, Cygwin, WSL interop all provide "bash" or "sh"); cmd.exe is the
-// last resort and only understands native Windows commands.
+// MSYS2, Cygwin, WSL interop all provide "bash" or "sh"); when none is
+// found the fallback is PowerShell (internal/shell), which at least
+// understands a superset of native Windows commands.
 func (m model) launchDirectBashFallback(shellCmd string) (tea.Model, tea.Cmd) {
+	m.appendTranscript(directBashViaLine(shell.Describe()))
 	cmd := shell.Command(context.Background(), shellCmd)
 	cmd.Env = os.Environ()
 	setPdeathsig(cmd)

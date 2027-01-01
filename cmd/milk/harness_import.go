@@ -27,7 +27,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -237,20 +236,6 @@ func claudeSettingsFiles(home, cwd string) []string {
 		)
 	}
 	return paths
-}
-
-// claudeDesktopConfigPath is Claude Desktop's config file for this OS. It is
-// always derived from home (not %APPDATA%) so a sandboxed home sandboxes the
-// scan with it.
-func claudeDesktopConfigPath(home string) string {
-	switch runtime.GOOS {
-	case "darwin":
-		return filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
-	case "windows":
-		return filepath.Join(home, "AppData", "Roaming", "Claude", "claude_desktop_config.json")
-	default:
-		return filepath.Join(home, ".config", "Claude", "claude_desktop_config.json")
-	}
 }
 
 // harnessLabel names a source file for display: ~-shortened against home.

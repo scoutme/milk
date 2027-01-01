@@ -178,3 +178,29 @@ func TestInitWizard_SaysWhenTheKeyIsRejected(t *testing.T) {
 		t.Errorf("output %q prompt %q", res.Output, res.Prompt)
 	}
 }
+
+// A pick number is read against the list being shown — the narrowed one
+// after a search. Out of range it must re-ask: it used to fall through as a
+// model name, and then as a substring search key ("7" would match any model
+// containing "7").
+func TestInitWizard_ModelPickOutOfRange(t *testing.T) {
+	t.Setenv("MILK_CONFIG_ROOT", t.TempDir())
+	t.Setenv("MISTRAL_API_KEY", "test-key-not-real-123")
+	stubWizardModels(t, nil, errors.New("no server"))
+	initWizardAgentModelsFn = func(_ context.Context, ac config.AgentConfig, prefer string) ([]string, error) {
+		return []string{"mistral-small-latest", "mistral-large-4", "mistral-large-2512", "codestral-2508"}, nil
+	}
+	st, _ := initWizardStart("")
+	initWizardApply(st, "mistral", localWizardOpts(0))
+	res := initWizardApply(st, "7", localWizardOpts(0))
+	if st.primary.Model != "" || !strings.Contains(res.Output, "no such choice") || res.Prompt == "" {
+		t.Fatalf("model = %q, output = %q, want a re-ask", st.primary.Model, res.Output)
+	}
+	// Narrow first ("large" → 2 hits), then the numbering is the narrowed
+	// list's: 2 = mistral-large-2512 (the full list's 2 is mistral-large-4).
+	initWizardApply(st, "large", localWizardOpts(0))
+	res = initWizardApply(st, "2", localWizardOpts(0))
+	if st.primary.Model != "mistral-large-2512" {
+		t.Errorf("model = %q after narrowing, want mistral-large-2512 (prompt was %q)", st.primary.Model, res.Prompt)
+	}
+}
