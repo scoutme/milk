@@ -64,13 +64,35 @@ func TestParseInitArgs(t *testing.T) {
 	}
 }
 
-// TestInitWizardScopeStep_DefaultLocal: the blank answer takes "local" — the
-// CLI prompt's "[Y/n]" default — and the commit lands in the wizard's dir.
+// TestInitWizardScopeStep_DefaultGlobal: with no project config, the blank
+// answer saves for every project, so the setup isn't lost in the next folder.
+func TestInitWizardScopeStep_DefaultGlobal(t *testing.T) {
+	root := t.TempDir()
+	prev := config.SetRoot(root)
+	defer config.SetRoot(prev)
+	stubWizardModels(t, nil, errors.New("no server"))
+	st, _ := initWizardStart(t.TempDir())
+	for _, in := range []string{"1", "", "m", "n", "", ""} {
+		initWizardApply(st, in, localWizardOpts(1))
+	}
+	if _, err := os.Stat(filepath.Join(root, "config.json")); st.scope != "global" || err != nil {
+		t.Errorf("scope = %q, global config: %v", st.scope, err)
+	}
+}
+
+// TestInitWizardScopeStep_DefaultLocal: a project that already has its own
+// config keeps it as the blank answer, and the commit lands in the wizard's dir.
 func TestInitWizardScopeStep_DefaultLocal(t *testing.T) {
 	prev := config.SetRoot(t.TempDir())
 	defer config.SetRoot(prev)
 	stubWizardModels(t, nil, errors.New("no server"))
 	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, config.LocalConfigDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, config.LocalConfigDir, "config.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	st, _ := initWizardStart(dir)
 	opts := localWizardOpts(1)

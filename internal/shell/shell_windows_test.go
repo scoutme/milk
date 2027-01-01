@@ -1,0 +1,53 @@
+//go:build windows
+
+package shell
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func fakeExe(t *testing.T, elem ...string) string {
+	t.Helper()
+	p := filepath.Join(elem...)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestCommand_Windows(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SystemRoot", filepath.Join(root, "Windows"))
+	wsl := filepath.Dir(fakeExe(t, root, "Windows", "System32", "bash.exe"))
+	store := filepath.Dir(fakeExe(t, root, "Microsoft", "WindowsApps", "bash.exe"))
+	msys := fakeExe(t, root, "msys64", "usr", "bin", "bash.exe")
+	gitCmd := filepath.Dir(fakeExe(t, root, "Git", "cmd", "git.exe"))
+	gitBash := fakeExe(t, root, "Git", "bin", "bash.exe")
+
+	for name, tc := range map[string]struct {
+		path []string
+		want string
+	}{
+		"real bash behind the WSL launchers":    {[]string{wsl, store, filepath.Dir(msys)}, msys},
+		"Git for Windows with only git on PATH": {[]string{wsl, gitCmd}, gitBash},
+		"only the WSL launchers":                {[]string{wsl, store}, "powershell.exe"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("PATH", strings.Join(tc.path, ";"))
+			cmd := Command(context.Background(), "echo hi")
+			if cmd.Args[0] != tc.want || cmd.Args[len(cmd.Args)-1] != "echo hi" {
+				t.Fatalf("got %v, want shell %q", cmd.Args, tc.want)
+			}
+			if fallback := tc.want == "powershell.exe"; (Note() != "") != fallback {
+				t.Fatalf("Note() = %q, fallback = %v", Note(), fallback)
+			}
+		})
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -809,6 +810,18 @@ func (m model) handleInitWizardKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		answer := strings.TrimSpace(m.ta.Value())
+		if strings.HasPrefix(answer, "/") { // a command, never an answer
+			if m.pendingInit.step != initStepOpenConfig { // there it is already saved
+				m.appendTranscript("\n" + milkTag() + " cancelled\n")
+			}
+			m.pendingInit = nil
+			return m.handleKey(msg)
+		}
+		// Saved and active: anything but yes/no is the first message.
+		if m.pendingInit.step == initStepOpenConfig && !slices.Contains([]string{"", "y", "yes", "n", "no"}, strings.ToLower(answer)) {
+			m.pendingInit = nil
+			return m.handleKey(msg)
+		}
 		m.ta.Reset()
 		m.syncLayout()
 		m.appendTranscript(answer + "\n")
@@ -892,7 +905,7 @@ func switchAgentPrompt(step switchAgentStep, names []string) string {
 	case switchStepName:
 		return milkTag() + " agent name [" + strings.Join(names, ", ") + "]:"
 	case switchStepRole:
-		return milkTag() + " role [primary/escalation]:"
+		return milkTag() + " role [primary/escalation] (Enter = primary · Esc cancels):"
 	}
 	return ""
 }
@@ -958,6 +971,11 @@ func (m model) handleSwitchAgentKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "enter":
 		answer := strings.TrimSpace(m.ta.Value())
+		if strings.HasPrefix(answer, "/") { // a command, never an answer
+			m.pendingSwitch = nil
+			m.appendTranscript("\n" + milkTag() + " cancelled\n")
+			return m.handleKey(msg)
+		}
 		m.ta.Reset()
 		m.syncLayout()
 		m.appendTranscript(answer + "\n")
@@ -996,6 +1014,9 @@ func (m model) handleSwitchAgentKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 		case switchStepRole:
 			role := strings.ToLower(answer)
+			if role == "" {
+				role = "primary"
+			}
 			if role != "primary" && role != "escalation" {
 				m.appendTranscript(fmt.Sprintf("%s unknown role %q — use primary or escalation\n", milkTag(), answer))
 				m.appendTranscript(switchAgentPrompt(switchStepRole, nil) + " ")

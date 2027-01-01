@@ -60,7 +60,7 @@ func (m model) handleWorkflowCmd(args string) (tea.Model, tea.Cmd) {
 		obs.Info("workflow.registry.load_error", "error", e.Error())
 	}
 
-	if len(parts) == 0 {
+	if len(parts) == 0 || parts[0] == "list" {
 		// List available workflows.
 		m.appendTranscript(milkTag() + " available workflows:\n  " + strings.Join(reg.Names(), ", ") + "\n\nUsage:\n  /workflow <name> [task] [--<role> <agent> ...]\n  /workflow status       — show the running workflow\n  /workflow cancel       — stop the running workflow (resumable)\n  /workflow resume       — resume workflow from last checkpoint\n  /workflow reconfigure  — reassign agent roles without losing saved state\n  /workflow clear        — delete saved state for this session\n")
 		return m, nil
@@ -410,6 +410,9 @@ func (m *model) cancelRunningWorkflow() bool {
 	m.workflowCancelled = true
 	m.cancelWorkflow()
 	m.cancelWorkflow = nil
+	// Its open question has nobody left to answer.
+	m.pendingWorkflowQuestions = ""
+	m.workflowAnswersCh = nil
 	return true
 }
 

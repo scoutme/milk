@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/scoutme/milk/internal/shell"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -103,7 +103,7 @@ func ensureServerRunning(ctx context.Context, url, runCmd, agentName string) err
 		logFile, _ = os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	}
 
-	cmd := exec.Command("sh", "-c", runCmd)
+	cmd := shell.Command(context.Background(), runCmd)
 	cmd.SysProcAttr = detachedSysProcAttr()
 	if logFile != nil {
 		cmd.Stdout = logFile

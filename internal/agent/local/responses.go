@@ -229,7 +229,7 @@ func (a *Agent) responsesStreamCompletion(ctx context.Context, msgs []Message, t
 			"model", a.model, "agent", a.logRole(),
 			"status", httpResp.StatusCode, "body", string(b),
 			"elapsed", time.Since(inferenceStart).String())
-		return "", "", nil, false, "", fmt.Errorf("inference server error %d: %s", httpResp.StatusCode, b)
+		return "", "", nil, false, "", serverError(httpResp.StatusCode, b)
 	}
 
 	det := NewStreamDetector(a.detectedFormat)

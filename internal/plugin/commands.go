@@ -3,8 +3,8 @@ package plugin
 import (
 	"bytes"
 	"context"
+	"github.com/scoutme/milk/internal/shell"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -244,7 +244,7 @@ func (c Command) expandSnippet(snippet string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), expansionTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", trimmed)
+	cmd := shell.Command(ctx, trimmed)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf

@@ -256,8 +256,8 @@ type chatRequest struct {
 	StreamOptions *struct {
 		IncludeUsage bool `json:"include_usage"`
 	} `json:"stream_options,omitempty"`
+	// No "seed": Mistral (422) and Gemini (400) reject the whole request over it.
 	Temperature float64 `json:"temperature"`
-	Seed        int64   `json:"seed,omitempty"`
 	// MaxTokens caps completion length; omitted when 0 so ordinary requests
 	// marshal byte-for-byte as before. Set to 1 by the cache re-prime
 	// (issue #471).
@@ -273,9 +273,9 @@ type chatRequest struct {
 type streamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content          string     `json:"content"`
-			ReasoningContent string     `json:"reasoning_content"`
-			ToolCalls        []toolCall `json:"tool_calls"`
+			Content          contentText `json:"content"`
+			ReasoningContent string      `json:"reasoning_content"`
+			ToolCalls        []toolCall  `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -5195,10 +5195,6 @@ func (a *Agent) streamCompletionLoop(ctx context.Context, msgs []Message, tools 
 	imageDropped := func(imageTokens int64) bool {
 		return checkImageDrop && imageUsageDropped(imageTokens)
 	}
-	// One seed for the whole retry budget: a replay is then byte-identical
-	// to the request the backend dropped (the property the retry relies on),
-	// instead of a differently-sampled near-copy.
-	seed := time.Now().UnixNano()
 	type attemptResult struct {
 		text, fallbackRaw, reasoningText string
 		tcs                              []toolCall
@@ -5221,7 +5217,7 @@ func (a *Agent) streamCompletionLoop(ctx context.Context, msgs []Message, tools 
 			attemptOut = buf
 		}
 		var usage usageReport
-		t, fr, tc, ef, rt, imageTokens, err := a.streamCompletionOnce(ctx, msgs, tools, attemptOut, userMsgIdx, seed, &usage)
+		t, fr, tc, ef, rt, imageTokens, err := a.streamCompletionOnce(ctx, msgs, tools, attemptOut, userMsgIdx, &usage)
 		if err != nil {
 			// A later attempt's transport error must not throw away an
 			// earlier attempt's buffered response — it is at worst the same
@@ -5335,17 +5331,16 @@ func (a *Agent) promptCacheKeyFor(ctx context.Context) string {
 // streamCompletion's doc comment for why callers care. usage is filled but
 // never charged here: streamCompletion calls recordUsage exactly once, for the
 // attempt whose response it returns.
-func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools []map[string]any, out io.Writer, userMsgIdx int, seed int64, usage *usageReport) (string, string, []toolCall, bool, string, int64, error) {
+func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools []map[string]any, out io.Writer, userMsgIdx int, usage *usageReport) (string, string, []toolCall, bool, string, int64, error) {
 	req := chatRequest{
 		Model:    a.model,
-		Messages: msgs,
+		Messages: a.acceptedMessages(msgs),
 		Tools:    tools,
 		Stream:   true,
 		StreamOptions: &struct {
 			IncludeUsage bool `json:"include_usage"`
 		}{IncludeUsage: true},
 		Temperature:    1.0,
-		Seed:           seed,
 		PromptCacheKey: a.promptCacheKeyFor(ctx),
 	}
 
@@ -5367,7 +5362,7 @@ func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools 
 				break
 			}
 			msgs = next
-			req.Messages = msgs
+			req.Messages = a.acceptedMessages(msgs)
 			body, err = json.Marshal(req)
 			if err != nil {
 				return "", "", nil, false, "", 0, err
@@ -5449,7 +5444,7 @@ func (a *Agent) streamCompletionOnce(ctx context.Context, msgs []Message, tools 
 			a.noteTokenDensity(len(body)-imageDataBytes(req.Messages), overflow.promptTokens)
 			return "", "", nil, false, "", 0, overflow
 		}
-		return "", "", nil, false, "", 0, fmt.Errorf("inference server error %d: %s", httpResp.StatusCode, b)
+		return "", "", nil, false, "", 0, serverError(httpResp.StatusCode, b)
 	}
 
 	det := NewStreamDetector(a.detectedFormat)
@@ -5781,6 +5776,7 @@ func (a *Agent) scanSSE(
 			}
 		}
 		for _, choice := range chunk.Choices {
+			choice.Delta.ReasoningContent += choice.Delta.Content.Thinking
 			if choice.Delta.ReasoningContent != "" {
 				markOutput()
 				reasoningBuf.WriteString(choice.Delta.ReasoningContent)
@@ -5804,10 +5800,10 @@ func (a *Agent) scanSSE(
 					break
 				}
 			}
-			if choice.Delta.Content != "" {
+			if choice.Delta.Content.Text != "" {
 				markOutput()
 			}
-			processContentToken(choice.Delta.Content, det, textBuf, out)
+			processContentToken(choice.Delta.Content.Text, det, textBuf, out)
 			if len(choice.Delta.ToolCalls) > 0 {
 				markOutput()
 			}
@@ -5989,7 +5985,7 @@ func (a *Agent) Classify(ctx context.Context, prompt string) (bool, error) {
 	var result struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content contentText `json:"content"`
 			} `json:"Message"`
 		} `json:"choices"`
 		Usage *struct {
@@ -6007,7 +6003,7 @@ func (a *Agent) Classify(ctx context.Context, prompt string) (bool, error) {
 	if len(result.Choices) == 0 {
 		return false, nil
 	}
-	answer := strings.TrimSpace(strings.ToLower(result.Choices[0].Message.Content))
+	answer := strings.TrimSpace(strings.ToLower(result.Choices[0].Message.Content.Text))
 	return strings.HasPrefix(answer, "escalate"), nil
 }
 
@@ -6057,11 +6053,15 @@ func (a *Agent) Summarize(ctx context.Context, text string) (string, session.Tok
 		return "", session.TokenUsage{}, fmt.Errorf("inference server unreachable: %w", err)
 	}
 	defer httpResp.Body.Close()
+	if httpResp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(httpResp.Body)
+		return "", session.TokenUsage{}, serverError(httpResp.StatusCode, b)
+	}
 
 	var result struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content contentText `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 		Usage *struct {
@@ -6080,7 +6080,7 @@ func (a *Agent) Summarize(ctx context.Context, text string) (string, session.Tok
 	if len(result.Choices) == 0 {
 		return "", usage, errors.New("compaction: no choices in response")
 	}
-	return strings.TrimSpace(result.Choices[0].Message.Content), usage, nil
+	return strings.TrimSpace(result.Choices[0].Message.Content.Text), usage, nil
 }
 
 // Ping checks whether the inference server is reachable and pre-seeds the

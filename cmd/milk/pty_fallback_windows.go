@@ -3,8 +3,9 @@
 package main
 
 import (
+	"context"
+	"github.com/scoutme/milk/internal/shell"
 	"os"
-	"os/exec"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -24,7 +25,7 @@ import (
 // MSYS2, Cygwin, WSL interop all provide "bash" or "sh"); cmd.exe is the
 // last resort and only understands native Windows commands.
 func (m model) launchDirectBashFallback(shellCmd string) (tea.Model, tea.Cmd) {
-	cmd := fallbackShellCommand(shellCmd)
+	cmd := shell.Command(context.Background(), shellCmd)
 	cmd.Env = os.Environ()
 	setPdeathsig(cmd)
 
@@ -53,13 +54,4 @@ func (m model) launchDirectBashFallback(shellCmd string) (tea.Model, tea.Cmd) {
 	return m, func() tea.Msg {
 		return directBashDoneMsg{err: cmd.Wait()}
 	}
-}
-
-func fallbackShellCommand(shellCmd string) *exec.Cmd {
-	for _, sh := range []string{"bash", "sh"} {
-		if path, err := exec.LookPath(sh); err == nil {
-			return exec.Command(path, "-c", shellCmd)
-		}
-	}
-	return exec.Command("cmd", "/C", shellCmd)
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/scoutme/milk/internal/shell"
 	"io"
 	"net/http"
 	"net/url"
@@ -1439,7 +1440,7 @@ func runBash(ctx context.Context, args map[string]any, cwd string) (string, bool
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := shellCommandContext(ctx, command)
+	cmd := shell.Command(ctx, command)
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -1461,6 +1462,8 @@ func runBash(ctx context.Context, args map[string]any, cwd string) (string, bool
 		return toolResult{Error: err.Error(), ExitCode: -1}.String(), false
 	}
 
+	defer trackProcTree(cmd)()
+
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
@@ -1475,7 +1478,7 @@ func runBash(ctx context.Context, args map[string]any, cwd string) (string, bool
 		if err == nil {
 			return toolResult{
 				Output:   stdout.String(),
-				Error:    stderr.String() + shellUsedNote(),
+				Error:    stderr.String() + shell.Note(),
 				ExitCode: 0,
 			}.String(), false
 		}
@@ -1491,7 +1494,7 @@ func runBash(ctx context.Context, args map[string]any, cwd string) (string, bool
 		}
 		return toolResult{
 			Output:   stdout.String(),
-			Error:    stderr.String() + shellUsedNote(),
+			Error:    stderr.String() + shell.Note(),
 			ExitCode: code,
 		}.String(), false
 	case <-ctx.Done():
@@ -2334,7 +2337,7 @@ func (a *Agent) postEditCheck(name, result, cwd string) string {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", a.postEditCommand)
+	cmd := shell.Command(ctx, a.postEditCommand)
 	if cwd != "" {
 		cmd.Dir = cwd
 	}

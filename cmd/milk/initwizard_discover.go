@@ -18,21 +18,25 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/scoutme/milk/internal/config"
 )
 
 // initWizardFinding is one thing discovery found that the user can pick.
 type initWizardFinding struct {
-	Name     string           // agent name written to the config ("openrouter", "ollama", "claude")
-	Label    string           // what the user sees ("OpenRouter")
-	Detail   string           // where/how it was found, never a secret value
-	Provider string           // local | bearer | claude-cli
-	URL      string           // endpoint ("" for claude-cli)
-	KeyEnv   string           // env var holding the key (bearer findings)
-	Value    string           // literal key (SECRET) when it lives only in another harness's config
-	Origin   string           // source file for harness-imported findings ("~/.claude/settings.json")
-	Model    string           // suggested model ("" = ask)
-	Models   []string         // models the server reported (local findings)
-	Claude   *claudeAuthState // Claude Code's login state (claude-cli findings)
+	Name       string              // agent name written to the config ("openrouter", "ollama", "claude")
+	Label      string              // what the user sees ("OpenRouter")
+	Detail     string              // where/how it was found, never a secret value
+	Provider   string              // local | bearer | claude-cli
+	URL        string              // endpoint ("" for claude-cli)
+	KeyEnv     string              // env var holding the key (bearer findings)
+	Value      string              // literal key (SECRET) when it lives only in another harness's config
+	Origin     string              // source file for harness-imported findings ("~/.claude/settings.json")
+	Model      string              // suggested model ("" = ask)
+	Models     []string            // models the server reported (local findings)
+	Claude     *claudeAuthState    // Claude Code's login state (claude-cli findings)
+	Agent      *config.AgentConfig // an agent already in the config: picking it keeps all its settings
+	Escalation string              // the config's escalation agent (configured agents only)
 }
 
 // initWizardKeySource describes one provider whose key is commonly exported.
@@ -49,6 +53,8 @@ var initWizardKeySources = []initWizardKeySource{
 	{"DEEPSEEK_API_KEY", "deepseek", "DeepSeek", "https://api.deepseek.com", "deepseek-chat", "https://platform.deepseek.com/api_keys"},
 	{"OPENAI_API_KEY", "openai", "OpenAI", "https://api.openai.com", "gpt-4o-mini", "https://platform.openai.com/api-keys"},
 	{"ANTHROPIC_API_KEY", "anthropic", "Anthropic API", "https://api.anthropic.com", "claude-haiku-4-5", "https://console.anthropic.com/settings/keys"},
+	{"MISTRAL_API_KEY", "mistral", "Mistral", "https://api.mistral.ai", "mistral-small-latest", "https://console.mistral.ai/api-keys"},
+	{"MIMO_API_KEY", "mimo", "MiMo", "https://api.xiaomimimo.com", "mimo-v2.6-flash", "https://platform.xiaomimimo.com"},
 }
 
 // initWizardKeysPageFor returns the page where a user creates a key for the
@@ -164,9 +170,10 @@ func initWizardDiscover() []initWizardFinding {
 	return found
 }
 
-// initWizardMaxFindings keeps the opening question short: the best few, in
-// order (Claude Code, running servers, then exported keys).
-const initWizardMaxFindings = 4
+// initWizardMaxFindings bounds the opening list. It is high enough that a key
+// the machine has is not silently dropped: a missing entry reads as "milk
+// didn't find it".
+const initWizardMaxFindings = 20
 
 func capModels(m []string) []string {
 	if len(m) > initWizardMaxModelChoices {

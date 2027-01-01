@@ -4811,8 +4811,9 @@ func (m model) handleEnter() (tea.Model, tea.Cmd) {
 	m.histIdx = -1
 	m.saved = ""
 
-	// If we're collecting designer disambiguation answers, send them to the workflow.
-	if m.pendingWorkflowQuestions != "" {
+	// If we're collecting designer disambiguation answers, send them to the
+	// workflow — except a command (/workflow cancel), which runs as usual.
+	if m.pendingWorkflowQuestions != "" && !strings.HasPrefix(input, "/") {
 		// This branch never reaches submitInput (the one place that normally
 		// consumes and clears leadingPasted), so clear it here.
 		m.leadingPasted = false
@@ -6216,8 +6217,9 @@ func runREPL(cfg config.Config, cwd string, initialFlagNew bool, initialFlagSess
 	// Session-start advisory: a milk-loop agent with no known context window
 	// and no forced tool-iteration budget runs on the built-in fallback —
 	// say so once, with the two config keys that define it (the status bar
-	// has no room for the how-to).
-	if n := cfg.AgentIterationBudgetNotice(agentConfigForRole(cfg, RolePrimary), "primary"); n != "" {
+	// has no room for the how-to). Not before an agent exists: the placeholder
+	// primary has no window either, and the tip line already says what to do.
+	if n := cfg.AgentIterationBudgetNotice(agentConfigForRole(cfg, RolePrimary), "primary"); n != "" && m.hasInferenceAgent {
 		m.startupWarnings = append(m.startupWarnings, n)
 	}
 	if n := cfg.AgentIterationBudgetNotice(agentConfigForRole(cfg, RoleEscalation), "escalation"); n != "" {

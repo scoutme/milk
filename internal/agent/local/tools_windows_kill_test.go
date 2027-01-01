@@ -32,3 +32,19 @@ func TestKillProcGroup_KillsDirectChild(t *testing.T) {
 		t.Fatal("killProcGroup left the direct child running")
 	}
 }
+
+// A child started by a real bash must die with it: it is not in bash's
+// parent-PID tree, so only the job object reaches it.
+func TestKillBash_StopsWhatBashStarted(t *testing.T) {
+	s, err := bgShells.start("echo boot; sleep 30; echo never", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(700 * time.Millisecond) // let bash start sleep
+	s.kill("test", "")
+	select {
+	case <-s.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("sleep survived the kill and holds the output pipe")
+	}
+}

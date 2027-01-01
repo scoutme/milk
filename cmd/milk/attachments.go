@@ -247,11 +247,12 @@ func isBinaryMIME(mime string) bool {
 		!strings.HasSuffix(mime, "+xml")
 }
 
-// unquoteFilePath strips surrounding single quotes added by terminals that
-// shell-quote paths on drag-and-drop (e.g. GNOME Terminal pastes '/path/to/file').
+// unquoteFilePath strips surrounding quotes added by terminals that quote paths
+// on drag-and-drop (GNOME Terminal pastes '/path/to/file', Windows Terminal
+// "C:\path to\file").
 func unquoteFilePath(s string) string {
 	s = strings.TrimSpace(s)
-	if len(s) >= 2 && s[0] == '\'' && s[len(s)-1] == '\'' {
+	if len(s) >= 2 && (s[0] == '\'' || s[0] == '"') && s[len(s)-1] == s[0] {
 		s = s[1 : len(s)-1]
 	}
 	return s
@@ -268,11 +269,11 @@ func looksLikeFilePath(s string) bool {
 }
 
 // isLikelyFilePath reports whether s looks like an absolute file path that
-// exists on disk. It must start with "/" or "~/", and after home-expansion the
-// path must exist.
+// exists on disk. It must start with "/", "~/" or a Windows drive ("C:\"), and
+// after home-expansion the path must exist.
 func isLikelyFilePath(s string) bool {
 	s = unquoteFilePath(s)
-	if !looksLikeFilePath(s) {
+	if !looksLikeFilePath(s) && !filepath.IsAbs(s) {
 		return false
 	}
 	// Single "/" is not a file attachment.

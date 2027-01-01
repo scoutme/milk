@@ -15,8 +15,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/scoutme/milk/internal/shell"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -166,7 +166,7 @@ func normalizeHistoryRecords(raw string) []string {
 func runShellHistory(script, histfile string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", script)
+	cmd := shell.Command(ctx, script)
 	// Explicit, dedup'd env: a user-exported HISTFILE/HISTTIMEFORMAT must not
 	// shadow ours — getenv semantics would hand the shell the stale first hit.
 	env := make([]string, 0, len(os.Environ())+2)
