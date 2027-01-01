@@ -116,3 +116,55 @@ func TestGitOutput(t *testing.T) {
 		t.Fatal("git -C /nonexistent should fail")
 	}
 }
+
+// --- fetch coalescing (the worktree budget can outlive the 3s poll) ---
+
+// TestChangesetRefreshCmd_CoalescesInFlight: one outstanding status fetch
+// per stream. The work-tree scan runs on gitWorktreeTimeout (30s) and can
+// outlive the 3s poll cadence; without the guard a new `git status` would
+// pile up every tick on slow storage (9.7s measured over \\wsl.localhost).
+// The result message clears the flag and the next tick schedules again.
+func TestChangesetRefreshCmd_CoalescesInFlight(t *testing.T) {
+	m := newTestModelForPanels(t)
+	if m.changesetRefreshCmd() == nil {
+		t.Fatal("first probe must schedule")
+	}
+	if !m.changesetInFlight {
+		t.Fatal("scheduling must mark the fetch in flight")
+	}
+	if m.changesetRefreshCmd() != nil {
+		t.Fatal("a second tick while a fetch is outstanding must coalesce")
+	}
+	// The result clears the flag — including the transient (default) path.
+	updated, _ := m.Update(changesetMsg{})
+	m2 := updated.(model)
+	if m2.changesetInFlight {
+		t.Fatal("changesetMsg must clear the in-flight flag")
+	}
+	if m2.changesetRefreshCmd() == nil {
+		t.Fatal("a cleared flag must schedule again")
+	}
+}
+
+// TestGitRefreshCmd_CoalescesInFlight: the git panel's graph fetch is the
+// twin of the changeset guard above — same rule, cleared by gitDataMsg.
+func TestGitRefreshCmd_CoalescesInFlight(t *testing.T) {
+	m := newTestModelForPanels(t)
+	if m.gitRefreshCmd() == nil {
+		t.Fatal("first fetch must schedule")
+	}
+	if !m.gitInFlight {
+		t.Fatal("scheduling must mark the fetch in flight")
+	}
+	if m.gitRefreshCmd() != nil {
+		t.Fatal("a second tick while a fetch is outstanding must coalesce")
+	}
+	updated, _ := m.Update(gitDataMsg{transient: true})
+	m2 := updated.(model)
+	if m2.gitInFlight {
+		t.Fatal("gitDataMsg must clear the in-flight flag")
+	}
+	if m2.gitRefreshCmd() == nil {
+		t.Fatal("a cleared flag must schedule again")
+	}
+}

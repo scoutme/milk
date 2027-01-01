@@ -43,6 +43,16 @@ const (
 	gitGraphMaxCommits = 200
 	gitGraphTimeout    = 3 * time.Second
 	gitShowMaxBytes    = 128 * 1024
+	// gitWorktreeTimeout bounds the calls that SCAN THE WORK TREE — git
+	// status in all its forms and git diff — as opposed to the object-store
+	// reads above. Measured: 9.7s for a 51,866-file repository on
+	// \\wsl.localhost (9P bridge) where rev-parse/log/show all run under
+	// 0.3s, so the 3s graph budget made every status probe die at the
+	// deadline and the panel never left "(loading…)". 30s is ~3x the
+	// measured cost; the fetch runs off the UI goroutine and the poll
+	// coalescing (changesetInFlight / gitInFlight) keeps slow scans from
+	// piling up at the 3s tick cadence.
+	gitWorktreeTimeout = 30 * time.Second
 )
 
 // parseGitLog parses `git log --pretty=format:%h%x1f%H%x1f%P%x1f%s%x1f%D%x1f%ar`
@@ -214,8 +224,8 @@ func parseStatusBranch(out string) (branch string, dirty int) {
 
 // gitErrDefinitive reports whether a git process failure is a permanent
 // statement about the environment — git is not installed, or cwd is not
-// inside a work tree — as opposed to a retryable hiccup: the 3s timeout
-// under load or mid-checkout (killed process, empty stderr), lock
+// inside a work tree — as opposed to a retryable hiccup: the fetch
+// deadline under load or mid-checkout (killed process, empty stderr), lock
 // contention, a vanished cwd. Only the definitive class may be rendered as
 // "not a git repository" or cached as "no repo here"; a transient one must
 // keep the last good snapshot and retry on the next poll (the git panel
@@ -325,7 +335,9 @@ func gitLog(cwd string) (commits []gitCommit, branch string, dirty int, err erro
 	// "unknown option"), and that rejection is exactly how the header came
 	// to render "⎇ HEAD 0" instead of the real branch. The probe also gets
 	// its own timeout: a slow `git log` (cold checkout) must not starve it.
-	sctx, scancel := context.WithTimeout(context.Background(), gitGraphTimeout)
+	// It scans the work tree, so it gets the worktree budget (30s), not the
+	// graph one — see gitWorktreeTimeout.
+	sctx, scancel := context.WithTimeout(context.Background(), gitWorktreeTimeout)
 	defer scancel()
 	sOut, sErr := gitOutput(sctx, "--no-optional-locks", "-C", cwd,
 		"status", "--porcelain", "-b")
@@ -365,8 +377,10 @@ func gitShow(cwd, hash string) (string, error) {
 // (path relative to cwd, "" = whole tree). Click probes pass
 // --no-optional-locks so a preview can never fight the panel's own status
 // poll for the index lock (the #377 lesson, applied to click paths too).
+// The work-tree scan needs the worktree budget, not the graph one (see
+// gitWorktreeTimeout).
 func gitStatusShort(cwd, path string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitGraphTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), gitWorktreeTimeout)
 	defer cancel()
 	args := []string{"--no-optional-locks", "-C", cwd, "status", "--short"}
 	if path != "" {
@@ -386,7 +400,8 @@ func gitStatusShort(cwd, path string) (string, error) {
 // presentation flags and cap as gitShow so previews look consistent across
 // click targets.
 func gitDiffHEAD(cwd, path string, unified int) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitGraphTimeout)
+	// The work-tree scan gets the worktree budget (see gitWorktreeTimeout).
+	ctx, cancel := context.WithTimeout(context.Background(), gitWorktreeTimeout)
 	defer cancel()
 	args := []string{"--no-optional-locks", "-C", cwd, "diff", "--color=never", "--stat", "--patch", "--find-renames"}
 	if unified > 0 {

@@ -28,7 +28,8 @@ import (
 // rebuildProjectTree consults the merged map.
 
 const (
-	// changesetGitTimeout bounds each git probe (off the UI goroutine).
+	// changesetGitTimeout bounds the cheap probes (rev-parse); the
+	// work-tree status scan runs on gitWorktreeTimeout (see gitgraph.go).
 	changesetGitTimeout = 3 * time.Second
 	// changesetMaxStatusLines caps the parsed porcelain lines (bounded work
 	// and memory even on pathological repositories).
@@ -97,7 +98,7 @@ func refreshChangesetCmd(cwd string) tea.Cmd {
 			// failed status below applies) and let the next tick retry.
 			return changesetMsg{}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), changesetGitTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), gitWorktreeTimeout)
 		defer cancel()
 		// -b adds the "##" branch header: one probe feeds both the file
 		// changeset and the git panel's branch/dirty event state (#347).
@@ -225,6 +226,14 @@ func (m *model) changesetRefreshCmd() tea.Cmd {
 	if m.changesetNoGit {
 		return nil
 	}
+	// One outstanding fetch per stream (the 2027-01-01 UNC report): the
+	// work-tree scan can outlive the 3s poll cadence (9.7s measured for a
+	// 51k-file repo over \\wsl.localhost), and without this a new `git
+	// status` would pile up every tick. The result message clears the flag.
+	if m.changesetInFlight {
+		return nil
+	}
+	m.changesetInFlight = true
 	return refreshChangesetCmd(m.st.cwd)
 }
 
@@ -235,6 +244,7 @@ func (m *model) changesetRefreshCmd() tea.Cmd {
 func (m *model) resetChangesetForCwd() {
 	m.changesetCwd = m.st.cwd
 	m.changesetNoGit = false
+	m.changesetInFlight = false // a cwd change starts a fresh probe cycle
 	m.changesetGitOK = false
 	m.changesetGit = nil
 	m.changesetFiles = nil
