@@ -13,16 +13,24 @@ var execCommand = exec.Command
 
 // openURLCommand returns the platform opener (name, args) for goos. It is
 // split out of OpenURL so tests can cover every platform's command on any
-// host, not just the one running the test.
+// host, not just the one running the test. The nouns are a table keyed by
+// GOOS with a "" default entry (the cmd/milk/goos_defaults.go convention);
+// url is appended as the final argument on every platform.
+var openURLCommands = map[string]struct {
+	name string
+	args []string
+}{
+	"":        {name: "xdg-open"},
+	"darwin":  {name: "open"},
+	"windows": {name: "cmd", args: []string{"/c", "start", ""}},
+}
+
 func openURLCommand(goos, url string) (string, []string) {
-	switch goos {
-	case "darwin":
-		return "open", []string{url}
-	case "windows":
-		return "cmd", []string{"/c", "start", "", url}
-	default:
-		return "xdg-open", []string{url}
+	c, ok := openURLCommands[goos]
+	if !ok {
+		c = openURLCommands[""]
 	}
+	return c.name, append(append([]string(nil), c.args...), url)
 }
 
 // OpenURL best-effort opens url in the system's default browser. It never
